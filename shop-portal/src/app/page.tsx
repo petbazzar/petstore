@@ -18,6 +18,12 @@ import {
   Pencil,
   LogOut,
   CheckCircle2,
+  Phone,
+  MapPin,
+  Clock,
+  RefreshCw,
+  ArrowRight,
+  XCircle,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -55,6 +61,9 @@ export default function ShopPortalPage() {
   const [masterVariants, setMasterVariants] = useState<any[]>([]);
   const [masterQ, setMasterQ] = useState("");
   const [orders, setOrders] = useState<any[]>([]);
+  const [orderFilter, setOrderFilter] = useState<string>("all");
+  const [orderSearch, setOrderSearch] = useState<string>("");
+  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [customData, setCustomData] = useState<any>({ requests: [], pet_types: [], categories: [] });
   const [loading, setLoading] = useState(true);
 
@@ -234,12 +243,17 @@ export default function ShopPortalPage() {
   };
 
   const updateOrderStatus = async (orderId: number, status: string) => {
-    await apiFetch(`/api/shop/orders/${orderId}/status`, {
-      method: "PATCH",
-      body: JSON.stringify({ status }),
-    });
-    showToast(`Order marked as ${status.replace("_", " ")}`);
-    loadAll();
+    setUpdatingOrderId(orderId);
+    try {
+      await apiFetch(`/api/shop/orders/${orderId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Order updated to ${status.replace(/_/g, " ")}`);
+      await loadAll();
+    } finally {
+      setUpdatingOrderId(null);
+    }
   };
 
   const submitCustomProduct = async (e: React.FormEvent) => {
@@ -673,10 +687,27 @@ export default function ShopPortalPage() {
                             </td>
                             <td className="px-5 py-3.5">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <button onClick={() => adjustStock(l.id, -1)} className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
+                                <button
+                                  onClick={() => adjustStock(l.id, -1)}
+                                  className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50"
+                                  style={{ borderColor: "var(--pb-border)" }}
+                                  title="Decrease stock by 1"
+                                >
                                   -1
                                 </button>
-                                <button onClick={() => adjustStock(l.id, 5)} className="pb-btn-primary rounded-lg px-2.5 py-1 text-xs font-bold">
+                                <button
+                                  onClick={() => adjustStock(l.id, 1)}
+                                  className="pb-btn-primary rounded-lg px-2.5 py-1 text-xs font-bold"
+                                  title="Increase stock by 1"
+                                >
+                                  +1
+                                </button>
+                                <button
+                                  onClick={() => adjustStock(l.id, 5)}
+                                  className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50"
+                                  style={{ borderColor: "var(--pb-border)" }}
+                                  title="Quick restock +5"
+                                >
                                   +5
                                 </button>
                                 <button
@@ -730,47 +761,282 @@ export default function ShopPortalPage() {
               </div>
             )}
 
-            {/* COD ORDERS MANAGEMENT */}
-            {tab === "orders" && (
-              <div className="space-y-4">
-                {orders.map((o) => (
-                  <div key={o.id} className="pb-card p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-3" style={{ borderColor: "var(--pb-border)" }}>
-                      <div>
-                        <span className="text-base font-extrabold">{o.order_number}</span>
-                        <span className="ml-2 rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
-                          COD &middot; {formatINR(o.total_inr)}
+            {/* COD ORDERS MANAGEMENT — FILTERABLE RECEIVING & GUIDED FULFILLMENT DESK */}
+            {tab === "orders" && (() => {
+              const STATUS_STEPS = [
+                { key: "placed", label: "Placed" },
+                { key: "confirmed", label: "Confirmed" },
+                { key: "packed", label: "Packed" },
+                { key: "out_for_delivery", label: "Out for Delivery" },
+                { key: "delivered", label: "Delivered" },
+              ];
+              const NEXT_ACTION: Record<string, { next: string; label: string }> = {
+                placed: { next: "confirmed", label: "Accept & Confirm Order" },
+                confirmed: { next: "packed", label: "Mark as Packed" },
+                packed: { next: "out_for_delivery", label: "Dispatch (Out for Delivery)" },
+                out_for_delivery: { next: "delivered", label: "Mark Delivered & COD Collected" },
+              };
+              const counts: Record<string, number> = { all: orders.length };
+              for (const o of orders) {
+                counts[o.status] = (counts[o.status] || 0) + 1;
+              }
+              const filterTabs = [
+                { key: "all", label: "All Orders" },
+                { key: "placed", label: "New / Placed" },
+                { key: "confirmed", label: "Confirmed" },
+                { key: "packed", label: "Packed" },
+                { key: "out_for_delivery", label: "Out for Delivery" },
+                { key: "delivered", label: "Delivered" },
+                { key: "cancelled", label: "Cancelled" },
+              ];
+              const filteredOrders = orders.filter((o) => {
+                if (orderFilter !== "all" && o.status !== orderFilter) return false;
+                if (orderSearch.trim()) {
+                  const needle = orderSearch.toLowerCase();
+                  const hit =
+                    String(o.order_number || "").toLowerCase().includes(needle) ||
+                    String(o.customer_name || "").toLowerCase().includes(needle) ||
+                    String(o.customer_phone || "").toLowerCase().includes(needle) ||
+                    String(o.delivery_locality || "").toLowerCase().includes(needle);
+                  if (!hit) return false;
+                }
+                return true;
+              });
+
+              return (
+                <div className="space-y-5">
+                  {/* New Orders Alert Banner */}
+                  {(counts["placed"] || 0) > 0 && (
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+                      style={{ backgroundColor: "var(--pb-warning-soft)", borderColor: "#FCD34D" }}
+                    >
+                      <div className="flex items-center gap-2.5 text-sm font-bold" style={{ color: "var(--pb-warning)" }}>
+                        <Clock className="h-5 w-5 shrink-0" />
+                        <span>
+                          {counts["placed"]} new COD {counts["placed"] === 1 ? "order" : "orders"} waiting for confirmation!
                         </span>
-                        <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                          Customer: <strong>{o.customer_name}</strong> ({o.customer_phone}) &middot; {o.delivery_locality} ({o.distance_km} km)
-                        </div>
                       </div>
-                      <select
-                        value={o.status}
-                        onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                        className="rounded-xl border bg-white px-3 py-2 text-xs font-bold"
-                        style={{ borderColor: "var(--pb-primary)" }}
+                      <button
+                        onClick={() => setOrderFilter("placed")}
+                        className="rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
                       >
-                        <option value="placed">Placed</option>
-                        <option value="confirmed">Confirmed</option>
-                        <option value="packed">Packed</option>
-                        <option value="out_for_delivery">Out for Delivery</option>
-                        <option value="delivered">Delivered (COD Collected)</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
+                        View New Orders
+                      </button>
                     </div>
-                    <div className="mt-3 space-y-1.5 text-xs">
-                      {(o.items || []).map((it: any) => (
-                        <div key={it.id} className="flex justify-between">
-                          <span>{it.product_name} ({it.variant_label}) &times; {it.quantity}</span>
-                          <span className="font-bold">{formatINR(it.line_total_inr)}</span>
+                  )}
+
+                  {/* Filter Bar + Search + Refresh */}
+                  <div className="pb-card p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {filterTabs.map((ft) => {
+                          const active = orderFilter === ft.key;
+                          const c = counts[ft.key] || 0;
+                          return (
+                            <button
+                              key={ft.key}
+                              onClick={() => setOrderFilter(ft.key)}
+                              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition"
+                              style={
+                                active
+                                  ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                                  : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                              }
+                            >
+                              <span>{ft.label}</span>
+                              <span
+                                className="rounded-full px-1.5 py-0.5 text-[10px]"
+                                style={
+                                  active
+                                    ? { backgroundColor: "rgba(255,255,255,0.2)", color: "#fff" }
+                                    : ft.key === "placed" && c > 0
+                                    ? { backgroundColor: "var(--pb-secondary)", color: "#fff" }
+                                    : { backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }
+                                }
+                              >
+                                {c}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center rounded-xl border bg-white px-3 py-1.5" style={{ borderColor: "var(--pb-border)" }}>
+                          <Search className="mr-2 h-3.5 w-3.5 opacity-50" />
+                          <input
+                            value={orderSearch}
+                            onChange={(e) => setOrderSearch(e.target.value)}
+                            placeholder="Order #, customer, phone..."
+                            className="w-44 text-xs outline-none"
+                          />
                         </div>
-                      ))}
+                        <button
+                          onClick={loadAll}
+                          className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                          style={{ borderColor: "var(--pb-border)" }}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+
+                  {/* Orders List */}
+                  {filteredOrders.length === 0 ? (
+                    <div className="pb-card p-10 text-center text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      No orders in this status filter right now.
+                    </div>
+                  ) : (
+                    filteredOrders.map((o) => {
+                      const stepIdx = STATUS_STEPS.findIndex((s) => s.key === o.status);
+                      const nextAction = NEXT_ACTION[o.status];
+                      const isBusy = updatingOrderId === o.id;
+                      const isCancelled = o.status === "cancelled";
+
+                      return (
+                        <div
+                          key={o.id}
+                          className="pb-card overflow-hidden border-l-4"
+                          style={{
+                            borderLeftColor:
+                              o.status === "placed"
+                                ? "var(--pb-secondary)"
+                                : o.status === "delivered"
+                                ? "#16A34A"
+                                : isCancelled
+                                ? "#DC2626"
+                                : "var(--pb-primary)",
+                          }}
+                        >
+                          {/* Top Row: Order # + COD Amount + Guided Next-Step Action */}
+                          <div className="flex flex-wrap items-start justify-between gap-4 border-b p-5" style={{ borderColor: "var(--pb-border)" }}>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-base font-extrabold">{o.order_number}</span>
+                                <span
+                                  className="rounded-full px-2.5 py-0.5 text-xs font-bold capitalize"
+                                  style={
+                                    o.status === "placed"
+                                      ? { backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }
+                                      : o.status === "delivered"
+                                      ? { backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }
+                                      : isCancelled
+                                      ? { backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }
+                                      : { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                                  }
+                                >
+                                  {o.status.replace(/_/g, " ")}
+                                </span>
+                                <span className="text-xs opacity-60">
+                                  {new Date(o.created_at).toLocaleString()}
+                                </span>
+                              </div>
+
+                              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                <span className="font-bold text-neutral-900">{o.customer_name}</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Phone className="h-3 w-3" /> {o.customer_phone}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <MapPin className="h-3 w-3" /> {o.delivery_address} ({o.delivery_locality} &middot; {o.distance_km} km)
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-2">
+                              <div className="rounded-xl px-3.5 py-1.5 text-right" style={{ backgroundColor: "var(--pb-surface)" }}>
+                                <div className="text-[10px] font-bold uppercase tracking-wider opacity-65">
+                                  {o.status === "delivered" ? "COD Collected" : "COD Cash to Collect"}
+                                </div>
+                                <div className="text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                                  {formatINR(o.total_inr)}
+                                </div>
+                              </div>
+
+                              {/* Guided 1-Click Next-Step CTA */}
+                              <div className="flex flex-wrap items-center gap-2">
+                                {nextAction && (
+                                  <button
+                                    disabled={isBusy}
+                                    onClick={() => updateOrderStatus(o.id, nextAction.next)}
+                                    className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-sm"
+                                  >
+                                    {isBusy ? "Updating..." : nextAction.label}
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                {o.status !== "delivered" && !isCancelled && (
+                                  <button
+                                    disabled={isBusy}
+                                    onClick={() => updateOrderStatus(o.id, "cancelled")}
+                                    className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                                    style={{ borderColor: "var(--pb-border)" }}
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" /> Cancel
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Visual 5-Step Fulfillment Stepper */}
+                          {!isCancelled && (
+                            <div className="grid grid-cols-5 gap-1 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+                              {STATUS_STEPS.map((st, idx) => {
+                                const done = idx <= stepIdx;
+                                const current = idx === stepIdx;
+                                return (
+                                  <div key={st.key} className="flex flex-col items-center text-center">
+                                    <div
+                                      className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold"
+                                      style={
+                                        done
+                                          ? { backgroundColor: "var(--pb-primary)", color: "#fff" }
+                                          : { backgroundColor: "#E5E7EB", color: "#6B7280" }
+                                      }
+                                    >
+                                      {done ? "✓" : idx + 1}
+                                    </div>
+                                    <span
+                                      className={`mt-1 text-[10px] sm:text-xs ${current ? "font-extrabold" : "font-medium opacity-70"}`}
+                                      style={current ? { color: "var(--pb-primary)" } : undefined}
+                                    >
+                                      {st.label}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Order Items Breakdown */}
+                          <div className="p-5">
+                            <div className="space-y-2 text-xs">
+                              {(o.items || []).map((it: any) => (
+                                <div key={it.id} className="flex items-center justify-between">
+                                  <span>
+                                    <strong>{it.product_name}</strong> ({it.variant_label}) &times; {it.quantity}
+                                  </span>
+                                  <span className="font-bold">{formatINR(it.line_total_inr)}</span>
+                                </div>
+                              ))}
+                              <div className="flex items-center justify-between border-t pt-2 opacity-75" style={{ borderColor: "var(--pb-border)" }}>
+                                <span>Delivery Charge ({o.distance_km} km)</span>
+                                <span className="font-semibold">
+                                  {Number(o.delivery_charge_inr) === 0 ? "FREE" : formatINR(o.delivery_charge_inr)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })()}
 
             {/* CUSTOM PRODUCT REQUESTS */}
             {tab === "custom" && (
