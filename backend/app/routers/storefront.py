@@ -420,7 +420,7 @@ class CheckoutRequest(BaseModel):
     items: list[CartItemIn]
     delivery_address: str
     delivery_locality: str
-    delivery_pincode: str
+    delivery_pincode: str = ""
     customer_phone: str
     lat: float = 9.9252
     lng: float = 78.1490

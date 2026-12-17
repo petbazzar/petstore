@@ -13,6 +13,8 @@ import {
   ShoppingBag,
   CheckCircle2,
   ArrowRight,
+  LocateFixed,
+  Loader2,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -27,6 +29,8 @@ export default function CartPage() {
     removeFromCart,
     clearCart,
     locality,
+    detectCurrentLocation,
+    locatingGps,
     setAuthModalOpen,
     showToast,
   } = useApp();
@@ -273,12 +277,35 @@ export default function CartPage() {
 
                   <div className="space-y-3">
                     <div>
-                      <label className="mb-1 block text-xs font-bold">Madurai Locality (from header)</label>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label className="text-xs font-bold">Delivery Location (Exact Distance)</label>
+                        <button
+                          type="button"
+                          disabled={locatingGps}
+                          onClick={detectCurrentLocation}
+                          className="inline-flex items-center gap-1 text-xs font-bold hover:underline"
+                          style={{ color: "var(--pb-primary)" }}
+                        >
+                          {locatingGps ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Locating...
+                            </>
+                          ) : (
+                            <>
+                              <LocateFixed className="h-3.5 w-3.5" /> Use Current GPS
+                            </>
+                          )}
+                        </button>
+                      </div>
                       <div
                         className="rounded-xl border px-3.5 py-2.5 text-sm font-semibold"
                         style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
                       >
-                        {locality.name} ({locality.pincode})
+                        <div>{locality.name}</div>
+                        <div className="mt-0.5 text-[11px] font-medium opacity-70">
+                          {locality.isGps ? "Exact GPS coordinates: " : "Coordinates: "}
+                          {locality.lat.toFixed(4)}, {locality.lng.toFixed(4)}
+                        </div>
                       </div>
                     </div>
 

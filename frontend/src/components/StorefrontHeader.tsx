@@ -17,6 +17,8 @@ import {
   Package,
   LogOut,
   ChevronDown,
+  LocateFixed,
+  Loader2,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
@@ -27,6 +29,8 @@ export function StorefrontHeader() {
     locality,
     localities,
     setLocality,
+    detectCurrentLocation,
+    locatingGps,
     cartCount,
     setAuthModalOpen,
   } = useApp();
@@ -119,11 +123,14 @@ export function StorefrontHeader() {
           >
             <MapPin className="h-4 w-4 shrink-0" style={{ color: "var(--pb-secondary)" }} />
             <div className="leading-tight">
-              <div className="text-[10px] font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Delivering to
+              <div className="flex items-center gap-1 text-[10px] font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
+                <span>{locality.isGps ? "GPS Location" : "Delivering to"}</span>
+                {locality.isGps && (
+                  <span className="rounded bg-green-100 px-1 text-[9px] font-bold text-green-800">EXACT KM</span>
+                )}
               </div>
               <div className="flex items-center gap-1 font-semibold">
-                <span className="max-w-[140px] truncate">{locality.name}</span>
+                <span className="max-w-[150px] truncate">{locality.name}</span>
                 <ChevronDown className="h-3.5 w-3.5" />
               </div>
             </div>
@@ -131,11 +138,30 @@ export function StorefrontHeader() {
 
           {locOpen && (
             <div
-              className="pb-card absolute left-0 top-13 z-50 w-72 p-2 shadow-2xl"
+              className="pb-card absolute left-0 top-13 z-50 w-80 p-2.5 shadow-2xl"
               onMouseLeave={() => setLocOpen(false)}
             >
-              <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Select Madurai Locality
+              <button
+                type="button"
+                disabled={locatingGps}
+                onClick={async () => {
+                  const res = await detectCurrentLocation();
+                  if (res) setLocOpen(false);
+                }}
+                className="pb-btn-primary mb-2 flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm"
+              >
+                {locatingGps ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Detecting exact GPS...
+                  </>
+                ) : (
+                  <>
+                    <LocateFixed className="h-4 w-4" /> Use My Current Location (GPS)
+                  </>
+                )}
+              </button>
+              <div className="px-2 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+                Or Pick a Madurai Area (Exact Distance)
               </div>
               {localities.map((loc) => (
                 <button
@@ -145,16 +171,16 @@ export function StorefrontHeader() {
                     setLocOpen(false);
                   }}
                   className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
-                    loc.name === locality.name ? "font-bold" : "hover:bg-neutral-50"
+                    loc.name === locality.name && !locality.isGps ? "font-bold" : "hover:bg-neutral-50"
                   }`}
                   style={
-                    loc.name === locality.name
+                    loc.name === locality.name && !locality.isGps
                       ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
                       : {}
                   }
                 >
                   <span>{loc.name}</span>
-                  <span className="text-[11px] opacity-70">{loc.pincode}</span>
+                  <MapPin className="h-3 w-3 opacity-40" />
                 </button>
               ))}
             </div>
@@ -273,12 +299,31 @@ export function StorefrontHeader() {
             </button>
           </form>
 
-          <div className="mb-3">
-            <label className="mb-1 block text-[11px] font-bold uppercase" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Delivery Location
+          <div className="mb-3 space-y-2">
+            <label className="block text-[11px] font-bold uppercase" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Delivery Location (Exact Distance)
             </label>
+            <button
+              type="button"
+              disabled={locatingGps}
+              onClick={async () => {
+                const res = await detectCurrentLocation();
+                if (res) setMobileOpen(false);
+              }}
+              className="pb-btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold"
+            >
+              {locatingGps ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Detecting GPS...
+                </>
+              ) : (
+                <>
+                  <LocateFixed className="h-3.5 w-3.5" /> Use My Current Location (GPS)
+                </>
+              )}
+            </button>
             <select
-              value={locality.name}
+              value={locality.isGps ? "__gps__" : locality.name}
               onChange={(e) => {
                 const found = localities.find((l) => l.name === e.target.value);
                 if (found) setLocality(found);
@@ -286,9 +331,10 @@ export function StorefrontHeader() {
               className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
               style={{ borderColor: "var(--pb-border)" }}
             >
+              {locality.isGps && <option value="__gps__">GPS: {locality.name}</option>}
               {localities.map((l) => (
                 <option key={l.name} value={l.name}>
-                  {l.name} ({l.pincode})
+                  {l.name}
                 </option>
               ))}
             </select>

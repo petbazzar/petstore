@@ -20,6 +20,7 @@ export interface Locality {
   pincode: string;
   lat: number;
   lng: number;
+  isGps?: boolean;
 }
 
 export interface CartItem {
@@ -57,6 +58,8 @@ interface AppContextValue {
   locality: Locality;
   localities: Locality[];
   setLocality: (loc: Locality) => void;
+  detectCurrentLocation: () => Promise<Locality | null>;
+  locatingGps: boolean;
   cart: CartItem[];
   addToCart: (item: Omit<CartItem, "quantity">, qty?: number) => void;
   updateCartQty: (listingId: number, qty: number) => void;
@@ -84,6 +87,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authLoading, setAuthLoading] = useState(true);
   const [localities, setLocalities] = useState<Locality[]>([DEFAULT_LOCALITY]);
   const [locality, setLocalityState] = useState<Locality>(DEFAULT_LOCALITY);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -135,6 +139,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLocalityState(loc);
     localStorage.setItem("pb_locality", JSON.stringify(loc));
     showToast(`Delivery location set to ${loc.name}`);
+  };
+
+  const detectCurrentLocation = async (): Promise<Locality | null> => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      showToast("GPS location is not supported in this browser");
+      return null;
+    }
+    setLocatingGps(true);
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 60000,
+        });
+      });
+      const lat = Number(pos.coords.latitude.toFixed(5));
+      const lng = Number(pos.coords.longitude.toFixed(5));
+      let label = `Current Location (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+      let pincode = "";
+
+      try {
+        const geoRes = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+          { headers: { Accept: "application/json" } }
+        );
+        if (geoRes.ok) {
+          const geo = await geoRes.json();
+          const addr = geo.address || {};
+          const area =
+            addr.suburb ||
+            addr.neighbourhood ||
+            addr.city_district ||
+            addr.town ||
+            addr.village ||
+            addr.road;
+          const city = addr.city || addr.state_district || "Madurai";
+          if (area) label = `${area}, ${city}`;
+          if (addr.postcode) pincode = String(addr.postcode);
+        }
+      } catch {
+        // Fallback to exact GPS coordinates label if reverse-geocoding is unavailable
+      }
+
+      const gpsLoc: Locality = { name: label, pincode, lat, lng, isGps: true };
+      setLocalityState(gpsLoc);
+      localStorage.setItem("pb_locality", JSON.stringify(gpsLoc));
+      showToast(`Using current GPS location: ${label}`);
+      return gpsLoc;
+    } catch (err: any) {
+      const msg =
+        err?.code === 1
+          ? "Location permission denied — please allow GPS in browser settings"
+          : "Unable to detect current GPS location";
+      showToast(msg);
+      return null;
+    } finally {
+      setLocatingGps(false);
+    }
   };
 
   const login = async (email: string, password: string) => {
@@ -232,6 +295,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         locality,
         localities,
         setLocality,
+        detectCurrentLocation,
+        locatingGps,
         cart,
         addToCart,
         updateCartQty,
