@@ -1,0 +1,285 @@
+-- PawBazaar Multi-Vendor Pet Care Marketplace Schema
+-- PostgreSQL 16 / Supabase-compatible
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- 1. Users & Auth
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(150) NOT NULL,
+    phone VARCHAR(30),
+    role VARCHAR(20) NOT NULL CHECK (role IN ('customer', 'shop_owner', 'admin')),
+    default_locality VARCHAR(120) DEFAULT 'Anna Nagar, Madurai',
+    default_pincode VARCHAR(10) DEFAULT '625020',
+    default_lat DOUBLE PRECISION DEFAULT 9.9252,
+    default_lng DOUBLE PRECISION DEFAULT 78.1490,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. Pet Types & Catalog Taxonomy
+CREATE TABLE IF NOT EXISTS pet_types (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(80) NOT NULL UNIQUE,
+    slug VARCHAR(80) NOT NULL UNIQUE,
+    tagline VARCHAR(180),
+    image_url TEXT NOT NULL,
+    display_order INT DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+    id SERIAL PRIMARY KEY,
+    pet_type_id INT REFERENCES pet_types(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,
+    slug VARCHAR(100) NOT NULL UNIQUE,
+    description TEXT,
+    image_url TEXT,
+    display_order INT DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS subcategories (
+    id SERIAL PRIMARY KEY,
+    category_id INT REFERENCES categories(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,
+    slug VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS category_attributes (
+    id SERIAL PRIMARY KEY,
+    category_id INT REFERENCES categories(id) ON DELETE CASCADE,
+    attribute_name VARCHAR(100) NOT NULL,
+    attribute_type VARCHAR(40) DEFAULT 'select',
+    options_json JSONB DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS brands (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    slug VARCHAR(100) NOT NULL UNIQUE,
+    country VARCHAR(80) DEFAULT 'India',
+    is_featured BOOLEAN DEFAULT TRUE
+);
+
+-- 3. Centrally Managed Master Catalog
+CREATE TABLE IF NOT EXISTS master_products (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(220) NOT NULL,
+    slug VARCHAR(220) NOT NULL UNIQUE,
+    brand_id INT REFERENCES brands(id),
+    pet_type_id INT REFERENCES pet_types(id),
+    category_id INT REFERENCES categories(id),
+    subcategory_id INT REFERENCES subcategories(id),
+    description TEXT NOT NULL,
+    specifications_json JSONB DEFAULT '{}'::jsonb,
+    image_url TEXT NOT NULL,
+    tags TEXT[] DEFAULT '{}',
+    is_featured BOOLEAN DEFAULT FALSE,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS product_variants (
+    id SERIAL PRIMARY KEY,
+    master_product_id INT NOT NULL REFERENCES master_products(id) ON DELETE CASCADE,
+    sku VARCHAR(80) NOT NULL UNIQUE,
+    label VARCHAR(100) NOT NULL,
+    weight_grams INT DEFAULT 0,
+    mrp_inr NUMERIC(10, 2) NOT NULL,
+    attributes_json JSONB DEFAULT '{}'::jsonb,
+    is_active BOOLEAN DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS product_images (
+    id SERIAL PRIMARY KEY,
+    master_product_id INT NOT NULL REFERENCES master_products(id) ON DELETE CASCADE,
+    image_url TEXT NOT NULL,
+    alt_text VARCHAR(200),
+    is_primary BOOLEAN DEFAULT FALSE,
+    sort_order INT DEFAULT 0
+);
+
+-- 4. Multi-Vendor Shops & Distance-Based Delivery Charges
+CREATE TABLE IF NOT EXISTS shops (
+    id SERIAL PRIMARY KEY,
+    owner_user_id INT REFERENCES users(id),
+    name VARCHAR(160) NOT NULL,
+    slug VARCHAR(160) NOT NULL UNIQUE,
+    description TEXT,
+    address TEXT NOT NULL,
+    locality VARCHAR(120) NOT NULL,
+    city VARCHAR(80) DEFAULT 'Madurai',
+    pincode VARCHAR(10) NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    phone VARCHAR(30),
+    email VARCHAR(160),
+    image_url TEXT,
+    rating NUMERIC(2, 1) DEFAULT 4.6,
+    review_count INT DEFAULT 40,
+    max_delivery_km NUMERIC(5, 1) DEFAULT 12.0,
+    free_delivery_above_inr NUMERIC(10, 2) DEFAULT 1500.00,
+    status VARCHAR(20) NOT NULL DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'suspended')),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS shop_delivery_slabs (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    min_km NUMERIC(5, 1) NOT NULL,
+    max_km NUMERIC(5, 1) NOT NULL,
+    charge_inr NUMERIC(10, 2) NOT NULL,
+    estimated_time_label VARCHAR(80) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shop_listings (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    variant_id INT NOT NULL REFERENCES product_variants(id) ON DELETE CASCADE,
+    price_inr NUMERIC(10, 2) NOT NULL,
+    stock_qty INT NOT NULL DEFAULT 0,
+    low_stock_threshold INT NOT NULL DEFAULT 5,
+    is_active BOOLEAN DEFAULT TRUE,
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (shop_id, variant_id)
+);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+    id SERIAL PRIMARY KEY,
+    shop_listing_id INT NOT NULL REFERENCES shop_listings(id) ON DELETE CASCADE,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    change_qty INT NOT NULL,
+    previous_qty INT NOT NULL,
+    new_qty INT NOT NULL,
+    reason VARCHAR(60) NOT NULL,
+    note TEXT,
+    created_by INT REFERENCES users(id),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 5. Custom Product Requests (Shop -> Admin Approval)
+CREATE TABLE IF NOT EXISTS custom_product_requests (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    submitted_by INT REFERENCES users(id),
+    product_name VARCHAR(220) NOT NULL,
+    brand_name VARCHAR(100) NOT NULL,
+    pet_type_id INT REFERENCES pet_types(id),
+    category_id INT REFERENCES categories(id),
+    variant_label VARCHAR(100) NOT NULL,
+    proposed_price_inr NUMERIC(10, 2) NOT NULL,
+    mrp_inr NUMERIC(10, 2) NOT NULL,
+    initial_stock INT NOT NULL DEFAULT 5,
+    description TEXT,
+    image_url TEXT,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved_linked', 'approved_created', 'rejected')),
+    linked_variant_id INT REFERENCES product_variants(id),
+    admin_notes TEXT,
+    reviewed_by INT REFERENCES users(id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    reviewed_at TIMESTAMPTZ
+);
+
+-- 6. Orders (COD Only)
+CREATE TABLE IF NOT EXISTS orders (
+    id SERIAL PRIMARY KEY,
+    order_number VARCHAR(40) UNIQUE NOT NULL,
+    customer_id INT NOT NULL REFERENCES users(id),
+    shop_id INT NOT NULL REFERENCES shops(id),
+    status VARCHAR(30) NOT NULL DEFAULT 'placed' CHECK (status IN ('placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered', 'cancelled')),
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'COD',
+    subtotal_inr NUMERIC(10, 2) NOT NULL,
+    delivery_charge_inr NUMERIC(10, 2) NOT NULL,
+    total_inr NUMERIC(10, 2) NOT NULL,
+    distance_km NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    delivery_address TEXT NOT NULL,
+    delivery_locality VARCHAR(120) NOT NULL,
+    delivery_pincode VARCHAR(10) NOT NULL,
+    customer_phone VARCHAR(30) NOT NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id SERIAL PRIMARY KEY,
+    order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    shop_listing_id INT REFERENCES shop_listings(id),
+    variant_id INT REFERENCES product_variants(id),
+    product_name VARCHAR(220) NOT NULL,
+    variant_label VARCHAR(100) NOT NULL,
+    image_url TEXT,
+    quantity INT NOT NULL,
+    unit_price_inr NUMERIC(10, 2) NOT NULL,
+    line_total_inr NUMERIC(10, 2) NOT NULL
+);
+
+-- 7. Services Directory (Pet-First Filtering)
+CREATE TABLE IF NOT EXISTS services (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(180) NOT NULL,
+    slug VARCHAR(180) NOT NULL UNIQUE,
+    service_type VARCHAR(30) NOT NULL CHECK (service_type IN ('grooming', 'veterinary', 'boarding', 'training')),
+    supported_pet_slugs TEXT[] NOT NULL DEFAULT '{}',
+    description TEXT NOT NULL,
+    address TEXT NOT NULL,
+    locality VARCHAR(120) NOT NULL,
+    city VARCHAR(80) DEFAULT 'Madurai',
+    pincode VARCHAR(10) NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    phone VARCHAR(30) NOT NULL,
+    open_hours VARCHAR(100) DEFAULT '9:00 AM - 8:30 PM',
+    starting_price_inr NUMERIC(10, 2) DEFAULT 499.00,
+    rating NUMERIC(2, 1) DEFAULT 4.7,
+    review_count INT DEFAULT 80,
+    image_url TEXT NOT NULL,
+    packages_json JSONB DEFAULT '[]'::jsonb,
+    is_verified BOOLEAN DEFAULT TRUE
+);
+
+-- 8. My Pets (Independent Module)
+CREATE TABLE IF NOT EXISTS user_pets (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,
+    pet_type_id INT REFERENCES pet_types(id),
+    breed VARCHAR(100),
+    age_months INT DEFAULT 12,
+    weight_kg NUMERIC(5, 2),
+    gender VARCHAR(20) DEFAULT 'Male',
+    image_url TEXT,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pet_health_records (
+    id SERIAL PRIMARY KEY,
+    pet_id INT NOT NULL REFERENCES user_pets(id) ON DELETE CASCADE,
+    record_type VARCHAR(30) NOT NULL CHECK (record_type IN ('vaccination', 'medication', 'weight', 'appointment')),
+    title VARCHAR(180) NOT NULL,
+    due_date DATE,
+    completed BOOLEAN DEFAULT FALSE,
+    value_text VARCHAR(80),
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 9. Platform Audit Logs
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id SERIAL PRIMARY KEY,
+    actor_user_id INT REFERENCES users(id),
+    actor_role VARCHAR(30),
+    action VARCHAR(120) NOT NULL,
+    entity_type VARCHAR(60) NOT NULL,
+    entity_id INT,
+    details_json JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_master_products_pet_type ON master_products(pet_type_id);
+CREATE INDEX IF NOT EXISTS idx_master_products_category ON master_products(category_id);
+CREATE INDEX IF NOT EXISTS idx_shop_listings_variant ON shop_listings(variant_id);
+CREATE INDEX IF NOT EXISTS idx_shop_listings_shop ON shop_listings(shop_id);
+CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_shop ON orders(shop_id);

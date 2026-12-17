@@ -1,0 +1,56 @@
+/* ============================================================================
+   PAWBAZAAR CENTRAL DESIGN TOKENS
+   Edit any color below to re-theme all 3 web portals (Storefront, Shop, Admin)
+   ============================================================================ */
+:root {
+  /* Surfaces */
+  --pb-surface: #FAF8F5;
+  --pb-surface-card: #FFFFFF;
+  --pb-surface-low: #F2EEE8;
+  --pb-surface-container: #EAE4DC;
+
+  /* Text */
+  --pb-on-surface: #1E2522;
+  --pb-on-surface-muted: #525E58;
+
+  /* Primary Accent — Deep Forest Green */
+  --pb-primary: #1B4D3E;
+  --pb-primary-hover: #003629;
+  --pb-on-primary: #FFFFFF;
+  --pb-primary-soft: #E5F1EC;
+  --pb-primary-soft-text: #12382C;
+
+  /* Secondary Accent — Muted Terracotta */
+  --pb-secondary: #D47352;
+  --pb-secondary-hover: #994628;
+  --pb-on-secondary: #FFFFFF;
+  --pb-secondary-soft: #FDECE6;
+  --pb-secondary-soft-text: #7A2F13;
+
+  /* Borders & Elevation */
+  --pb-border: #E4DFD7;
+  --pb-shadow-ambient: 0 6px 24px rgba(30, 37, 34, 0.06);
+  --pb-shadow-hover: 0 12px 32px rgba(27, 77, 62, 0.11);
+
+  /* Semantic */
+  --pb-success: #166534;
+  --pb-success-soft: #DCFCE7;
+  --pb-warning: #92400E;
+  --pb-warning-soft: #FEF3C7;
+  --pb-error: #BA1A1A;
+  --pb-error-soft: #FFDAD6;
+}
+
+/* Optional Mint Token Preset from DESIGN.md YAML */
+[data-theme="mint"] {
+  --pb-surface: #F4FBF6;
+  --pb-surface-low: #EEF5F0;
+  --pb-surface-container: #E3EAE5;
+  --pb-on-surface: #161D1A;
+  --pb-primary: #003629;
+  --pb-primary-hover: #1B4D3E;
+  --pb-primary-soft: #BAEED9;
+  --pb-secondary: #994628;
+  --pb-secondary-hover: #762C10;
+  --pb-border: #C0C9C3;
+}

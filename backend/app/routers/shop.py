@@ -1,0 +1,363 @@
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
+from app.db import get_db
+from app.auth import require_role
+
+router = APIRouter(prefix="/api/shop", tags=["shop"])
+
+
+def _get_owner_shop(cur, user: dict) -> dict:
+    if user["role"] == "admin":
+        cur.execute("SELECT * FROM shops ORDER BY id ASC LIMIT 1")
+    else:
+        cur.execute("SELECT * FROM shops WHERE owner_user_id = %s ORDER BY id ASC LIMIT 1", (user["id"],))
+    shop = cur.fetchone()
+    if not shop:
+        raise HTTPException(status_code=404, detail="No shop linked to this account")
+    return shop
+
+
+@router.get("/dashboard")
+def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            sid = shop["id"]
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s AND is_active = TRUE", (sid,))
+            active_listings = cur.fetchone()["cnt"]
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s AND stock_qty <= low_stock_threshold", (sid,))
+            low_stock_count = cur.fetchone()["cnt"]
+
+            cur.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_inr), 0) AS revenue FROM orders WHERE shop_id = %s AND status != 'cancelled'", (sid,))
+            order_stats = cur.fetchone()
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM orders WHERE shop_id = %s AND status IN ('placed', 'confirmed', 'packed')", (sid,))
+            pending_orders = cur.fetchone()["cnt"]
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE shop_id = %s AND status = 'pending'", (sid,))
+            pending_custom = cur.fetchone()["cnt"]
+
+            cur.execute("SELECT * FROM shop_delivery_slabs WHERE shop_id = %s ORDER BY min_km ASC", (sid,))
+            slabs = cur.fetchall()
+
+            return {
+                "shop": shop,
+                "metrics": {
+                    "active_listings": active_listings,
+                    "low_stock_count": low_stock_count,
+                    "total_orders": order_stats["cnt"],
+                    "total_revenue_inr": float(order_stats["revenue"]),
+                    "pending_orders": pending_orders,
+                    "pending_custom_requests": pending_custom,
+                },
+                "delivery_slabs": slabs,
+            }
+
+
+@router.get("/master-catalog")
+def search_master_catalog(q: Optional[str] = None, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            where = ["mp.is_active = TRUE", "pv.is_active = TRUE"]
+            params = [shop["id"]]
+            if q:
+                where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR pv.sku ILIKE %s)")
+                like = f"%{q}%"
+                params.extend([like, like, like])
+
+            cur.execute(
+                f"""
+                SELECT pv.id AS variant_id, pv.sku, pv.label AS variant_label, pv.mrp_inr,
+                       mp.id AS product_id, mp.name AS product_name, mp.image_url,
+                       b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name,
+                       sl.id AS existing_listing_id, sl.price_inr AS shop_price_inr, sl.stock_qty
+                FROM product_variants pv
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                JOIN brands b ON b.id = mp.brand_id
+                JOIN pet_types pt ON pt.id = mp.pet_type_id
+                JOIN categories c ON c.id = mp.category_id
+                LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.shop_id = %s
+                WHERE {' AND '.join(where)}
+                ORDER BY mp.name ASC, pv.weight_grams ASC
+                """,
+                params,
+            )
+            return {"variants": cur.fetchall()}
+
+
+@router.get("/listings")
+def get_shop_listings(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                SELECT sl.*, pv.sku, pv.label AS variant_label, pv.mrp_inr,
+                       mp.name AS product_name, mp.slug AS product_slug, mp.image_url,
+                       b.name AS brand_name, pt.name AS pet_type_name
+                FROM shop_listings sl
+                JOIN product_variants pv ON pv.id = sl.variant_id
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                JOIN brands b ON b.id = mp.brand_id
+                JOIN pet_types pt ON pt.id = mp.pet_type_id
+                WHERE sl.shop_id = %s
+                ORDER BY (sl.stock_qty <= sl.low_stock_threshold) DESC, sl.updated_at DESC
+                """,
+                (shop["id"],),
+            )
+            return {"listings": cur.fetchall()}
+
+
+class CreateListingRequest(BaseModel):
+    variant_id: int
+    price_inr: float
+    stock_qty: int = 10
+    low_stock_threshold: int = 5
+
+
+@router.post("/listings")
+def create_or_update_listing(body: CreateListingRequest, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                INSERT INTO shop_listings (shop_id, variant_id, price_inr, stock_qty, low_stock_threshold, is_active)
+                VALUES (%s, %s, %s, %s, %s, TRUE)
+                ON CONFLICT (shop_id, variant_id) DO UPDATE
+                SET price_inr = EXCLUDED.price_inr, stock_qty = EXCLUDED.stock_qty,
+                    low_stock_threshold = EXCLUDED.low_stock_threshold, is_active = TRUE, updated_at = NOW()
+                RETURNING *
+                """,
+                (shop["id"], body.variant_id, body.price_inr, body.stock_qty, body.low_stock_threshold),
+            )
+            listing = cur.fetchone()
+            cur.execute(
+                """
+                INSERT INTO stock_movements (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
+                VALUES (%s, %s, %s, 0, %s, 'listing_added', 'Added from master catalog', %s)
+                """,
+                (listing["id"], shop["id"], body.stock_qty, body.stock_qty, user["id"]),
+            )
+            conn.commit()
+            return {"listing": listing}
+
+
+class UpdateListingRequest(BaseModel):
+    price_inr: Optional[float] = None
+    low_stock_threshold: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+@router.patch("/listings/{listing_id}")
+def update_listing(listing_id: int, body: UpdateListingRequest, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute("SELECT * FROM shop_listings WHERE id = %s AND shop_id = %s", (listing_id, shop["id"]))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Listing not found")
+            price = body.price_inr if body.price_inr is not None else existing["price_inr"]
+            thresh = body.low_stock_threshold if body.low_stock_threshold is not None else existing["low_stock_threshold"]
+            active = body.is_active if body.is_active is not None else existing["is_active"]
+            cur.execute(
+                "UPDATE shop_listings SET price_inr = %s, low_stock_threshold = %s, is_active = %s, updated_at = NOW() WHERE id = %s RETURNING *",
+                (price, thresh, active, listing_id),
+            )
+            updated = cur.fetchone()
+            conn.commit()
+            return {"listing": updated}
+
+
+class AdjustStockRequest(BaseModel):
+    change_qty: int
+    reason: str = "manual_adjustment"
+    note: str = ""
+
+
+@router.post("/listings/{listing_id}/adjust-stock")
+def adjust_stock(listing_id: int, body: AdjustStockRequest, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute("SELECT * FROM shop_listings WHERE id = %s AND shop_id = %s FOR UPDATE", (listing_id, shop["id"]))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Listing not found")
+            prev_qty = existing["stock_qty"]
+            new_qty = max(0, prev_qty + body.change_qty)
+            cur.execute("UPDATE shop_listings SET stock_qty = %s, updated_at = NOW() WHERE id = %s RETURNING *", (new_qty, listing_id))
+            updated = cur.fetchone()
+            cur.execute(
+                """
+                INSERT INTO stock_movements (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (listing_id, shop["id"], new_qty - prev_qty, prev_qty, new_qty, body.reason, body.note, user["id"]),
+            )
+            conn.commit()
+            return {"listing": updated}
+
+
+@router.get("/stock-movements")
+def list_stock_movements(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                SELECT sm.*, mp.name AS product_name, pv.label AS variant_label, pv.sku
+                FROM stock_movements sm
+                JOIN shop_listings sl ON sl.id = sm.shop_listing_id
+                JOIN product_variants pv ON pv.id = sl.variant_id
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                WHERE sm.shop_id = %s
+                ORDER BY sm.created_at DESC
+                LIMIT 50
+                """,
+                (shop["id"],),
+            )
+            return {"movements": cur.fetchall()}
+
+
+@router.get("/orders")
+def shop_orders(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
+                FROM orders o
+                JOIN users u ON u.id = o.customer_id
+                WHERE o.shop_id = %s
+                ORDER BY o.created_at DESC
+                """,
+                (shop["id"],),
+            )
+            orders = cur.fetchall()
+            for o in orders:
+                cur.execute("SELECT * FROM order_items WHERE order_id = %s", (o["id"],))
+                o["items"] = cur.fetchall()
+            return {"orders": orders}
+
+
+class OrderStatusUpdate(BaseModel):
+    status: str
+
+
+@router.patch("/orders/{order_id}/status")
+def update_order_status(order_id: int, body: OrderStatusUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    valid = ("placed", "confirmed", "packed", "out_for_delivery", "delivered", "cancelled")
+    if body.status not in valid:
+        raise HTTPException(status_code=400, detail="Invalid order status")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                "UPDATE orders SET status = %s, updated_at = NOW() WHERE id = %s AND shop_id = %s RETURNING *",
+                (body.status, order_id, shop["id"]),
+            )
+            order = cur.fetchone()
+            if not order:
+                raise HTTPException(status_code=404, detail="Order not found")
+            conn.commit()
+            return {"order": order}
+
+
+@router.get("/custom-requests")
+def list_shop_custom_requests(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                SELECT cpr.*, pt.name AS pet_type_name, c.name AS category_name
+                FROM custom_product_requests cpr
+                LEFT JOIN pet_types pt ON pt.id = cpr.pet_type_id
+                LEFT JOIN categories c ON c.id = cpr.category_id
+                WHERE cpr.shop_id = %s
+                ORDER BY cpr.created_at DESC
+                """,
+                (shop["id"],),
+            )
+            requests_list = cur.fetchall()
+            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            pet_types = cur.fetchall()
+            cur.execute("SELECT * FROM categories ORDER BY display_order")
+            categories = cur.fetchall()
+            return {"requests": requests_list, "pet_types": pet_types, "categories": categories}
+
+
+class CustomProductSubmit(BaseModel):
+    product_name: str
+    brand_name: str
+    pet_type_id: int
+    category_id: int
+    variant_label: str
+    proposed_price_inr: float
+    mrp_inr: float
+    initial_stock: int = 10
+    description: str = ""
+    image_url: str = "/images/prod-dog-dry-food.jpg"
+
+
+@router.post("/custom-requests")
+def submit_custom_product(body: CustomProductSubmit, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                INSERT INTO custom_product_requests
+                    (shop_id, submitted_by, product_name, brand_name, pet_type_id, category_id, variant_label,
+                     proposed_price_inr, mrp_inr, initial_stock, description, image_url, status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+                RETURNING *
+                """,
+                (
+                    shop["id"], user["id"], body.product_name, body.brand_name, body.pet_type_id,
+                    body.category_id, body.variant_label, body.proposed_price_inr, body.mrp_inr,
+                    body.initial_stock, body.description, body.image_url,
+                ),
+            )
+            req = cur.fetchone()
+            conn.commit()
+            return {"request": req, "message": "Submitted for Platform Admin approval"}
+
+
+class DeliverySlabIn(BaseModel):
+    min_km: float
+    max_km: float
+    charge_inr: float
+    estimated_time_label: str
+
+
+class DeliverySettingsUpdate(BaseModel):
+    max_delivery_km: float
+    free_delivery_above_inr: float
+    slabs: list[DeliverySlabIn]
+
+
+@router.put("/delivery-slabs")
+def update_delivery_slabs(body: DeliverySettingsUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                "UPDATE shops SET max_delivery_km = %s, free_delivery_above_inr = %s WHERE id = %s",
+                (body.max_delivery_km, body.free_delivery_above_inr, shop["id"]),
+            )
+            cur.execute("DELETE FROM shop_delivery_slabs WHERE shop_id = %s", (shop["id"],))
+            for s in body.slabs:
+                cur.execute(
+                    "INSERT INTO shop_delivery_slabs (shop_id, min_km, max_km, charge_inr, estimated_time_label) VALUES (%s, %s, %s, %s, %s)",
+                    (shop["id"], s.min_km, s.max_km, s.charge_inr, s.estimated_time_label),
+                )
+            conn.commit()
+            return {"message": "Distance-based delivery charges updated"}

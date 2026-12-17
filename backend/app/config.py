@@ -1,0 +1,28 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://pawbazaar:pawbazaar_dev_password@localhost:5432/pawbazaar",
+)
+JWT_SECRET = os.getenv("JWT_SECRET", "pawbazaar-dev-super-secret-jwt-key-change-in-prod")
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRE_HOURS = int(os.getenv("JWT_EXPIRE_HOURS", "72"))
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if o.strip()
+]
+
+MADURAI_LOCALITIES = [
+    {"name": "Anna Nagar, Madurai", "pincode": "625020", "lat": 9.9252, "lng": 78.1490},
+    {"name": "KK Nagar, Madurai", "pincode": "625020", "lat": 9.9329, "lng": 78.1430},
+    {"name": "Tallakulam, Madurai", "pincode": "625002", "lat": 9.9391, "lng": 78.1332},
+    {"name": "Simmakkal / Town Hall, Madurai", "pincode": "625001", "lat": 9.9225, "lng": 78.1193},
+    {"name": "Bypass Road / Kalavasal, Madurai", "pincode": "625016", "lat": 9.9188, "lng": 78.0965},
+    {"name": "SS Colony, Madurai", "pincode": "625010", "lat": 9.9162, "lng": 78.1045},
+    {"name": "Mattuthavani, Madurai", "pincode": "625007", "lat": 9.9462, "lng": 78.1578},
+    {"name": "Thirumangalam, Madurai South", "pincode": "625706", "lat": 9.8235, "lng": 77.9868},
+]

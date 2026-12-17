@@ -1,0 +1,317 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  MapPin,
+  Store,
+  Truck,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  ShoppingBag,
+  Star,
+  ChevronRight,
+  Banknote,
+} from "lucide-react";
+import { StorefrontHeader } from "@/components/StorefrontHeader";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { apiFetch, formatINR } from "@/lib/api";
+import { useApp } from "@/context/AppContext";
+
+export default function ProductDetailPage() {
+  const params = useParams();
+  const slug = params.slug as string;
+  const { locality, addToCart } = useApp();
+
+  const [data, setData] = useState<any>(null);
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    apiFetch(`/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}`)
+      .then((res) => {
+        setData(res);
+        setSelectedVariantIdx(0);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, [slug, locality]);
+
+  const product = data?.product;
+  const variants = data?.variants || [];
+  const activeVariant = variants[selectedVariantIdx];
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <StorefrontHeader />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
+        {loading ? (
+          <div className="h-96 animate-pulse rounded-3xl bg-neutral-200/70" />
+        ) : !product ? (
+          <div className="pb-card p-12 text-center">
+            <h1 className="text-xl font-bold">Product not found</h1>
+            <Link href="/products" className="pb-btn-primary mt-4 inline-block rounded-xl px-5 py-2 text-sm font-bold">
+              Back to Catalog
+            </Link>
+          </div>
+        ) : (
+          <>
+            {/* Breadcrumb */}
+            <nav className="mb-6 flex flex-wrap items-center gap-1.5 text-xs font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
+              <Link href="/" className="hover:underline">Home</Link>
+              <ChevronRight className="h-3.5 w-3.5" />
+              <Link href={`/products?pet=${product.pet_type_slug}`} className="hover:underline">{product.pet_type_name}</Link>
+              <ChevronRight className="h-3.5 w-3.5" />
+              <Link href={`/products?category=${product.category_slug}`} className="hover:underline">{product.category_name}</Link>
+              <ChevronRight className="h-3.5 w-3.5" />
+              <span className="font-semibold text-[var(--pb-on-surface)]">{product.name}</span>
+            </nav>
+
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              {/* Left: Product Visual & Specs */}
+              <div className="lg:col-span-5 space-y-6">
+                <div className="pb-card overflow-hidden p-4">
+                  <div className="aspect-square overflow-hidden rounded-2xl bg-[var(--pb-surface-low)]">
+                    <img
+                      src={product.image_url}
+                      alt={product.name}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                </div>
+
+                <div className="pb-card p-5">
+                  <h2 className="text-base font-bold">Product Specifications</h2>
+                  <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
+                    {product.description}
+                  </p>
+                  <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-4 text-xs" style={{ borderColor: "var(--pb-border)" }}>
+                    {Object.entries(product.specifications_json || {}).map(([k, v]: any) => (
+                      <div key={k} className="rounded-xl p-2.5" style={{ backgroundColor: "var(--pb-surface)" }}>
+                        <div className="font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>{k}</div>
+                        <div className="mt-0.5 font-bold">{String(v)}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Variant Switcher & Multi-Shop Offers */}
+              <div className="lg:col-span-7 space-y-6">
+                <div className="pb-card p-6">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="rounded-full px-3 py-1 text-xs font-bold"
+                      style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
+                    >
+                      {product.brand_name}
+                    </span>
+                    {(product.tags || []).map((t: string) => (
+                      <span
+                        key={t}
+                        className="rounded-full px-3 py-1 text-xs font-semibold"
+                        style={{ backgroundColor: "var(--pb-secondary-soft)", color: "var(--pb-secondary-soft-text)" }}
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+
+                  <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                    {product.name}
+                  </h1>
+
+                  {/* Variant Selector */}
+                  <div className="mt-5">
+                    <div className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Select Pack Size / Variant
+                    </div>
+                    <div className="flex flex-wrap gap-2.5">
+                      {variants.map((v: any, idx: number) => (
+                        <button
+                          key={v.id}
+                          onClick={() => setSelectedVariantIdx(idx)}
+                          className={`rounded-xl border px-4 py-2.5 text-left transition ${
+                            idx === selectedVariantIdx
+                              ? "border-2 font-bold shadow-sm"
+                              : "bg-white hover:border-[var(--pb-primary)]"
+                          }`}
+                          style={
+                            idx === selectedVariantIdx
+                              ? {
+                                  borderColor: "var(--pb-primary)",
+                                  backgroundColor: "var(--pb-primary-soft)",
+                                  color: "var(--pb-primary-soft-text)",
+                                }
+                              : { borderColor: "var(--pb-border)" }
+                          }
+                        >
+                          <div className="text-sm font-bold">{v.label}</div>
+                          <div className="text-[11px] opacity-80">MRP {formatINR(v.mrp_inr)} &middot; SKU {v.sku}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Multi-Shop Offer Comparison */}
+                <div className="pb-card p-6">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-extrabold">
+                        Compare Madurai Shop Offers ({activeVariant?.offers?.length || 0})
+                      </h2>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        <MapPin className="h-3.5 w-3.5" style={{ color: "var(--pb-secondary)" }} />
+                        Distance &amp; delivery charges calculated for <strong>{locality.name}</strong> &middot; Cash on Delivery
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold" style={{ borderColor: "var(--pb-border)" }}>
+                      <Banknote className="h-3.5 w-3.5" style={{ color: "var(--pb-primary)" }} />
+                      COD Only
+                    </span>
+                  </div>
+
+                  <div className="space-y-3.5">
+                    {(activeVariant?.offers || []).map((offer: any, idx: number) => {
+                      const canDeliver = offer.delivery.can_deliver;
+                      const inStock = offer.stock_qty > 0;
+                      const isBest = idx === 0 && canDeliver && inStock;
+
+                      return (
+                        <div
+                          key={offer.listing_id}
+                          className={`rounded-2xl border p-4 transition ${
+                            !canDeliver ? "bg-neutral-50 opacity-80" : "bg-white"
+                          }`}
+                          style={{
+                            borderColor: isBest ? "var(--pb-primary)" : "var(--pb-border)",
+                            borderWidth: isBest ? 2 : 1,
+                          }}
+                        >
+                          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="flex items-center gap-1.5 text-base font-bold">
+                                  <Store className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
+                                  {offer.shop_name}
+                                </span>
+                                {isBest && (
+                                  <span
+                                    className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white"
+                                    style={{ backgroundColor: "var(--pb-primary)" }}
+                                  >
+                                    Best Offer
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-amber-600">
+                                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                                  {offer.rating}
+                                </span>
+                              </div>
+
+                              <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                {offer.locality}, Madurai &middot; <strong>{offer.distance_km} km</strong> from your location
+                              </div>
+
+                              {/* Stock & Delivery Status Pills */}
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                {offer.stock_status === "in_stock" && (
+                                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }}>
+                                    <CheckCircle2 className="h-3.5 w-3.5" /> In Stock ({offer.stock_qty})
+                                  </span>
+                                )}
+                                {offer.stock_status === "low_stock" && (
+                                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }}>
+                                    <AlertTriangle className="h-3.5 w-3.5" /> Only {offer.stock_qty} left
+                                  </span>
+                                )}
+                                {offer.stock_status === "out_of_stock" && (
+                                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}>
+                                    <XCircle className="h-3.5 w-3.5" /> Out of Stock
+                                  </span>
+                                )}
+
+                                {canDeliver ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+                                    <Truck className="h-3.5 w-3.5" />
+                                    {offer.delivery.delivery_charge_inr === 0
+                                      ? "FREE Delivery"
+                                      : `+ ${formatINR(offer.delivery.delivery_charge_inr)} delivery`}{" "}
+                                    &middot; {offer.delivery.estimated_time}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}>
+                                    <XCircle className="h-3.5 w-3.5" /> Cannot deliver to {locality.name} (Max {offer.max_delivery_km} km)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end">
+                              <div className="text-right">
+                                <div className="text-2xl font-extrabold">{formatINR(offer.price_inr)}</div>
+                                {Number(activeVariant.mrp_inr) > Number(offer.price_inr) && (
+                                  <div className="text-xs line-through opacity-50">
+                                    MRP {formatINR(activeVariant.mrp_inr)}
+                                  </div>
+                                )}
+                              </div>
+
+                              <button
+                                disabled={!canDeliver || !inStock}
+                                onClick={() =>
+                                  addToCart({
+                                    listing_id: offer.listing_id,
+                                    variant_id: activeVariant.id,
+                                    product_name: product.name,
+                                    product_slug: product.slug,
+                                    variant_label: activeVariant.label,
+                                    image_url: product.image_url,
+                                    shop_id: offer.shop_id,
+                                    shop_name: offer.shop_name,
+                                    shop_locality: offer.locality,
+                                    price_inr: Number(offer.price_inr),
+                                    delivery_charge_inr: Number(offer.delivery.delivery_charge_inr || 0),
+                                    free_delivery_above_inr: Number(offer.free_delivery_above_inr || 0),
+                                    distance_km: offer.distance_km,
+                                    estimated_time: offer.delivery.estimated_time,
+                                    max_stock: offer.stock_qty,
+                                  })
+                                }
+                                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition ${
+                                  !canDeliver || !inStock
+                                    ? "cursor-not-allowed bg-neutral-200 text-neutral-500"
+                                    : isBest
+                                    ? "pb-btn-primary"
+                                    : "pb-btn-secondary"
+                                }`}
+                              >
+                                <ShoppingBag className="h-4 w-4" />
+                                {!canDeliver
+                                  ? "Not Deliverable"
+                                  : !inStock
+                                  ? "Sold Out"
+                                  : "Add to Cart"}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      <StorefrontFooter />
+    </div>
+  );
+}

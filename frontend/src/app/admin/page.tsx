@@ -1,0 +1,588 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  LayoutDashboard,
+  ShieldCheck,
+  Package,
+  Store,
+  CheckCircle2,
+  AlertTriangle,
+  Tags,
+  ShoppingCart,
+  ArrowLeft,
+  Menu,
+  X,
+  Link2,
+  PlusCircle,
+  XCircle,
+} from "lucide-react";
+import { useApp } from "@/context/AppContext";
+import { apiFetch, formatINR } from "@/lib/api";
+
+type AdminTab = "dashboard" | "approvals" | "products" | "taxonomy" | "shops" | "orders";
+
+export default function AdminPortalPage() {
+  const { user, login, setAuthModalOpen, showToast } = useApp();
+  const [tab, setTab] = useState<AdminTab>("approvals");
+  const [mobileNav, setMobileNav] = useState(false);
+
+  const [dashboard, setDashboard] = useState<any>(null);
+  const [cprData, setCprData] = useState<any>({ requests: [], all_variants: [] });
+  const [products, setProducts] = useState<any[]>([]);
+  const [taxonomy, setTaxonomy] = useState<any>(null);
+  const [shops, setShops] = useState<any[]>([]);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Selected variant to link per request
+  const [linkChoice, setLinkChoice] = useState<Record<number, number>>({});
+
+  // Create Master Product form
+  const [newName, setNewName] = useState("");
+  const [newBrandId, setNewBrandId] = useState(1);
+  const [newPetId, setNewPetId] = useState(1);
+  const [newCatId, setNewCatId] = useState(1);
+  const [newDesc, setNewDesc] = useState("");
+  const [newSku, setNewSku] = useState("");
+  const [newVarLabel, setNewVarLabel] = useState("1 kg Pack");
+  const [newMrp, setNewMrp] = useState("899");
+
+  const isAdmin = user && user.role === "admin";
+
+  const loadAll = async () => {
+    if (!isAdmin) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [d, cr, p, t, s, o] = await Promise.all([
+        apiFetch("/api/admin/dashboard"),
+        apiFetch("/api/admin/custom-requests"),
+        apiFetch("/api/admin/products"),
+        apiFetch("/api/admin/taxonomy"),
+        apiFetch("/api/admin/shops"),
+        apiFetch("/api/admin/orders"),
+      ]);
+      setDashboard(d);
+      setCprData(cr);
+      setProducts(p.products || []);
+      setTaxonomy(t);
+      setShops(s.shops || []);
+      setOrders(o.orders || []);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [user]);
+
+  const handleApproveLink = async (reqId: number, defaultVariantId?: number) => {
+    const vid = linkChoice[reqId] || defaultVariantId;
+    if (!vid) {
+      showToast("Select a master variant to link");
+      return;
+    }
+    await apiFetch(`/api/admin/custom-requests/${reqId}/approve-link`, {
+      method: "POST",
+      body: JSON.stringify({
+        variant_id: vid,
+        admin_notes: "Linked to existing master variant to prevent duplicate catalog entry",
+      }),
+    });
+    showToast("Outcome 1 complete: Linked to Master Variant & published shop offer!");
+    loadAll();
+  };
+
+  const handleApproveCreate = async (reqId: number) => {
+    await apiFetch(`/api/admin/custom-requests/${reqId}/approve-create`, {
+      method: "POST",
+      body: JSON.stringify({
+        admin_notes: "Approved & promoted to new centrally managed master product",
+      }),
+    });
+    showToast("Outcome 2 complete: New Master Product & Variant created & published!");
+    loadAll();
+  };
+
+  const handleReject = async (reqId: number) => {
+    await apiFetch(`/api/admin/custom-requests/${reqId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ admin_notes: "Please verify brand packaging and MRP" }),
+    });
+    showToast("Custom request rejected");
+    loadAll();
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await apiFetch("/api/admin/products", {
+      method: "POST",
+      body: JSON.stringify({
+        name: newName,
+        brand_id: Number(newBrandId),
+        pet_type_id: Number(newPetId),
+        category_id: Number(newCatId),
+        description: newDesc,
+        variant_sku: newSku,
+        variant_label: newVarLabel,
+        variant_mrp_inr: Number(newMrp),
+      }),
+    });
+    setNewName("");
+    setNewDesc("");
+    setNewSku("");
+    showToast("Master product & variant created!");
+    loadAll();
+  };
+
+  const updateShopStatus = async (shopId: number, status: string) => {
+    await apiFetch(`/api/admin/shops/${shopId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+    showToast(`Shop status changed to ${status}`);
+    loadAll();
+  };
+
+  if (!isAdmin) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <div className="pb-card max-w-md p-8 text-center">
+          <ShieldCheck className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
+          <h1 className="mt-4 text-2xl font-extrabold">Platform Admin Portal</h1>
+          <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+            Sign in with the Platform Admin account to manage the central master catalog, duplicate detection, custom product approvals, and shop onboarding.
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <button
+              onClick={() => login("admin@pawbazaar.in", "password123")}
+              className="pb-btn-primary rounded-xl py-3 text-sm font-bold"
+            >
+              Instant Demo Login: Platform Admin
+            </button>
+            <button
+              onClick={() => setAuthModalOpen(true)}
+              className="rounded-xl border bg-white py-2.5 text-sm font-semibold"
+              style={{ borderColor: "var(--pb-border)" }}
+            >
+              Sign in with another account
+            </button>
+            <Link href="/" className="mt-2 text-xs font-semibold hover:underline" style={{ color: "var(--pb-primary)" }}>
+              &larr; Back to Customer Storefront
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const navLinks: { key: AdminTab; label: string; icon: any; badge?: number }[] = [
+    { key: "dashboard", label: "Dashboard & Logs", icon: LayoutDashboard },
+    { key: "approvals", label: "Custom Approvals", icon: CheckCircle2, badge: dashboard?.metrics?.pending_approvals },
+    { key: "products", label: "Master Products", icon: Package },
+    { key: "taxonomy", label: "Taxonomy & Brands", icon: Tags },
+    { key: "shops", label: "Shops", icon: Store },
+    { key: "orders", label: "Platform Orders", icon: ShoppingCart },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col lg:flex-row">
+      {/* Sidebar */}
+      <aside className="w-full shrink-0 border-b bg-white lg:w-64 lg:border-b-0 lg:border-r" style={{ borderColor: "var(--pb-border)" }}>
+        <div className="flex items-center justify-between border-b p-4 lg:p-5" style={{ borderColor: "var(--pb-border)" }}>
+          <div>
+            <div className="flex items-center gap-2 font-extrabold" style={{ color: "var(--pb-primary)" }}>
+              <ShieldCheck className="h-5 w-5" />
+              PawBazaar Admin
+            </div>
+            <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
+              Control Plane
+            </div>
+          </div>
+          <button onClick={() => setMobileNav(!mobileNav)} className="rounded-lg border p-1.5 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>
+            {mobileNav ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+
+        <nav className={`${mobileNav ? "block" : "hidden"} space-y-1 p-3 lg:block`}>
+          {navLinks.map((n) => {
+            const active = tab === n.key;
+            return (
+              <button
+                key={n.key}
+                onClick={() => {
+                  setTab(n.key);
+                  setMobileNav(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                  active ? "" : "hover:bg-neutral-50"
+                }`}
+                style={
+                  active
+                    ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                    : { color: "var(--pb-on-surface-muted)" }
+                }
+              >
+                <span className="flex items-center gap-2.5">
+                  <n.icon className="h-4 w-4" />
+                  {n.label}
+                </span>
+                {!!n.badge && (
+                  <span className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: "var(--pb-secondary)" }}>
+                    {n.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="mt-6 border-t pt-4 space-y-1" style={{ borderColor: "var(--pb-border)" }}>
+            <Link href="/" className="flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold hover:bg-neutral-50" style={{ color: "var(--pb-primary)" }}>
+              <ArrowLeft className="h-3.5 w-3.5" /> Storefront View
+            </Link>
+            <Link href="/shop" className="flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold hover:bg-neutral-50" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Shop Owner Portal &rarr;
+            </Link>
+          </div>
+        </nav>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 p-5 sm:p-8">
+        <div className="mb-6">
+          <div className="text-xs font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
+            Platform Admin / {navLinks.find((n) => n.key === tab)?.label}
+          </div>
+          <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight">
+            {navLinks.find((n) => n.key === tab)?.label}
+          </h1>
+        </div>
+
+        {loading ? (
+          <div className="h-64 animate-pulse rounded-2xl bg-neutral-200/70" />
+        ) : (
+          <>
+            {/* DASHBOARD */}
+            {tab === "dashboard" && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  <div className="pb-card p-5">
+                    <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Platform GMV</div>
+                    <div className="mt-2 text-2xl font-extrabold">{formatINR(dashboard?.metrics?.platform_gmv_inr)}</div>
+                    <div className="mt-1 text-xs" style={{ color: "var(--pb-primary)" }}>{dashboard?.metrics?.total_orders} total COD orders</div>
+                  </div>
+                  <div className="pb-card p-5">
+                    <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Master Catalog</div>
+                    <div className="mt-2 text-2xl font-extrabold">{dashboard?.metrics?.master_products}</div>
+                    <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>{dashboard?.metrics?.product_variants} active variants</div>
+                  </div>
+                  <div className="pb-card p-5">
+                    <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Verified Shops</div>
+                    <div className="mt-2 text-2xl font-extrabold">{dashboard?.metrics?.approved_shops}</div>
+                    <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>Madurai launch region</div>
+                  </div>
+                  <div className="pb-card p-5">
+                    <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Pending Approvals</div>
+                    <div className="mt-2 text-2xl font-extrabold" style={{ color: "var(--pb-secondary)" }}>{dashboard?.metrics?.pending_approvals}</div>
+                    <div className="mt-1 text-xs font-semibold" style={{ color: "var(--pb-secondary)" }}>Custom product queue</div>
+                  </div>
+                </div>
+
+                <div className="pb-card overflow-hidden">
+                  <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
+                    Recent Audit Logs
+                  </div>
+                  <div className="divide-y px-5" style={{ borderColor: "var(--pb-border)" }}>
+                    {(dashboard?.audit_logs || []).map((al: any) => (
+                      <div key={al.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs">
+                        <div>
+                          <span className="font-bold">{al.action}</span> on <span className="font-mono">{al.entity_type}#{al.entity_id}</span>
+                          <span className="ml-2 opacity-70">by {al.actor_name || "Admin"}</span>
+                        </div>
+                        <span className="opacity-60">{new Date(al.created_at).toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* CUSTOM PRODUCT APPROVALS — 2 OUTCOMES + DUPLICATE DETECTION */}
+            {tab === "approvals" && (
+              <div className="space-y-4">
+                {(cprData.requests || []).map((r: any) => {
+                  const topMatch = r.duplicate_matches?.[0];
+                  return (
+                    <div key={r.id} className="pb-card p-6">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <span
+                            className="inline-block rounded-full px-3 py-0.5 text-xs font-bold capitalize"
+                            style={
+                              r.status === "pending"
+                                ? { backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }
+                                : r.status === "rejected"
+                                ? { backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }
+                                : { backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }
+                            }
+                          >
+                            {r.status.replace("_", " ")} &middot; Submitted by {r.shop_name}
+                          </span>
+                          <h2 className="mt-2 text-lg font-extrabold">{r.product_name}</h2>
+                          <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            Brand: <strong>{r.brand_name}</strong> &middot; {r.pet_type_name} / {r.category_name} &middot; Variant: <strong>{r.variant_label}</strong> &middot; Shop Price: <strong>{formatINR(r.proposed_price_inr)}</strong> (MRP {formatINR(r.mrp_inr)}) &middot; Initial Stock: {r.initial_stock}
+                          </p>
+                        </div>
+                        <span className="rounded-lg border px-2.5 py-1 text-xs font-mono" style={{ borderColor: "var(--pb-border)" }}>
+                          REQ #{r.id}
+                        </span>
+                      </div>
+
+                      {r.status === "pending" && (
+                        <>
+                          {topMatch ? (
+                            <div
+                              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-xs"
+                              style={{ backgroundColor: "var(--pb-warning-soft)", borderColor: "#FCD34D", color: "var(--pb-warning)" }}
+                            >
+                              <div className="flex items-start gap-2">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                                <div>
+                                  <strong>Duplicate Detection ({topMatch.match_score}% match):</strong>{" "}
+                                  {topMatch.product_name} — {topMatch.variant_label} (SKU: {topMatch.sku}).
+                                  Linking avoids duplicate master products and publishes the shop offer immediately.
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div
+                              className="mt-4 rounded-xl px-3.5 py-2.5 text-xs font-semibold"
+                              style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
+                            >
+                              No close duplicate found in master catalog — safe to create a new centrally managed Master Product.
+                            </div>
+                          )}
+
+                          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                            <select
+                              value={linkChoice[r.id] || topMatch?.variant_id || ""}
+                              onChange={(e) => setLinkChoice({ ...linkChoice, [r.id]: Number(e.target.value) })}
+                              className="max-w-xs rounded-xl border bg-white px-3 py-2 text-xs"
+                              style={{ borderColor: "var(--pb-border)" }}
+                            >
+                              <option value="">Select master variant to link...</option>
+                              {(cprData.all_variants || []).map((v: any) => (
+                                <option key={v.variant_id} value={v.variant_id}>
+                                  {v.product_name} — {v.variant_label} ({v.sku})
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              onClick={() => handleApproveLink(r.id, topMatch?.variant_id)}
+                              className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+                            >
+                              <Link2 className="h-3.5 w-3.5" /> Outcome 1: Link to Existing Master
+                            </button>
+
+                            <button
+                              onClick={() => handleApproveCreate(r.id)}
+                              className="pb-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+                            >
+                              <PlusCircle className="h-3.5 w-3.5" /> Outcome 2: Create New Master Product
+                            </button>
+
+                            <button
+                              onClick={() => handleReject(r.id)}
+                              className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                              style={{ borderColor: "var(--pb-border)" }}
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Reject
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* MASTER PRODUCTS & VARIANTS */}
+            {tab === "products" && (
+              <div className="space-y-6">
+                <form onSubmit={handleCreateProduct} className="pb-card grid grid-cols-1 gap-3 p-5 sm:grid-cols-4">
+                  <div className="sm:col-span-4 font-bold text-sm">Create New Centrally Managed Master Product</div>
+                  <input required placeholder="Product Name" value={newName} onChange={(e) => setNewName(e.target.value)} className="rounded-xl border px-3 py-2 text-sm sm:col-span-2" style={{ borderColor: "var(--pb-border)" }} />
+                  <select value={newBrandId} onChange={(e) => setNewBrandId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
+                    {(taxonomy?.brands || []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                  <select value={newPetId} onChange={(e) => setNewPetId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
+                    {(taxonomy?.pet_types || []).map((pt: any) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
+                  </select>
+                  <select value={newCatId} onChange={(e) => setNewCatId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
+                    {(taxonomy?.categories || []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                  <input required placeholder="SKU (e.g. RC-LAB-3KG)" value={newSku} onChange={(e) => setNewSku(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                  <input required placeholder="Pack Variant (e.g. 3 kg)" value={newVarLabel} onChange={(e) => setNewVarLabel(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                  <input required type="number" placeholder="MRP INR" value={newMrp} onChange={(e) => setNewMrp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                  <input required placeholder="Short description" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className="rounded-xl border px-3 py-2 text-sm sm:col-span-3" style={{ borderColor: "var(--pb-border)" }} />
+                  <button type="submit" className="pb-btn-primary rounded-xl py-2 text-sm font-bold">+ Create Product</button>
+                </form>
+
+                <div className="pb-card overflow-hidden">
+                  <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
+                    Master Products ({products.length})
+                  </div>
+                  <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                    {products.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
+                        <div className="flex items-center gap-3">
+                          <img src={p.image_url} alt={p.name} className="h-12 w-12 rounded-xl object-cover" />
+                          <div>
+                            <div className="text-sm font-bold">{p.name}</div>
+                            <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                              {p.brand_name} &middot; {p.pet_type_name} &middot; {p.category_name}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(p.variants || []).map((v: any) => (
+                            <span key={v.id} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+                              {v.label} &middot; {formatINR(v.mrp_inr)} ({v.active_shops} shops)
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAXONOMY */}
+            {tab === "taxonomy" && taxonomy && (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <div className="pb-card p-5">
+                  <h2 className="mb-3 font-bold">Pet Types ({taxonomy.pet_types.length})</h2>
+                  <div className="space-y-2">
+                    {taxonomy.pet_types.map((pt: any) => (
+                      <div key={pt.id} className="flex items-center gap-2.5 rounded-xl border p-2.5" style={{ borderColor: "var(--pb-border)" }}>
+                        <img src={pt.image_url} alt={pt.name} className="h-9 w-9 rounded-lg object-cover" />
+                        <span className="text-sm font-bold">{pt.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="pb-card p-5">
+                  <h2 className="mb-3 font-bold">Categories ({taxonomy.categories.length})</h2>
+                  <div className="space-y-1.5 text-sm">
+                    {taxonomy.categories.map((c: any) => (
+                      <div key={c.id} className="flex justify-between rounded-lg px-2.5 py-1.5" style={{ backgroundColor: "var(--pb-surface)" }}>
+                        <span className="font-semibold">{c.name}</span>
+                        <span className="text-xs opacity-60">{c.pet_type_name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="pb-card p-5">
+                  <h2 className="mb-3 font-bold">Brands ({taxonomy.brands.length})</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {taxonomy.brands.map((b: any) => (
+                      <span key={b.id} className="rounded-full border px-3 py-1 text-xs font-semibold" style={{ borderColor: "var(--pb-border)" }}>
+                        {b.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SHOPS */}
+            {tab === "shops" && (
+              <div className="pb-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="text-xs uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
+                      <tr>
+                        <th className="px-5 py-3">Shop</th>
+                        <th className="px-5 py-3">Locality &amp; Radius</th>
+                        <th className="px-5 py-3">Listings / Orders</th>
+                        <th className="px-5 py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                      {shops.map((s) => (
+                        <tr key={s.id}>
+                          <td className="px-5 py-3.5">
+                            <div className="font-bold">{s.name}</div>
+                            <div className="text-xs opacity-70">{s.owner_name} ({s.owner_email})</div>
+                          </td>
+                          <td className="px-5 py-3.5 text-xs">
+                            {s.locality}, Madurai &middot; Max {s.max_delivery_km} km
+                          </td>
+                          <td className="px-5 py-3.5 text-xs font-semibold">
+                            {s.listing_count} listings &middot; {s.order_count} orders
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <select
+                              value={s.status}
+                              onChange={(e) => updateShopStatus(s.id, e.target.value)}
+                              className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-bold"
+                              style={{ borderColor: "var(--pb-border)" }}
+                            >
+                              <option value="approved">Approved</option>
+                              <option value="pending">Pending</option>
+                              <option value="suspended">Suspended</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* PLATFORM ORDERS */}
+            {tab === "orders" && (
+              <div className="pb-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="text-xs uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
+                      <tr>
+                        <th className="px-5 py-3">Order #</th>
+                        <th className="px-5 py-3">Customer</th>
+                        <th className="px-5 py-3">Shop</th>
+                        <th className="px-5 py-3">Total (COD)</th>
+                        <th className="px-5 py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                      {orders.map((o) => (
+                        <tr key={o.id}>
+                          <td className="px-5 py-3.5 font-bold">{o.order_number}</td>
+                          <td className="px-5 py-3.5 text-xs">{o.customer_name}</td>
+                          <td className="px-5 py-3.5 text-xs">{o.shop_name} ({o.distance_km} km)</td>
+                          <td className="px-5 py-3.5 font-bold">{formatINR(o.total_inr)}</td>
+                          <td className="px-5 py-3.5 capitalize text-xs font-bold">{o.status.replace("_", " ")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
