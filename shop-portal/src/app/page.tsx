@@ -249,7 +249,10 @@ export default function ShopPortalPage() {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      showToast(`Order updated to ${status.replace(/_/g, " ")}`);
+      if (orderFilter !== "all" && status !== "cancelled") {
+        setOrderFilter(status);
+      }
+      showToast(`Order moved to ${status.replace(/_/g, " ")}`);
       await loadAll();
     } finally {
       setUpdatingOrderId(null);

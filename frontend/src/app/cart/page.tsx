@@ -135,9 +135,9 @@ export default function CartPage() {
             >
               <CheckCircle2 className="h-9 w-9" />
             </div>
-            <h1 className="mt-4 text-2xl font-extrabold">Order Confirmed (Cash on Delivery)</h1>
+            <h1 className="mt-4 text-2xl font-extrabold">Order Placed — Awaiting Shop Confirmation</h1>
             <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Your Madurai local shop(s) have received your order and will begin packing shortly. Pay in cash upon doorstep delivery.
+              Your Cash on Delivery order has been sent to your Madurai local shop(s). Track live status updates once the shop accepts and packs your order.
             </p>
 
             <div className="mt-6 space-y-3 text-left">
