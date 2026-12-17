@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@layer base {
+  body {
+    background-color: var(--pb-surface);
+    color: var(--pb-on-surface);
+    font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.pb-card {
+  background: var(--pb-surface-card);
+  border: 1px solid var(--pb-border);
+  border-radius: 1rem;
+  box-shadow: var(--pb-shadow-ambient);
+}
+
+.pb-btn-primary {
+  background-color: var(--pb-primary);
+  color: var(--pb-on-primary);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.pb-btn-primary:hover {
+  background-color: var(--pb-primary-hover);
+}
+
+.pb-btn-secondary {
+  background-color: var(--pb-secondary);
+  color: var(--pb-on-secondary);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.pb-btn-secondary:hover {
+  background-color: var(--pb-secondary-hover);
+}

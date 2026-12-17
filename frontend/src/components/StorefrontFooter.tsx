@@ -43,8 +43,26 @@ export function StorefrontFooter() {
         <div>
           <h3 className="text-sm font-bold">Partner Portals</h3>
           <ul className="mt-3 space-y-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-            <li><Link href="/shop" className="hover:underline">Shop Owner Dashboard</Link></li>
-            <li><Link href="/admin" className="hover:underline">Platform Admin Portal</Link></li>
+            <li>
+              <a
+                href={process.env.NEXT_PUBLIC_SHOP_PORTAL_URL || "http://localhost:3001"}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:underline"
+              >
+                Shop Owner Portal (Separate App)
+              </a>
+            </li>
+            <li>
+              <a
+                href={process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL || "http://localhost:3002"}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:underline"
+              >
+                Platform Admin Portal (Separate App)
+              </a>
+            </li>
             <li className="pt-2 text-xs">Support: +91 452 248 9000 &middot; Madurai, TN</li>
           </ul>
         </div>

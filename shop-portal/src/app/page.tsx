@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import {
   LayoutDashboard,
   Package,
@@ -10,23 +9,45 @@ import {
   FilePlus2,
   Truck,
   Store,
-  ArrowLeft,
   AlertTriangle,
   Plus,
   Search,
   History,
   Menu,
   X,
+  Pencil,
+  LogOut,
+  CheckCircle2,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 
 type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "custom" | "delivery";
 
+interface ListingModalTarget {
+  mode: "create" | "edit";
+  listingId?: number;
+  variantId: number;
+  productName: string;
+  variantLabel: string;
+  sku: string;
+  mrpInr: number;
+  priceInr: string;
+  stockQty: string;
+  lowStockThreshold: string;
+  isActive: boolean;
+}
+
 export default function ShopPortalPage() {
-  const { user, login, setAuthModalOpen, showToast } = useApp();
+  const { user, login, logout, showToast } = useApp();
   const [tab, setTab] = useState<ShopTab>("overview");
   const [mobileNav, setMobileNav] = useState(false);
+
+  // Login form state
+  const [email, setEmail] = useState("shop@pawbazaar.in");
+  const [password, setPassword] = useState("password123");
+  const [loginError, setLoginError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
 
   const [dashboard, setDashboard] = useState<any>(null);
   const [listings, setListings] = useState<any[]>([]);
@@ -36,6 +57,11 @@ export default function ShopPortalPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [customData, setCustomData] = useState<any>({ requests: [], pet_types: [], categories: [] });
   const [loading, setLoading] = useState(true);
+
+  // Add / Update Listing Modal (Store-Only Pricing!)
+  const [modalTarget, setModalTarget] = useState<ListingModalTarget | null>(null);
+  const [savingListing, setSavingListing] = useState(false);
+  const [modalError, setModalError] = useState("");
 
   // Delivery slab editor state
   const [maxKm, setMaxKm] = useState(12);
@@ -90,25 +116,108 @@ export default function ShopPortalPage() {
     loadAll();
   }, [user]);
 
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    setLoggingIn(true);
+    try {
+      await login(email, password);
+    } catch (err: any) {
+      setLoginError(err.message || "Login failed");
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
   const searchMaster = async (q: string) => {
     setMasterQ(q);
     const res = await apiFetch(`/api/shop/master-catalog?q=${encodeURIComponent(q)}`);
     setMasterVariants(res.variants || []);
   };
 
-  const addMasterToShop = async (v: any) => {
-    const defaultPrice = Math.round(Number(v.mrp_inr) * 0.94);
-    await apiFetch("/api/shop/listings", {
-      method: "POST",
-      body: JSON.stringify({
-        variant_id: v.variant_id,
-        price_inr: defaultPrice,
-        stock_qty: 12,
-        low_stock_threshold: 5,
-      }),
+  const openModalFromMaster = (v: any) => {
+    setModalError("");
+    const hasExisting = Boolean(v.existing_listing_id);
+    setModalTarget({
+      mode: hasExisting ? "edit" : "create",
+      listingId: v.existing_listing_id || undefined,
+      variantId: v.variant_id,
+      productName: v.product_name,
+      variantLabel: v.variant_label,
+      sku: v.sku,
+      mrpInr: Number(v.mrp_inr || 0),
+      priceInr: hasExisting ? String(Number(v.shop_price_inr)) : "",
+      stockQty: hasExisting ? String(v.stock_qty ?? 0) : "15",
+      lowStockThreshold: String(v.low_stock_threshold ?? 5),
+      isActive: hasExisting ? v.is_active !== false : true,
     });
-    showToast(`Listed ${v.product_name} (${v.variant_label}) at ${formatINR(defaultPrice)}`);
-    loadAll();
+  };
+
+  const openModalFromListing = (l: any) => {
+    setModalError("");
+    setModalTarget({
+      mode: "edit",
+      listingId: l.id,
+      variantId: l.variant_id,
+      productName: l.product_name,
+      variantLabel: l.variant_label,
+      sku: l.sku,
+      mrpInr: Number(l.mrp_inr || 0),
+      priceInr: String(Number(l.price_inr)),
+      stockQty: String(l.stock_qty),
+      lowStockThreshold: String(l.low_stock_threshold ?? 5),
+      isActive: l.is_active !== false,
+    });
+  };
+
+  const saveListingModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalTarget) return;
+    const priceNum = Number(modalTarget.priceInr);
+    const stockNum = Number(modalTarget.stockQty);
+    const threshNum = Number(modalTarget.lowStockThreshold);
+    if (!priceNum || priceNum <= 0) {
+      setModalError("Please enter a valid store selling price in INR.");
+      return;
+    }
+    if (Number.isNaN(stockNum) || stockNum < 0) {
+      setModalError("Stock quantity must be 0 or greater.");
+      return;
+    }
+    setSavingListing(true);
+    setModalError("");
+    try {
+      if (modalTarget.mode === "edit" && modalTarget.listingId) {
+        await apiFetch(`/api/shop/listings/${modalTarget.listingId}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            price_inr: priceNum,
+            stock_qty: stockNum,
+            low_stock_threshold: threshNum,
+            is_active: modalTarget.isActive,
+          }),
+        });
+        showToast(`Updated ${modalTarget.productName} to ${formatINR(priceNum)} (${stockNum} in stock)`);
+      } else {
+        await apiFetch("/api/shop/listings", {
+          method: "POST",
+          body: JSON.stringify({
+            variant_id: modalTarget.variantId,
+            price_inr: priceNum,
+            stock_qty: stockNum,
+            low_stock_threshold: threshNum,
+            is_active: modalTarget.isActive,
+          }),
+        });
+        showToast(`Listed ${modalTarget.productName} at ${formatINR(priceNum)} (${stockNum} in stock)`);
+      }
+      setModalTarget(null);
+      await loadAll();
+    } catch (err: any) {
+      setModalError(err.message || "Failed to save listing");
+    } finally {
+      setSavingListing(false);
+    }
   };
 
   const adjustStock = async (listingId: number, delta: number) => {
@@ -178,29 +287,69 @@ export default function ShopPortalPage() {
   if (!isAllowed) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="pb-card max-w-md p-8 text-center">
-          <Store className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
-          <h1 className="mt-4 text-2xl font-extrabold">Shop Owner Web Portal</h1>
-          <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-            Sign in with a Shop Owner account to manage listings, stock, COD orders, custom product submissions, and distance-based delivery charges.
-          </p>
-          <div className="mt-6 flex flex-col gap-2.5">
-            <button
-              onClick={() => login("shop@pawbazaar.in", "password123")}
-              className="pb-btn-primary rounded-xl py-3 text-sm font-bold"
-            >
-              Instant Demo Login: Meenakshi Pet Mart
-            </button>
-            <button
-              onClick={() => setAuthModalOpen(true)}
-              className="rounded-xl border bg-white py-2.5 text-sm font-semibold"
+        <div className="pb-card w-full max-w-md p-8">
+          <div className="text-center">
+            <Store className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
+            <h1 className="mt-3 text-2xl font-extrabold">PawBazaar Shop Portal</h1>
+            <p className="mt-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Standalone Seller Web App &middot; Set your own store prices, manage stock, fulfill COD orders &amp; distance slabs.
+            </p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="mt-6 space-y-3">
+            {loginError && (
+              <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
+            )}
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Shop Owner Email"
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
               style={{ borderColor: "var(--pb-border)" }}
-            >
-              Sign in with another account
+            />
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+              style={{ borderColor: "var(--pb-border)" }}
+            />
+            <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
+              {loggingIn ? "Signing in..." : "Sign In to Shop Portal"}
             </button>
-            <Link href="/" className="mt-2 text-xs font-semibold hover:underline" style={{ color: "var(--pb-primary)" }}>
-              &larr; Back to Customer Storefront
-            </Link>
+          </form>
+
+          <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
+            <div className="mb-2 text-center text-[11px] font-bold uppercase tracking-wider opacity-60">
+              Instant Demo Shop Logins
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <button
+                onClick={() => login("shop@pawbazaar.in", "password123")}
+                className="rounded-xl border bg-white py-2 text-xs font-bold hover:bg-neutral-50"
+                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+              >
+                Meenakshi Pet Mart (Anna Nagar)
+              </button>
+              <button
+                onClick={() => login("koodal@pawbazaar.in", "password123")}
+                className="rounded-xl border bg-white py-2 text-xs font-bold hover:bg-neutral-50"
+                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+              >
+                Koodal Pet Emporium (KK Nagar)
+              </button>
+              <button
+                onClick={() => login("vaigai@pawbazaar.in", "password123")}
+                className="rounded-xl border bg-white py-2 text-xs font-bold hover:bg-neutral-50"
+                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+              >
+                Vaigai Pets &amp; Aquatics (Bypass Road)
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -209,7 +358,7 @@ export default function ShopPortalPage() {
 
   const navLinks: { key: ShopTab; label: string; icon: any; badge?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "catalog", label: "Add Master Products", icon: Package },
+    { key: "catalog", label: "Master Catalog & Pricing", icon: Package },
     { key: "inventory", label: "Inventory & Stock", icon: Boxes, badge: dashboard?.metrics?.low_stock_count },
     { key: "orders", label: "COD Orders", icon: ShoppingCart, badge: dashboard?.metrics?.pending_orders },
     { key: "custom", label: "Custom Requests", icon: FilePlus2, badge: dashboard?.metrics?.pending_custom_requests },
@@ -219,14 +368,11 @@ export default function ShopPortalPage() {
   return (
     <div className="min-h-screen flex flex-col lg:flex-row">
       {/* Left Sidebar */}
-      <aside
-        className="w-full shrink-0 border-b bg-white lg:w-64 lg:border-b-0 lg:border-r"
-        style={{ borderColor: "var(--pb-border)" }}
-      >
+      <aside className="w-full shrink-0 border-b bg-white lg:w-64 lg:border-b-0 lg:border-r" style={{ borderColor: "var(--pb-border)" }}>
         <div className="flex items-center justify-between border-b p-4 lg:p-5" style={{ borderColor: "var(--pb-border)" }}>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 font-extrabold" style={{ color: "var(--pb-primary)" }}>
-              <Store className="h-5 w-5" />
+              <Store className="h-5 w-5 shrink-0" />
               <span className="truncate">{dashboard?.shop?.name || "Shop Portal"}</span>
             </div>
             <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
@@ -271,27 +417,21 @@ export default function ShopPortalPage() {
           })}
 
           <div className="mt-6 border-t pt-4 space-y-1" style={{ borderColor: "var(--pb-border)" }}>
-            <Link
-              href="/"
-              className="flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold hover:bg-neutral-50"
-              style={{ color: "var(--pb-primary)" }}
+            <div className="px-3.5 pb-1 text-[11px] font-semibold opacity-65">
+              Signed in as {user?.full_name}
+            </div>
+            <button
+              onClick={logout}
+              className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> Storefront View
-            </Link>
-            <Link
-              href="/admin"
-              className="flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold hover:bg-neutral-50"
-              style={{ color: "var(--pb-on-surface-muted)" }}
-            >
-              Platform Admin Portal &rarr;
-            </Link>
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </button>
           </div>
         </nav>
       </aside>
 
       {/* Main Content */}
       <main className="flex-1 p-5 sm:p-8">
-        {/* Breadcrumb Header */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="text-xs font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -306,7 +446,7 @@ export default function ShopPortalPage() {
               + Submit Missing Product
             </button>
             <button onClick={() => setTab("catalog")} className="pb-btn-primary rounded-xl px-3.5 py-2 text-xs font-bold">
-              + Add From Master Catalog
+              + Set Price From Master Catalog
             </button>
           </div>
         </div>
@@ -332,7 +472,7 @@ export default function ShopPortalPage() {
                   <div className="pb-card p-5">
                     <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Active Listings</div>
                     <div className="mt-2 text-2xl font-extrabold">{dashboard?.metrics?.active_listings}</div>
-                    <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>Linked to Master Catalog</div>
+                    <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>Store-priced items</div>
                   </div>
                   <div className="pb-card p-5">
                     <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Low-Stock Alerts</div>
@@ -343,7 +483,6 @@ export default function ShopPortalPage() {
                   </div>
                 </div>
 
-                {/* Low Stock Quick Alert */}
                 <div className="pb-card overflow-hidden">
                   <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
                     <div className="flex items-center gap-2 font-bold">
@@ -359,13 +498,13 @@ export default function ShopPortalPage() {
                       <thead className="text-xs uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
                         <tr>
                           <th className="px-5 py-3">Product</th>
-                          <th className="px-5 py-3">Price</th>
+                          <th className="px-5 py-3">Your Store Price</th>
                           <th className="px-5 py-3">Stock</th>
-                          <th className="px-5 py-3">Quick Restock</th>
+                          <th className="px-5 py-3">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
-                        {listings.filter((l) => l.stock_qty <= l.low_stock_threshold).slice(0, 5).map((l) => (
+                        {listings.filter((l) => l.stock_qty <= l.low_stock_threshold).slice(0, 6).map((l) => (
                           <tr key={l.id}>
                             <td className="px-5 py-3.5 font-semibold">
                               {l.product_name} <span className="text-xs font-normal opacity-70">({l.variant_label})</span>
@@ -376,9 +515,12 @@ export default function ShopPortalPage() {
                                 {l.stock_qty} left
                               </span>
                             </td>
-                            <td className="px-5 py-3.5">
+                            <td className="px-5 py-3.5 flex gap-2">
                               <button onClick={() => adjustStock(l.id, 10)} className="pb-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold">
                                 +10 Units
+                              </button>
+                              <button onClick={() => openModalFromListing(l)} className="rounded-lg border px-3 py-1.5 text-xs font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
+                                Edit Price
                               </button>
                             </td>
                           </tr>
@@ -390,14 +532,14 @@ export default function ShopPortalPage() {
               </div>
             )}
 
-            {/* MASTER CATALOG SEARCH & ADD LISTING */}
+            {/* MASTER CATALOG SEARCH & STORE-ONLY PRICING */}
             {tab === "catalog" && (
               <div className="pb-card overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5" style={{ borderColor: "var(--pb-border)" }}>
                   <div>
-                    <h2 className="font-bold">Centrally Managed Master Catalog</h2>
+                    <h2 className="font-bold">Centrally Managed Master Catalog ({masterVariants.length} variants)</h2>
                     <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                      Select any master product variant to publish your shop&apos;s price &amp; stock immediately.
+                      Selling prices are set exclusively by your store. Click <strong>Add to Shop</strong> or <strong>Update Listing</strong> to set your price &amp; stock.
                     </p>
                   </div>
                   <div className="flex items-center rounded-xl border bg-white px-3 py-1.5" style={{ borderColor: "var(--pb-border)" }}>
@@ -416,8 +558,8 @@ export default function ShopPortalPage() {
                       <tr>
                         <th className="px-5 py-3">Master Product &amp; Variant</th>
                         <th className="px-5 py-3">SKU</th>
-                        <th className="px-5 py-3">MRP</th>
-                        <th className="px-5 py-3">Shop Status</th>
+                        <th className="px-5 py-3">Ref. MRP</th>
+                        <th className="px-5 py-3">Your Store Price &amp; Stock</th>
                         <th className="px-5 py-3">Action</th>
                       </tr>
                     </thead>
@@ -430,25 +572,47 @@ export default function ShopPortalPage() {
                               <div>
                                 <div className="font-bold">{v.product_name}</div>
                                 <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                                  {v.brand_name} &middot; {v.variant_label}
+                                  {v.brand_name} &middot; {v.pet_type_name} &middot; {v.variant_label}
                                 </div>
                               </div>
                             </div>
                           </td>
                           <td className="px-5 py-3.5 text-xs font-mono">{v.sku}</td>
-                          <td className="px-5 py-3.5 font-semibold">{formatINR(v.mrp_inr)}</td>
+                          <td className="px-5 py-3.5 text-xs opacity-70">{v.mrp_inr ? formatINR(v.mrp_inr) : "—"}</td>
                           <td className="px-5 py-3.5">
                             {v.existing_listing_id ? (
-                              <span className="rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }}>
-                                Listed at {formatINR(v.shop_price_inr)} ({v.stock_qty} qty)
+                              <span
+                                className="rounded-full px-2.5 py-0.5 text-xs font-bold"
+                                style={
+                                  v.is_active === false
+                                    ? { backgroundColor: "#F3F4F6", color: "#4B5563" }
+                                    : { backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }
+                                }
+                              >
+                                {v.is_active === false ? "Paused · " : ""}
+                                {formatINR(v.shop_price_inr)} ({v.stock_qty} qty)
                               </span>
                             ) : (
-                              <span className="text-xs opacity-60">Not listed</span>
+                              <span className="text-xs opacity-60">Not listed yet</span>
                             )}
                           </td>
                           <td className="px-5 py-3.5">
-                            <button onClick={() => addMasterToShop(v)} className="pb-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold">
-                              {v.existing_listing_id ? "Update Listing" : "+ Add to Shop"}
+                            <button
+                              onClick={() => openModalFromMaster(v)}
+                              className={
+                                v.existing_listing_id
+                                  ? "inline-flex items-center gap-1.5 rounded-lg border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                                  : "pb-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold"
+                              }
+                              style={v.existing_listing_id ? { borderColor: "var(--pb-primary)", color: "var(--pb-primary)" } : undefined}
+                            >
+                              {v.existing_listing_id ? (
+                                <>
+                                  <Pencil className="h-3.5 w-3.5" /> Update Listing
+                                </>
+                              ) : (
+                                "+ Add to Shop"
+                              )}
                             </button>
                           </td>
                         </tr>
@@ -464,28 +628,37 @@ export default function ShopPortalPage() {
               <div className="space-y-6">
                 <div className="pb-card overflow-hidden">
                   <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                    Shop Listings &amp; Manual Stock Adjustment ({listings.length})
+                    Your Store Listings ({listings.length})
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead className="text-xs uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
                         <tr>
                           <th className="px-5 py-3">Product &amp; Variant</th>
-                          <th className="px-5 py-3">Shop Price</th>
+                          <th className="px-5 py-3">Your Store Price</th>
                           <th className="px-5 py-3">Stock</th>
-                          <th className="px-5 py-3">Adjust Stock</th>
+                          <th className="px-5 py-3">Quick Stock / Edit</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
                         {listings.map((l) => (
                           <tr key={l.id}>
                             <td className="px-5 py-3.5">
-                              <div className="font-bold">{l.product_name}</div>
+                              <div className="font-bold">
+                                {l.product_name}
+                                {l.is_active === false && (
+                                  <span className="ml-2 rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-600">
+                                    Paused
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                                 {l.variant_label} &middot; {l.sku}
                               </div>
                             </td>
-                            <td className="px-5 py-3.5 font-bold">{formatINR(l.price_inr)}</td>
+                            <td className="px-5 py-3.5 font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                              {formatINR(l.price_inr)}
+                            </td>
                             <td className="px-5 py-3.5">
                               <span
                                 className="rounded-full px-2.5 py-0.5 text-xs font-bold"
@@ -499,15 +672,19 @@ export default function ShopPortalPage() {
                               </span>
                             </td>
                             <td className="px-5 py-3.5">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button onClick={() => adjustStock(l.id, -1)} className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
                                   -1
                                 </button>
                                 <button onClick={() => adjustStock(l.id, 5)} className="pb-btn-primary rounded-lg px-2.5 py-1 text-xs font-bold">
                                   +5
                                 </button>
-                                <button onClick={() => adjustStock(l.id, 20)} className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
-                                  +20
+                                <button
+                                  onClick={() => openModalFromListing(l)}
+                                  className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-bold hover:bg-neutral-50"
+                                  style={{ borderColor: "var(--pb-primary)", color: "var(--pb-primary)" }}
+                                >
+                                  <Pencil className="h-3 w-3" /> Update Listing
                                 </button>
                               </div>
                             </td>
@@ -615,8 +792,8 @@ export default function ShopPortalPage() {
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <input required placeholder="Pack Size" value={cpVariant} onChange={(e) => setCpVariant(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
-                    <input required type="number" placeholder="Price INR" value={cpPrice} onChange={(e) => setCpPrice(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
-                    <input required type="number" placeholder="MRP INR" value={cpMrp} onChange={(e) => setCpMrp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                    <input required type="number" placeholder="Your Price ₹" value={cpPrice} onChange={(e) => setCpPrice(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                    <input required type="number" placeholder="Ref MRP ₹" value={cpMrp} onChange={(e) => setCpMrp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   </div>
                   <input required type="number" placeholder="Initial Stock Qty" value={cpStock} onChange={(e) => setCpStock(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <textarea rows={2} placeholder="Short product description..." value={cpDesc} onChange={(e) => setCpDesc(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
@@ -712,6 +889,109 @@ export default function ShopPortalPage() {
           </>
         )}
       </main>
+
+      {/* ADD / UPDATE LISTING MODAL — STORE-ONLY PRICING */}
+      {modalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="pb-card w-full max-w-md p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--pb-border)" }}>
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
+                  {modalTarget.mode === "edit" ? "Update Store Listing" : "Add Product to Your Store"}
+                </span>
+                <h2 className="mt-0.5 text-lg font-extrabold leading-snug">{modalTarget.productName}</h2>
+                <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  {modalTarget.variantLabel} &middot; SKU {modalTarget.sku}
+                  {modalTarget.mrpInr > 0 && ` · Ref. MRP ${formatINR(modalTarget.mrpInr)}`}
+                </p>
+              </div>
+              <button onClick={() => setModalTarget(null)} className="rounded-lg p-1 hover:bg-neutral-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={saveListingModal} className="mt-4 space-y-4">
+              {modalError && (
+                <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{modalError}</div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-bold">Your Store Selling Price (INR) *</label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="1"
+                  value={modalTarget.priceInr}
+                  onChange={(e) => setModalTarget({ ...modalTarget, priceInr: e.target.value })}
+                  placeholder="Enter your selling price in ₹"
+                  className="w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm font-bold outline-none"
+                  style={{ borderColor: "var(--pb-primary)" }}
+                />
+                <p className="mt-1 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Only your store controls this selling price for customers.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Stock Quantity *</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    value={modalTarget.stockQty}
+                    onChange={(e) => setModalTarget({ ...modalTarget, stockQty: e.target.value })}
+                    className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm outline-none"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Low-Stock Alert At</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    value={modalTarget.lowStockThreshold}
+                    onChange={(e) => setModalTarget({ ...modalTarget, lowStockThreshold: e.target.value })}
+                    className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm outline-none"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  />
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-bold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+                <span>Visible to Storefront Customers (Active)</span>
+                <input
+                  type="checkbox"
+                  checked={modalTarget.isActive}
+                  onChange={(e) => setModalTarget({ ...modalTarget, isActive: e.target.checked })}
+                  className="h-4 w-4 accent-[#1B4D3E]"
+                />
+              </label>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalTarget(null)}
+                  className="flex-1 rounded-xl border bg-white py-2.5 text-xs font-bold"
+                  style={{ borderColor: "var(--pb-border)" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={savingListing}
+                  type="submit"
+                  className="pb-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {savingListing ? "Saving..." : modalTarget.mode === "edit" ? "Save Changes" : "Publish Listing"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

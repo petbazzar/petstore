@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -11,12 +10,12 @@ import {
   AlertTriangle,
   Tags,
   ShoppingCart,
-  ArrowLeft,
   Menu,
   X,
   Link2,
   PlusCircle,
   XCircle,
+  LogOut,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -24,9 +23,15 @@ import { apiFetch, formatINR } from "@/lib/api";
 type AdminTab = "dashboard" | "approvals" | "products" | "taxonomy" | "shops" | "orders";
 
 export default function AdminPortalPage() {
-  const { user, login, setAuthModalOpen, showToast } = useApp();
+  const { user, login, logout, showToast } = useApp();
   const [tab, setTab] = useState<AdminTab>("approvals");
   const [mobileNav, setMobileNav] = useState(false);
+
+  // Login form state
+  const [email, setEmail] = useState("admin@pawbazaar.in");
+  const [password, setPassword] = useState("password123");
+  const [loginError, setLoginError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
 
   const [dashboard, setDashboard] = useState<any>(null);
   const [cprData, setCprData] = useState<any>({ requests: [], all_variants: [] });
@@ -36,10 +41,9 @@ export default function AdminPortalPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Selected variant to link per request
   const [linkChoice, setLinkChoice] = useState<Record<number, number>>({});
 
-  // Create Master Product form
+  // Create Master Product form (Store-Only Pricing: Ref MRP is optional)
   const [newName, setNewName] = useState("");
   const [newBrandId, setNewBrandId] = useState(1);
   const [newPetId, setNewPetId] = useState(1);
@@ -47,7 +51,7 @@ export default function AdminPortalPage() {
   const [newDesc, setNewDesc] = useState("");
   const [newSku, setNewSku] = useState("");
   const [newVarLabel, setNewVarLabel] = useState("1 kg Pack");
-  const [newMrp, setNewMrp] = useState("899");
+  const [newMrp, setNewMrp] = useState("0");
 
   const isAdmin = user && user.role === "admin";
 
@@ -83,6 +87,19 @@ export default function AdminPortalPage() {
     loadAll();
   }, [user]);
 
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    setLoggingIn(true);
+    try {
+      await login(email, password);
+    } catch (err: any) {
+      setLoginError(err.message || "Login failed");
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
   const handleApproveLink = async (reqId: number, defaultVariantId?: number) => {
     const vid = linkChoice[reqId] || defaultVariantId;
     if (!vid) {
@@ -114,7 +131,7 @@ export default function AdminPortalPage() {
   const handleReject = async (reqId: number) => {
     await apiFetch(`/api/admin/custom-requests/${reqId}/reject`, {
       method: "POST",
-      body: JSON.stringify({ admin_notes: "Please verify brand packaging and MRP" }),
+      body: JSON.stringify({ admin_notes: "Please verify brand packaging details" }),
     });
     showToast("Custom request rejected");
     loadAll();
@@ -132,13 +149,14 @@ export default function AdminPortalPage() {
         description: newDesc,
         variant_sku: newSku,
         variant_label: newVarLabel,
-        variant_mrp_inr: Number(newMrp),
+        variant_mrp_inr: Number(newMrp || 0),
       }),
     });
     setNewName("");
     setNewDesc("");
     setNewSku("");
-    showToast("Master product & variant created!");
+    setNewMrp("0");
+    showToast("Master product created! Shops can now list it with their own prices.");
     loadAll();
   };
 
@@ -154,30 +172,49 @@ export default function AdminPortalPage() {
   if (!isAdmin) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="pb-card max-w-md p-8 text-center">
-          <ShieldCheck className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
-          <h1 className="mt-4 text-2xl font-extrabold">Platform Admin Portal</h1>
-          <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-            Sign in with the Platform Admin account to manage the central master catalog, duplicate detection, custom product approvals, and shop onboarding.
-          </p>
-          <div className="mt-6 flex flex-col gap-2.5">
-            <button
-              onClick={() => login("admin@pawbazaar.in", "password123")}
-              className="pb-btn-primary rounded-xl py-3 text-sm font-bold"
-            >
-              Instant Demo Login: Platform Admin
-            </button>
-            <button
-              onClick={() => setAuthModalOpen(true)}
-              className="rounded-xl border bg-white py-2.5 text-sm font-semibold"
-              style={{ borderColor: "var(--pb-border)" }}
-            >
-              Sign in with another account
-            </button>
-            <Link href="/" className="mt-2 text-xs font-semibold hover:underline" style={{ color: "var(--pb-primary)" }}>
-              &larr; Back to Customer Storefront
-            </Link>
+        <div className="pb-card w-full max-w-md p-8">
+          <div className="text-center">
+            <ShieldCheck className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
+            <h1 className="mt-3 text-2xl font-extrabold">PawBazaar Admin Portal</h1>
+            <p className="mt-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Standalone Control Plane &middot; Manage the master catalog, duplicate detection, custom product approvals &amp; shops.
+            </p>
           </div>
+
+          <form onSubmit={handleLoginSubmit} className="mt-6 space-y-3">
+            {loginError && (
+              <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
+            )}
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Admin Email"
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+              style={{ borderColor: "var(--pb-border)" }}
+            />
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+              style={{ borderColor: "var(--pb-border)" }}
+            />
+            <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
+              {loggingIn ? "Signing in..." : "Sign In to Admin Portal"}
+            </button>
+          </form>
+
+          <button
+            onClick={() => login("admin@pawbazaar.in", "password123")}
+            className="mt-4 w-full rounded-xl border bg-white py-2.5 text-xs font-bold hover:bg-neutral-50"
+            style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+          >
+            Instant Demo Login: Platform Admin
+          </button>
         </div>
       </div>
     );
@@ -194,7 +231,6 @@ export default function AdminPortalPage() {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row">
-      {/* Sidebar */}
       <aside className="w-full shrink-0 border-b bg-white lg:w-64 lg:border-b-0 lg:border-r" style={{ borderColor: "var(--pb-border)" }}>
         <div className="flex items-center justify-between border-b p-4 lg:p-5" style={{ borderColor: "var(--pb-border)" }}>
           <div>
@@ -244,17 +280,19 @@ export default function AdminPortalPage() {
           })}
 
           <div className="mt-6 border-t pt-4 space-y-1" style={{ borderColor: "var(--pb-border)" }}>
-            <Link href="/" className="flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold hover:bg-neutral-50" style={{ color: "var(--pb-primary)" }}>
-              <ArrowLeft className="h-3.5 w-3.5" /> Storefront View
-            </Link>
-            <Link href="/shop" className="flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold hover:bg-neutral-50" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Shop Owner Portal &rarr;
-            </Link>
+            <div className="px-3.5 pb-1 text-[11px] font-semibold opacity-65">
+              Signed in as {user?.full_name}
+            </div>
+            <button
+              onClick={logout}
+              className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </button>
           </div>
         </nav>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 p-5 sm:p-8">
         <div className="mb-6">
           <div className="text-xs font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -269,7 +307,6 @@ export default function AdminPortalPage() {
           <div className="h-64 animate-pulse rounded-2xl bg-neutral-200/70" />
         ) : (
           <>
-            {/* DASHBOARD */}
             {tab === "dashboard" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -314,7 +351,6 @@ export default function AdminPortalPage() {
               </div>
             )}
 
-            {/* CUSTOM PRODUCT APPROVALS — 2 OUTCOMES + DUPLICATE DETECTION */}
             {tab === "approvals" && (
               <div className="space-y-4">
                 {(cprData.requests || []).map((r: any) => {
@@ -337,7 +373,7 @@ export default function AdminPortalPage() {
                           </span>
                           <h2 className="mt-2 text-lg font-extrabold">{r.product_name}</h2>
                           <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                            Brand: <strong>{r.brand_name}</strong> &middot; {r.pet_type_name} / {r.category_name} &middot; Variant: <strong>{r.variant_label}</strong> &middot; Shop Price: <strong>{formatINR(r.proposed_price_inr)}</strong> (MRP {formatINR(r.mrp_inr)}) &middot; Initial Stock: {r.initial_stock}
+                            Brand: <strong>{r.brand_name}</strong> &middot; {r.pet_type_name} / {r.category_name} &middot; Variant: <strong>{r.variant_label}</strong> &middot; Shop Price: <strong>{formatINR(r.proposed_price_inr)}</strong> &middot; Initial Stock: {r.initial_stock}
                           </p>
                         </div>
                         <span className="rounded-lg border px-2.5 py-1 text-xs font-mono" style={{ borderColor: "var(--pb-border)" }}>
@@ -357,7 +393,6 @@ export default function AdminPortalPage() {
                                 <div>
                                   <strong>Duplicate Detection ({topMatch.match_score}% match):</strong>{" "}
                                   {topMatch.product_name} — {topMatch.variant_label} (SKU: {topMatch.sku}).
-                                  Linking avoids duplicate master products and publishes the shop offer immediately.
                                 </div>
                               </div>
                             </div>
@@ -415,11 +450,15 @@ export default function AdminPortalPage() {
               </div>
             )}
 
-            {/* MASTER PRODUCTS & VARIANTS */}
             {tab === "products" && (
               <div className="space-y-6">
                 <form onSubmit={handleCreateProduct} className="pb-card grid grid-cols-1 gap-3 p-5 sm:grid-cols-4">
-                  <div className="sm:col-span-4 font-bold text-sm">Create New Centrally Managed Master Product</div>
+                  <div className="sm:col-span-4">
+                    <div className="text-sm font-bold">Create New Centrally Managed Master Product</div>
+                    <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Selling prices are set only by individual stores. Reference MRP is optional.
+                    </p>
+                  </div>
                   <input required placeholder="Product Name" value={newName} onChange={(e) => setNewName(e.target.value)} className="rounded-xl border px-3 py-2 text-sm sm:col-span-2" style={{ borderColor: "var(--pb-border)" }} />
                   <select value={newBrandId} onChange={(e) => setNewBrandId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
                     {(taxonomy?.brands || []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -432,7 +471,7 @@ export default function AdminPortalPage() {
                   </select>
                   <input required placeholder="SKU (e.g. RC-LAB-3KG)" value={newSku} onChange={(e) => setNewSku(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <input required placeholder="Pack Variant (e.g. 3 kg)" value={newVarLabel} onChange={(e) => setNewVarLabel(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
-                  <input required type="number" placeholder="MRP INR" value={newMrp} onChange={(e) => setNewMrp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                  <input type="number" placeholder="Optional Ref. MRP ₹ (0 = none)" value={newMrp} onChange={(e) => setNewMrp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <input required placeholder="Short description" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className="rounded-xl border px-3 py-2 text-sm sm:col-span-3" style={{ borderColor: "var(--pb-border)" }} />
                   <button type="submit" className="pb-btn-primary rounded-xl py-2 text-sm font-bold">+ Create Product</button>
                 </form>
@@ -456,7 +495,7 @@ export default function AdminPortalPage() {
                         <div className="flex flex-wrap gap-1.5">
                           {(p.variants || []).map((v: any) => (
                             <span key={v.id} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
-                              {v.label} &middot; {formatINR(v.mrp_inr)} ({v.active_shops} shops)
+                              {v.label} ({v.active_shops} shops)
                             </span>
                           ))}
                         </div>
@@ -467,7 +506,6 @@ export default function AdminPortalPage() {
               </div>
             )}
 
-            {/* TAXONOMY */}
             {tab === "taxonomy" && taxonomy && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 <div className="pb-card p-5">
@@ -505,7 +543,6 @@ export default function AdminPortalPage() {
               </div>
             )}
 
-            {/* SHOPS */}
             {tab === "shops" && (
               <div className="pb-card overflow-hidden">
                 <div className="overflow-x-auto">
@@ -551,7 +588,6 @@ export default function AdminPortalPage() {
               </div>
             )}
 
-            {/* PLATFORM ORDERS */}
             {tab === "orders" && (
               <div className="pb-card overflow-hidden">
                 <div className="overflow-x-auto">

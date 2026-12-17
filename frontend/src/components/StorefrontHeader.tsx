@@ -68,12 +68,14 @@ export function StorefrontHeader() {
             </span>
           </div>
           <div className="hidden items-center gap-4 md:flex">
-            <Link href="/shop" className="flex items-center gap-1 hover:underline">
-              <Store className="h-3.5 w-3.5" /> Shop Owner Portal
-            </Link>
-            <Link href="/admin" className="flex items-center gap-1 hover:underline">
-              <ShieldCheck className="h-3.5 w-3.5" /> Platform Admin
-            </Link>
+            <a
+              href={process.env.NEXT_PUBLIC_SHOP_PORTAL_URL || "http://localhost:3001"}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 hover:underline"
+            >
+              <Store className="h-3.5 w-3.5" /> Sell on PawBazaar
+            </a>
           </div>
         </div>
       </div>
@@ -307,22 +309,16 @@ export function StorefrontHeader() {
           </div>
 
           <div className="mt-3 flex gap-2 border-t pt-3" style={{ borderColor: "var(--pb-border)" }}>
-            <Link
-              href="/shop"
+            <a
+              href={process.env.NEXT_PUBLIC_SHOP_PORTAL_URL || "http://localhost:3001"}
+              target="_blank"
+              rel="noreferrer"
               onClick={() => setMobileOpen(false)}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold"
               style={{ borderColor: "var(--pb-border)" }}
             >
-              <Store className="h-3.5 w-3.5" /> Shop Portal
-            </Link>
-            <Link
-              href="/admin"
-              onClick={() => setMobileOpen(false)}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold"
-              style={{ borderColor: "var(--pb-border)" }}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" /> Admin Portal
-            </Link>
+              <Store className="h-3.5 w-3.5" /> Sell on PawBazaar
+            </a>
           </div>
         </div>
       )}

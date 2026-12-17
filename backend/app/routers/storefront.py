@@ -99,26 +99,66 @@ def list_products(
     pet: Optional[str] = None,
     category: Optional[str] = None,
     brand: Optional[str] = None,
+    tag: Optional[str] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    in_stock: bool = False,
     q: Optional[str] = None,
     sort: str = "featured",
 ):
     with get_db() as conn:
         with conn.cursor() as cur:
+            # If category is selected without pet, infer pet_slug so sibling categories are scoped cleanly
+            effective_pet = pet
+            if category and not effective_pet:
+                cur.execute(
+                    """
+                    SELECT pt.slug FROM categories c
+                    JOIN pet_types pt ON pt.id = c.pet_type_id
+                    WHERE c.slug = %s
+                    """,
+                    (category,),
+                )
+                row = cur.fetchone()
+                if row:
+                    effective_pet = row["slug"]
+
             where = ["mp.is_active = TRUE"]
-            params = []
-            if pet:
+            params: list = []
+            if effective_pet:
                 where.append("pt.slug = %s")
-                params.append(pet)
+                params.append(effective_pet)
             if category:
                 where.append("c.slug = %s")
                 params.append(category)
             if brand:
-                where.append("b.slug = %s")
-                params.append(brand)
+                brand_list = [b.strip() for b in brand.split(",") if b.strip()]
+                if len(brand_list) == 1:
+                    where.append("b.slug = %s")
+                    params.append(brand_list[0])
+                elif brand_list:
+                    where.append("b.slug = ANY(%s)")
+                    params.append(brand_list)
+            if tag:
+                where.append("%s = ANY(mp.tags)")
+                params.append(tag)
             if q:
-                where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR mp.description ILIKE %s)")
+                where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR mp.description ILIKE %s OR c.name ILIKE %s)")
                 like = f"%{q}%"
-                params.extend([like, like, like])
+                params.extend([like, like, like, like])
+
+            having = []
+            having_params: list = []
+            if in_stock:
+                having.append("COUNT(DISTINCT sl.shop_id) > 0")
+            if min_price is not None:
+                having.append("MIN(sl.price_inr) >= %s")
+                having_params.append(min_price)
+            if max_price is not None:
+                having.append("MIN(sl.price_inr) <= %s")
+                having_params.append(max_price)
+
+            having_sql = f"HAVING {' AND '.join(having)}" if having else ""
 
             order_sql = "mp.is_featured DESC, mp.id ASC"
             if sort == "price_asc":
@@ -126,7 +166,7 @@ def list_products(
             elif sort == "price_desc":
                 order_sql = "MIN(sl.price_inr) DESC NULLS LAST"
             elif sort == "newest":
-                order_sql = "mp.created_at DESC"
+                order_sql = "mp.created_at DESC, mp.id DESC"
 
             cur.execute(
                 f"""
@@ -136,6 +176,7 @@ def list_products(
                     pt.name AS pet_type_name, pt.slug AS pet_type_slug,
                     c.name AS category_name, c.slug AS category_slug,
                     MIN(sl.price_inr) AS min_price_inr,
+                    MAX(sl.price_inr) AS max_price_inr,
                     MIN(pv.mrp_inr) AS min_mrp_inr,
                     COUNT(DISTINCT sl.shop_id) AS shop_count,
                     COUNT(DISTINCT pv.id) AS variant_count
@@ -147,22 +188,105 @@ def list_products(
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
                 WHERE {' AND '.join(where)}
                 GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug
+                {having_sql}
                 ORDER BY {order_sql}
                 """,
-                params,
+                params + having_params,
             )
             products = cur.fetchall()
 
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            # Pet types with product counts
+            cur.execute(
+                """
+                SELECT pt.*, COUNT(mp.id) AS product_count
+                FROM pet_types pt
+                LEFT JOIN master_products mp ON mp.pet_type_id = pt.id AND mp.is_active = TRUE
+                GROUP BY pt.id
+                ORDER BY pt.display_order
+                """
+            )
             pet_types = cur.fetchall()
-            cur.execute("SELECT * FROM categories ORDER BY display_order")
+
+            # Categories strictly scoped to effective_pet (if chosen) with product counts!
+            if effective_pet:
+                cur.execute(
+                    """
+                    SELECT c.*, pt.slug AS pet_type_slug, COUNT(mp.id) AS product_count
+                    FROM categories c
+                    JOIN pet_types pt ON pt.id = c.pet_type_id
+                    LEFT JOIN master_products mp ON mp.category_id = c.id AND mp.is_active = TRUE
+                    WHERE pt.slug = %s
+                    GROUP BY c.id, pt.slug
+                    ORDER BY c.display_order
+                    """,
+                    (effective_pet,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT c.*, pt.slug AS pet_type_slug, COUNT(mp.id) AS product_count
+                    FROM categories c
+                    JOIN pet_types pt ON pt.id = c.pet_type_id
+                    LEFT JOIN master_products mp ON mp.category_id = c.id AND mp.is_active = TRUE
+                    GROUP BY c.id, pt.slug
+                    ORDER BY c.display_order
+                    """
+                )
             categories = cur.fetchall()
-            cur.execute("SELECT * FROM brands ORDER BY name")
+
+            # Brands scoped to effective_pet + category
+            facet_where = ["mp.is_active = TRUE"]
+            facet_params: list = []
+            if effective_pet:
+                facet_where.append("pt.slug = %s")
+                facet_params.append(effective_pet)
+            if category:
+                facet_where.append("c.slug = %s")
+                facet_params.append(category)
+
+            cur.execute(
+                f"""
+                SELECT b.id, b.name, b.slug, COUNT(DISTINCT mp.id) AS product_count
+                FROM brands b
+                JOIN master_products mp ON mp.brand_id = b.id
+                JOIN pet_types pt ON pt.id = mp.pet_type_id
+                JOIN categories c ON c.id = mp.category_id
+                WHERE {' AND '.join(facet_where)}
+                GROUP BY b.id, b.name, b.slug
+                ORDER BY product_count DESC, b.name ASC
+                """,
+                facet_params,
+            )
             brands = cur.fetchall()
+
+            # Tags scoped to effective_pet + category
+            cur.execute(
+                f"""
+                SELECT tag_name, COUNT(*) AS product_count
+                FROM (
+                    SELECT unnest(mp.tags) AS tag_name
+                    FROM master_products mp
+                    JOIN pet_types pt ON pt.id = mp.pet_type_id
+                    JOIN categories c ON c.id = mp.category_id
+                    WHERE {' AND '.join(facet_where)}
+                ) t
+                GROUP BY tag_name
+                ORDER BY product_count DESC, tag_name ASC
+                LIMIT 12
+                """,
+                facet_params,
+            )
+            tags = cur.fetchall()
 
             return {
                 "products": products,
-                "filters": {"pet_types": pet_types, "categories": categories, "brands": brands},
+                "effective_pet": effective_pet,
+                "filters": {
+                    "pet_types": pet_types,
+                    "categories": categories,
+                    "brands": brands,
+                    "tags": tags,
+                },
             }
 
 

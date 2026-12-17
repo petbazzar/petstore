@@ -24,9 +24,7 @@ export function AuthModal() {
     setLoading(true);
     try {
       if (mode === "login") {
-        const u = await login(email, password);
-        if (u.role === "shop_owner") router.push("/shop");
-        if (u.role === "admin") router.push("/admin");
+        await login(email, password);
       } else {
         await register({ email, password, full_name: fullName, phone });
       }
@@ -84,36 +82,16 @@ export function AuthModal() {
           <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
             Instant Demo Logins (password: password123)
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               disabled={loading}
               onClick={() => quickLogin("customer@pawbazaar.in")}
-              className="flex flex-col items-center gap-1 rounded-lg border bg-white px-2 py-2 text-xs font-medium hover:border-[var(--pb-primary)]"
-              style={{ borderColor: "var(--pb-border)" }}
+              className="flex items-center justify-center gap-2 rounded-lg border bg-white px-3 py-2.5 text-xs font-bold hover:border-[var(--pb-primary)]"
+              style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
             >
-              <UserIcon className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
-              Customer
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => quickLogin("shop@pawbazaar.in", "/shop")}
-              className="flex flex-col items-center gap-1 rounded-lg border bg-white px-2 py-2 text-xs font-medium hover:border-[var(--pb-primary)]"
-              style={{ borderColor: "var(--pb-border)" }}
-            >
-              <Store className="h-4 w-4" style={{ color: "var(--pb-secondary)" }} />
-              Shop Owner
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => quickLogin("admin@pawbazaar.in", "/admin")}
-              className="flex flex-col items-center gap-1 rounded-lg border bg-white px-2 py-2 text-xs font-medium hover:border-[var(--pb-primary)]"
-              style={{ borderColor: "var(--pb-border)" }}
-            >
-              <ShieldCheck className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
-              Admin
+              <UserIcon className="h-4 w-4" />
+              Instant Demo Customer Login (Santhosh Kumar)
             </button>
           </div>
         </div>

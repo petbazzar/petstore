@@ -3,290 +3,558 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  Search,
+  SlidersHorizontal,
+  Store,
+  X,
+  Check,
+  Sparkles,
+  Tag,
+  IndianRupee,
+} from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { apiFetch, formatINR } from "@/lib/api";
+
+const PRICE_PRESETS = [
+  { label: "Any Price", min: "", max: "" },
+  { label: "Under ₹500", min: "", max: "500" },
+  { label: "₹500 – ₹1,500", min: "500", max: "1500" },
+  { label: "₹1,500 – ₹3,000", min: "1500", max: "3000" },
+  { label: "₹3,000 & Above", min: "3000", max: "" },
+];
 
 function ProductsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const pet = searchParams.get("pet") || "";
-  const category = searchParams.get("category") || "";
-  const brand = searchParams.get("brand") || "";
-  const q = searchParams.get("q") || "";
-  const sort = searchParams.get("sort") || "featured";
+  const [pet, setPet] = useState(searchParams.get("pet") || "");
+  const [category, setCategory] = useState(searchParams.get("category") || "");
+  const [selectedBrands, setSelectedBrands] = useState<string[]>(
+    searchParams.get("brand") ? searchParams.get("brand")!.split(",") : []
+  );
+  const [tag, setTag] = useState(searchParams.get("tag") || "");
+  const [minPrice, setMinPrice] = useState(searchParams.get("min_price") || "");
+  const [maxPrice, setMaxPrice] = useState(searchParams.get("max_price") || "");
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [q, setQ] = useState(searchParams.get("q") || "");
+  const [sort, setSort] = useState("featured");
+  const [brandSearch, setBrandSearch] = useState("");
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [localQ, setLocalQ] = useState(q);
+
+  // Sync URL query params into state when navigating from Header links
+  useEffect(() => {
+    setPet(searchParams.get("pet") || "");
+    setCategory(searchParams.get("category") || "");
+    setSelectedBrands(
+      searchParams.get("brand") ? searchParams.get("brand")!.split(",") : []
+    );
+    setTag(searchParams.get("tag") || "");
+    setQ(searchParams.get("q") || "");
+  }, [searchParams]);
 
   useEffect(() => {
-    setLocalQ(q);
     setLoading(true);
-    const params = new URLSearchParams();
-    if (pet) params.set("pet", pet);
-    if (category) params.set("category", category);
-    if (brand) params.set("brand", brand);
-    if (q) params.set("q", q);
-    if (sort) params.set("sort", sort);
+    const qs = new URLSearchParams();
+    if (pet) qs.set("pet", pet);
+    if (category) qs.set("category", category);
+    if (selectedBrands.length > 0) qs.set("brand", selectedBrands.join(","));
+    if (tag) qs.set("tag", tag);
+    if (minPrice) qs.set("min_price", minPrice);
+    if (maxPrice) qs.set("max_price", maxPrice);
+    if (inStockOnly) qs.set("in_stock", "true");
+    if (q) qs.set("q", q);
+    qs.set("sort", sort);
 
-    apiFetch(`/api/storefront/products?${params.toString()}`)
-      .then((res) => setData(res))
+    apiFetch(`/api/storefront/products?${qs.toString()}`)
+      .then((res) => {
+        setData(res);
+        // If user navigated straight to a category (e.g. ?category=dog-food), sync effective pet
+        if (!pet && res.effective_pet) {
+          setPet(res.effective_pet);
+        }
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [pet, category, brand, q, sort]);
+  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, sort]);
 
-  const updateFilter = (key: string, val: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (val) params.set(key, val);
-    else params.delete(key);
-    router.push(`/products?${params.toString()}`);
+  const selectPet = (newPet: string) => {
+    setPet(newPet);
+    setCategory("");
+    setSelectedBrands([]);
+    setTag("");
+    router.replace(newPet ? `/products?pet=${newPet}` : "/products", { scroll: false });
   };
 
-  const clearAll = () => router.push("/products");
+  const toggleBrand = (slug: string) => {
+    setSelectedBrands((prev) =>
+      prev.includes(slug) ? prev.filter((b) => b !== slug) : [...prev, slug]
+    );
+  };
 
-  return (
-    <main className="mx-auto max-w-7xl flex-1 px-4 py-8 sm:px-6">
-      {/* Header & Sort */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Pet Care Catalog
-          </h1>
-          <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-            {loading
-              ? "Loading products..."
-              : `${data?.products?.length || 0} master products available across Madurai shops`}
-          </p>
-        </div>
+  const clearAllFilters = () => {
+    setPet("");
+    setCategory("");
+    setSelectedBrands([]);
+    setTag("");
+    setMinPrice("");
+    setMaxPrice("");
+    setInStockOnly(false);
+    setQ("");
+    router.replace("/products", { scroll: false });
+  };
 
-        <div className="flex flex-wrap items-center gap-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              updateFilter("q", localQ.trim());
-            }}
-            className="flex overflow-hidden rounded-xl border bg-white"
-            style={{ borderColor: "var(--pb-border)" }}
-          >
-            <input
-              type="text"
-              value={localQ}
-              onChange={(e) => setLocalQ(e.target.value)}
-              placeholder="Filter by keyword..."
-              className="w-44 px-3 py-2 text-sm outline-none sm:w-56"
-            />
-            <button type="submit" className="px-3" style={{ color: "var(--pb-primary)" }}>
-              <Search className="h-4 w-4" />
+  const activeFilterCount =
+    (pet ? 1 : 0) +
+    (category ? 1 : 0) +
+    selectedBrands.length +
+    (tag ? 1 : 0) +
+    (minPrice || maxPrice ? 1 : 0) +
+    (inStockOnly ? 1 : 0) +
+    (q ? 1 : 0);
+
+  const visibleBrands = (data?.filters?.brands || []).filter((b: any) =>
+    b.name.toLowerCase().includes(brandSearch.toLowerCase())
+  );
+
+  const FilterPanel = (
+    <div className="space-y-6">
+      {/* Categories — Strictly Scoped to Selected Pet */}
+      <div>
+        <div className="mb-2.5 flex items-center justify-between">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+            {pet ? `${(data?.filters?.pet_types || []).find((p: any) => p.slug === pet)?.name || ""} Categories` : "Categories"}
+          </h3>
+          {category && (
+            <button onClick={() => setCategory("")} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
+              Reset
             </button>
-          </form>
-
-          <select
-            value={sort}
-            onChange={(e) => updateFilter("sort", e.target.value)}
-            className="rounded-xl border bg-white px-3.5 py-2 text-sm font-medium outline-none"
-            style={{ borderColor: "var(--pb-border)" }}
-          >
-            <option value="featured">Sort: Featured</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-            <option value="newest">Newest Arrivals</option>
-          </select>
+          )}
         </div>
-      </div>
-
-      {/* Pet Type Quick Pill Selector with Photos */}
-      <div className="mb-6 flex gap-2.5 overflow-x-auto pb-2">
-        <button
-          onClick={() => updateFilter("pet", "")}
-          className={`shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition ${
-            !pet ? "text-white" : "bg-white hover:border-[var(--pb-primary)]"
-          }`}
-          style={
-            !pet
-              ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" }
-              : { borderColor: "var(--pb-border)" }
-          }
-        >
-          All Pets
-        </button>
-        {(data?.filters?.pet_types || []).map((pt: any) => (
+        <div className="space-y-1">
           <button
-            key={pt.id}
-            onClick={() => updateFilter("pet", pt.slug)}
-            className={`flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1.5 pr-4 text-xs font-bold transition ${
-              pet === pt.slug ? "text-white" : "bg-white hover:border-[var(--pb-primary)]"
+            onClick={() => setCategory("")}
+            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              !category ? "" : "hover:bg-neutral-100"
             }`}
             style={
-              pet === pt.slug
-                ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" }
-                : { borderColor: "var(--pb-border)" }
+              !category
+                ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                : { color: "var(--pb-on-surface)" }
             }
           >
-            <img src={pt.image_url} alt={pt.name} className="h-6 w-6 rounded-full object-cover" />
-            {pt.name}
+            <span>All Categories</span>
           </button>
-        ))}
+          {(data?.filters?.categories || []).map((c: any) => {
+            const active = category === c.slug;
+            return (
+              <button
+                key={c.id}
+                onClick={() => setCategory(active ? "" : c.slug)}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
+                  active ? "" : "hover:bg-neutral-100"
+                }`}
+                style={
+                  active
+                    ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                    : { color: "var(--pb-on-surface)" }
+                }
+              >
+                <span className="truncate">{c.name}</span>
+                <span className="ml-2 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold opacity-75">
+                  {c.product_count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Sidebar Filters */}
-        <aside className="lg:col-span-3">
-          <div className="pb-card sticky top-28 space-y-5 p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <SlidersHorizontal className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
-                Filters
-              </div>
-              {(pet || category || brand || q) && (
+      {/* Price Range */}
+      <div className="border-t pt-5" style={{ borderColor: "var(--pb-border)" }}>
+        <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+          <IndianRupee className="h-3.5 w-3.5" /> Shop Price Range
+        </h3>
+        <div className="space-y-1.5">
+          {PRICE_PRESETS.map((pr) => {
+            const active = minPrice === pr.min && maxPrice === pr.max;
+            return (
+              <button
+                key={pr.label}
+                onClick={() => {
+                  setMinPrice(pr.min);
+                  setMaxPrice(pr.max);
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  active ? "" : "hover:bg-neutral-100"
+                }`}
+                style={
+                  active
+                    ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                    : { color: "var(--pb-on-surface)" }
+                }
+              >
+                <span>{pr.label}</span>
+                {active && <Check className="h-3.5 w-3.5" />}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <input
+            type="number"
+            placeholder="Min ₹"
+            value={minPrice}
+            onChange={(e) => setMinPrice(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+          <input
+            type="number"
+            placeholder="Max ₹"
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+        </div>
+      </div>
+
+      {/* Diet / Life Stage / Feature Tags */}
+      {(data?.filters?.tags || []).length > 0 && (
+        <div className="border-t pt-5" style={{ borderColor: "var(--pb-border)" }}>
+          <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+            <Sparkles className="h-3.5 w-3.5" /> Life Stage &amp; Diet
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {(data?.filters?.tags || []).map((t: any) => {
+              const active = tag === t.tag_name;
+              return (
                 <button
-                  onClick={clearAll}
-                  className="flex items-center gap-1 text-xs font-semibold hover:underline"
-                  style={{ color: "var(--pb-secondary)" }}
+                  key={t.tag_name}
+                  onClick={() => setTag(active ? "" : t.tag_name)}
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-bold transition"
+                  style={
+                    active
+                      ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                      : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                  }
                 >
-                  <X className="h-3.5 w-3.5" /> Reset
+                  {t.tag_name} ({t.product_count})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Multi-Select Brands */}
+      <div className="border-t pt-5" style={{ borderColor: "var(--pb-border)" }}>
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+            <Tag className="h-3.5 w-3.5" /> Brands ({(data?.filters?.brands || []).length})
+          </h3>
+          {selectedBrands.length > 0 && (
+            <button onClick={() => setSelectedBrands([])} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
+              Clear
+            </button>
+          )}
+        </div>
+        <input
+          value={brandSearch}
+          onChange={(e) => setBrandSearch(e.target.value)}
+          placeholder="Search brands..."
+          className="mb-2.5 w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none"
+          style={{ borderColor: "var(--pb-border)" }}
+        />
+        <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+          {visibleBrands.map((b: any) => {
+            const checked = selectedBrands.includes(b.slug);
+            return (
+              <label
+                key={b.id}
+                className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-neutral-100"
+              >
+                <span className="flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleBrand(b.slug)}
+                    className="h-3.5 w-3.5 rounded accent-[#1B4D3E]"
+                  />
+                  {b.name}
+                </span>
+                <span className="text-[11px] opacity-60">({b.product_count})</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Availability */}
+      <div className="border-t pt-5" style={{ borderColor: "var(--pb-border)" }}>
+        <label className="flex cursor-pointer items-center justify-between rounded-xl border bg-white p-3 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+          <span>In Stock at Madurai Shops</span>
+          <input
+            type="checkbox"
+            checked={inStockOnly}
+            onChange={(e) => setInStockOnly(e.target.checked)}
+            className="h-4 w-4 accent-[#1B4D3E]"
+          />
+        </label>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <StorefrontHeader />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        {/* Top Pet Type Bar */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+              {pet
+                ? `${(data?.filters?.pet_types || []).find((p: any) => p.slug === pet)?.name || "Pet"} Supplies`
+                : "Shop All Pet Supplies"}
+            </h1>
+            <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+              {loading
+                ? "Loading catalog..."
+                : `${data?.products?.length || 0} products · Prices set independently by verified Madurai shops`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Search Box */}
+            <div className="flex items-center rounded-xl border bg-white px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+              <Search className="mr-2 h-4 w-4 opacity-50" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search products, brands..."
+                className="w-40 text-xs outline-none sm:w-52 sm:text-sm"
+              />
+              {q && (
+                <button onClick={() => setQ("")} className="ml-1 opacity-50 hover:opacity-100">
+                  <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
 
-            <div>
-              <div className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Categories
-              </div>
-              <div className="space-y-1">
-                <button
-                  onClick={() => updateFilter("category", "")}
-                  className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm ${
-                    !category ? "font-bold" : "hover:bg-neutral-50"
-                  }`}
-                  style={!category ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" } : {}}
-                >
-                  All Categories
-                </button>
-                {(data?.filters?.categories || []).map((c: any) => (
-                  <button
-                    key={c.id}
-                    onClick={() => updateFilter("category", c.slug)}
-                    className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm ${
-                      category === c.slug ? "font-bold" : "hover:bg-neutral-50"
-                    }`}
-                    style={category === c.slug ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" } : {}}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {/* Sort */}
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="rounded-xl border bg-white px-3 py-2 text-xs font-bold outline-none sm:text-sm"
+              style={{ borderColor: "var(--pb-border)" }}
+            >
+              <option value="featured">Sort: Featured</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+              <option value="newest">Newest Added</option>
+            </select>
 
-            <div>
-              <div className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Brands
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(data?.filters?.brands || []).map((b: any) => (
-                  <button
-                    key={b.id}
-                    onClick={() => updateFilter("brand", brand === b.slug ? "" : b.slug)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                      brand === b.slug ? "font-bold text-white" : "bg-white hover:border-[var(--pb-primary)]"
-                    }`}
-                    style={
-                      brand === b.slug
-                        ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" }
-                        : { borderColor: "var(--pb-border)" }
-                    }
-                  >
-                    {b.name}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {/* Mobile Filter Trigger */}
+            <button
+              onClick={() => setMobileFilterOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2 text-xs font-bold lg:hidden"
+              style={{ borderColor: "var(--pb-primary)", color: "var(--pb-primary)" }}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Filters {activeFilterCount > 0 && `(${activeFilterCount})`}
+            </button>
           </div>
-        </aside>
+        </div>
 
-        {/* Product Grid */}
-        <div className="lg:col-span-9">
-          {loading ? (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div key={n} className="h-80 animate-pulse rounded-2xl bg-neutral-200/70" />
-              ))}
-            </div>
-          ) : (data?.products || []).length === 0 ? (
-            <div className="pb-card p-12 text-center">
-              <h3 className="text-lg font-bold">No matching products found</h3>
-              <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Try clearing filters or searching for another brand or pet type.
-              </p>
-              <button onClick={clearAll} className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-sm font-bold">
-                Show All Products
+        {/* Visual Pet Switcher Pills */}
+        <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
+          <button
+            onClick={() => selectPet("")}
+            className="shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition"
+            style={
+              !pet
+                ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+            }
+          >
+            All Pets
+          </button>
+          {(data?.filters?.pet_types || []).map((pt: any) => {
+            const active = pet === pt.slug;
+            return (
+              <button
+                key={pt.id}
+                onClick={() => selectPet(pt.slug)}
+                className="flex shrink-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-4 text-xs font-bold transition"
+                style={
+                  active
+                    ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                    : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                }
+              >
+                <img src={pt.image_url} alt={pt.name} className="h-6 w-6 rounded-full object-cover" />
+                <span>{pt.name}</span>
+                <span className="opacity-70">({pt.product_count})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Filter Chips */}
+        {activeFilterCount > 0 && (
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>Active Filters:</span>
+            {category && (
+              <button onClick={() => setCategory("")} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+                Category: {(data?.filters?.categories || []).find((c: any) => c.slug === category)?.name || category}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {selectedBrands.map((bSlug) => (
+              <button key={bSlug} onClick={() => toggleBrand(bSlug)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+                Brand: {(data?.filters?.brands || []).find((b: any) => b.slug === bSlug)?.name || bSlug}
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+            {tag && (
+              <button onClick={() => setTag("")} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+                {tag} <X className="h-3 w-3" />
+              </button>
+            )}
+            {(minPrice || maxPrice) && (
+              <button onClick={() => { setMinPrice(""); setMaxPrice(""); }} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+                Price: {minPrice ? `₹${minPrice}` : "₹0"} – {maxPrice ? `₹${maxPrice}` : "Any"}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            <button onClick={clearAllFilters} className="ml-1 text-xs font-bold underline" style={{ color: "var(--pb-secondary)" }}>
+              Clear All
+            </button>
+          </div>
+        )}
+
+        {/* Main 2-Column Layout: Sticky Left Filter Sidebar + Product Grid */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Desktop Sidebar */}
+          <aside className="hidden lg:col-span-3 lg:block">
+            <div className="pb-card sticky top-24 p-5">{FilterPanel}</div>
+          </aside>
+
+          {/* Product Grid */}
+          <div className="lg:col-span-9">
+            {loading ? (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {[...Array(9)].map((_, i) => (
+                  <div key={i} className="h-72 animate-pulse rounded-2xl bg-neutral-200/70" />
+                ))}
+              </div>
+            ) : (data?.products || []).length === 0 ? (
+              <div className="pb-card p-12 text-center">
+                <p className="text-lg font-bold">No products match your current filters</p>
+                <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Try broadening the price range or clearing a brand/tag filter.
+                </p>
+                <button onClick={clearAllFilters} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
+                  Reset All Filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {(data?.products || []).map((p: any) => (
+                  <Link
+                    key={p.id}
+                    href={`/products/${p.slug}`}
+                    className="pb-card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
+                  >
+                    <div className="relative aspect-[4/3] overflow-hidden bg-neutral-100">
+                      <img
+                        src={p.image_url}
+                        alt={p.name}
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
+                      {p.tags?.[0] && (
+                        <span className="absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-bold shadow-sm" style={{ color: "var(--pb-primary)" }}>
+                          {p.tags[0]}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-1 flex-col p-3.5 sm:p-4">
+                      <div className="flex items-center justify-between text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        <span className="truncate">{p.brand_name}</span>
+                        <span className="shrink-0">{p.category_name}</span>
+                      </div>
+                      <h2 className="mt-1 line-clamp-2 text-sm font-bold leading-snug group-hover:underline">
+                        {p.name}
+                      </h2>
+                      <div className="mt-auto pt-3">
+                        <div className="flex items-baseline justify-between">
+                          {p.min_price_inr ? (
+                            <div>
+                              <span className="text-[10px] font-semibold uppercase tracking-wide opacity-65">Shop price from </span>
+                              <div className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                                {formatINR(p.min_price_inr)}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-semibold text-amber-700">Awaiting local shop stock</span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between border-t pt-2 text-[11px] font-semibold" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
+                          <span className="inline-flex items-center gap-1">
+                            <Store className="h-3 w-3" style={{ color: "var(--pb-secondary)" }} />
+                            {p.shop_count > 0 ? `Compare ${p.shop_count} shops` : "0 shops"}
+                          </span>
+                          <span>{p.variant_count} {p.variant_count === 1 ? "pack" : "packs"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Mobile Slide-Over Filter Drawer */}
+      {mobileFilterOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileFilterOpen(false)} />
+          <div className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
+              <span className="font-extrabold">Filters</span>
+              <button onClick={() => setMobileFilterOpen(false)} className="rounded-lg p-1 hover:bg-neutral-100">
+                <X className="h-5 w-5" />
               </button>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {(data?.products || []).map((prod: any) => (
-                <Link
-                  key={prod.id}
-                  href={`/products/${prod.slug}`}
-                  className="pb-card group flex flex-col overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:border-[var(--pb-primary)]"
-                >
-                  <div className="relative aspect-square overflow-hidden bg-[var(--pb-surface-low)]">
-                    <img
-                      src={prod.image_url}
-                      alt={prod.name}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <span
-                      className="absolute bottom-3 right-3 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold shadow-sm"
-                      style={{ color: "var(--pb-secondary-hover)" }}
-                    >
-                      {prod.shop_count} Madurai {prod.shop_count === 1 ? "shop" : "shops"}
-                    </span>
-                  </div>
-                  <div className="flex flex-1 flex-col p-4">
-                    <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-primary)" }}>
-                      {prod.brand_name} &middot; {prod.category_name}
-                    </div>
-                    <h3 className="mt-1 line-clamp-2 text-sm font-bold group-hover:text-[var(--pb-primary)]">
-                      {prod.name}
-                    </h3>
-                    <div className="mt-auto flex items-baseline justify-between pt-4">
-                      <div>
-                        <span className="text-lg font-extrabold">{formatINR(prod.min_price_inr)}</span>
-                        {Number(prod.min_mrp_inr) > Number(prod.min_price_inr) && (
-                          <span className="ml-1.5 text-xs line-through opacity-50">
-                            {formatINR(prod.min_mrp_inr)}
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className="rounded-lg px-2.5 py-1 text-xs font-bold"
-                        style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
-                      >
-                        View Offers
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              ))}
+            <div className="flex-1 overflow-y-auto p-5">{FilterPanel}</div>
+            <div className="flex gap-2 border-t p-4" style={{ borderColor: "var(--pb-border)" }}>
+              <button onClick={clearAllFilters} className="flex-1 rounded-xl border py-2.5 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+                Clear All
+              </button>
+              <button onClick={() => setMobileFilterOpen(false)} className="pb-btn-primary flex-1 rounded-xl py-2.5 text-xs font-bold">
+                Show {data?.products?.length || 0} Results
+              </button>
             </div>
-          )}
+          </div>
         </div>
-      </div>
-    </main>
+      )}
+
+      <StorefrontFooter />
+    </div>
   );
 }
 
 export default function ProductsPage() {
   return (
-    <div className="min-h-screen flex flex-col">
-      <StorefrontHeader />
-      <Suspense fallback={<div className="p-12 text-center">Loading catalog...</div>}>
-        <ProductsContent />
-      </Suspense>
-      <StorefrontFooter />
-    </div>
+    <Suspense fallback={<div className="min-h-screen p-12 text-center">Loading products...</div>}>
+      <ProductsContent />
+    </Suspense>
   );
 }

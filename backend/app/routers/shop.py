@@ -74,7 +74,8 @@ def search_master_catalog(q: Optional[str] = None, user: dict = Depends(require_
                 SELECT pv.id AS variant_id, pv.sku, pv.label AS variant_label, pv.mrp_inr,
                        mp.id AS product_id, mp.name AS product_name, mp.image_url,
                        b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name,
-                       sl.id AS existing_listing_id, sl.price_inr AS shop_price_inr, sl.stock_qty
+                       sl.id AS existing_listing_id, sl.price_inr AS shop_price_inr, sl.stock_qty,
+                       sl.low_stock_threshold, sl.is_active
                 FROM product_variants pv
                 JOIN master_products mp ON mp.id = pv.master_product_id
                 JOIN brands b ON b.id = mp.brand_id
@@ -117,38 +118,62 @@ class CreateListingRequest(BaseModel):
     price_inr: float
     stock_qty: int = 10
     low_stock_threshold: int = 5
+    is_active: bool = True
 
 
 @router.post("/listings")
 def create_or_update_listing(body: CreateListingRequest, user: dict = Depends(require_role("shop_owner", "admin"))):
+    if body.price_inr <= 0:
+        raise HTTPException(status_code=400, detail="Shop selling price must be greater than 0")
+    if body.stock_qty < 0:
+        raise HTTPException(status_code=400, detail="Stock quantity cannot be negative")
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             cur.execute(
-                """
-                INSERT INTO shop_listings (shop_id, variant_id, price_inr, stock_qty, low_stock_threshold, is_active)
-                VALUES (%s, %s, %s, %s, %s, TRUE)
-                ON CONFLICT (shop_id, variant_id) DO UPDATE
-                SET price_inr = EXCLUDED.price_inr, stock_qty = EXCLUDED.stock_qty,
-                    low_stock_threshold = EXCLUDED.low_stock_threshold, is_active = TRUE, updated_at = NOW()
-                RETURNING *
-                """,
-                (shop["id"], body.variant_id, body.price_inr, body.stock_qty, body.low_stock_threshold),
+                "SELECT id, stock_qty FROM shop_listings WHERE shop_id = %s AND variant_id = %s",
+                (shop["id"], body.variant_id),
             )
-            listing = cur.fetchone()
+            prev = cur.fetchone()
+            prev_qty = prev["stock_qty"] if prev else 0
+
             cur.execute(
                 """
-                INSERT INTO stock_movements (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
-                VALUES (%s, %s, %s, 0, %s, 'listing_added', 'Added from master catalog', %s)
+                INSERT INTO shop_listings (shop_id, variant_id, price_inr, stock_qty, low_stock_threshold, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (shop_id, variant_id) DO UPDATE
+                SET price_inr = EXCLUDED.price_inr, stock_qty = EXCLUDED.stock_qty,
+                    low_stock_threshold = EXCLUDED.low_stock_threshold, is_active = EXCLUDED.is_active, updated_at = NOW()
+                RETURNING *
                 """,
-                (listing["id"], shop["id"], body.stock_qty, body.stock_qty, user["id"]),
+                (shop["id"], body.variant_id, body.price_inr, body.stock_qty, body.low_stock_threshold, body.is_active),
             )
+            listing = cur.fetchone()
+            delta = body.stock_qty - prev_qty
+            if not prev or delta != 0:
+                cur.execute(
+                    """
+                    INSERT INTO stock_movements (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        listing["id"],
+                        shop["id"],
+                        delta,
+                        prev_qty,
+                        body.stock_qty,
+                        "listing_updated" if prev else "listing_added",
+                        "Updated price/stock via shop portal" if prev else "Added from master catalog",
+                        user["id"],
+                    ),
+                )
             conn.commit()
             return {"listing": listing}
 
 
 class UpdateListingRequest(BaseModel):
     price_inr: Optional[float] = None
+    stock_qty: Optional[int] = None
     low_stock_threshold: Optional[int] = None
     is_active: Optional[bool] = None
 
@@ -158,18 +183,31 @@ def update_listing(listing_id: int, body: UpdateListingRequest, user: dict = Dep
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
-            cur.execute("SELECT * FROM shop_listings WHERE id = %s AND shop_id = %s", (listing_id, shop["id"]))
+            cur.execute("SELECT * FROM shop_listings WHERE id = %s AND shop_id = %s FOR UPDATE", (listing_id, shop["id"]))
             existing = cur.fetchone()
             if not existing:
                 raise HTTPException(status_code=404, detail="Listing not found")
-            price = body.price_inr if body.price_inr is not None else existing["price_inr"]
+            price = body.price_inr if body.price_inr is not None else float(existing["price_inr"])
+            if price <= 0:
+                raise HTTPException(status_code=400, detail="Shop selling price must be greater than 0")
+            new_stock = body.stock_qty if body.stock_qty is not None else existing["stock_qty"]
+            if new_stock < 0:
+                raise HTTPException(status_code=400, detail="Stock quantity cannot be negative")
             thresh = body.low_stock_threshold if body.low_stock_threshold is not None else existing["low_stock_threshold"]
             active = body.is_active if body.is_active is not None else existing["is_active"]
             cur.execute(
-                "UPDATE shop_listings SET price_inr = %s, low_stock_threshold = %s, is_active = %s, updated_at = NOW() WHERE id = %s RETURNING *",
-                (price, thresh, active, listing_id),
+                "UPDATE shop_listings SET price_inr = %s, stock_qty = %s, low_stock_threshold = %s, is_active = %s, updated_at = NOW() WHERE id = %s RETURNING *",
+                (price, new_stock, thresh, active, listing_id),
             )
             updated = cur.fetchone()
+            if new_stock != existing["stock_qty"]:
+                cur.execute(
+                    """
+                    INSERT INTO stock_movements (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
+                    VALUES (%s, %s, %s, %s, %s, 'manual_edit', 'Edited via Update Listing modal', %s)
+                    """,
+                    (listing_id, shop["id"], new_stock - existing["stock_qty"], existing["stock_qty"], new_stock, user["id"]),
+                )
             conn.commit()
             return {"listing": updated}
 
