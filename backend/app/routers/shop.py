@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from app.db import get_db
+from app.cache import cache
 from app.auth import require_role, hash_password, create_access_token
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
@@ -549,6 +550,7 @@ def onboard_shop(body: ShopOnboardRequest):
                     )
 
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             token = create_access_token(user_row)
             return {"access_token": token, "user": user_row, "shop": shop_row, "message": "Shop onboarded successfully"}
 

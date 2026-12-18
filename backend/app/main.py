@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import CORS_ORIGINS
+from app.cache import cache
 from app.routers import auth, storefront, shop, admin
 
 app = FastAPI(
@@ -25,4 +26,4 @@ app.include_router(admin.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "pawbazaar-api"}
+    return {"status": "ok", "service": "pawbazaar-api", "cache": cache.backend}

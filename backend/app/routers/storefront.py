@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from app.config import MADURAI_LOCALITIES
 from app.db import get_db, calc_distance_km, compute_delivery_quote
+from app.cache import cache
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["storefront"])
@@ -20,6 +21,10 @@ def storefront_home(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
 ):
+    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM pet_types ORDER BY display_order ASC")
@@ -85,13 +90,15 @@ def storefront_home(
             for sv in services:
                 sv["distance_km"] = calc_distance_km(lat, lng, float(sv["latitude"]), float(sv["longitude"]))
 
-            return {
+            payload = {
                 "pet_types": pet_types,
                 "categories": categories,
                 "featured_products": featured_products,
                 "shops": enriched_shops,
                 "featured_services": services,
             }
+            cache.set(cache_key, payload, ttl=120)
+            return payload
 
 
 @router.get("/storefront/products")
@@ -106,6 +113,10 @@ def list_products(
     q: Optional[str] = None,
     sort: str = "featured",
 ):
+    cache_key = f"storefront:products:{pet}:{category}:{brand}:{tag}:{min_price}:{max_price}:{in_stock}:{q}:{sort}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
     with get_db() as conn:
         with conn.cursor() as cur:
             # If category is selected without pet, infer pet_slug so sibling categories are scoped cleanly
@@ -278,7 +289,7 @@ def list_products(
             )
             tags = cur.fetchall()
 
-            return {
+            payload = {
                 "products": products,
                 "effective_pet": effective_pet,
                 "filters": {
@@ -288,6 +299,8 @@ def list_products(
                     "tags": tags,
                 },
             }
+            cache.set(cache_key, payload, ttl=120)
+            return payload
 
 
 @router.get("/storefront/products/{slug}")
@@ -296,6 +309,10 @@ def product_detail(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
 ):
+    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -371,7 +388,9 @@ def product_detail(
                 v_copy["offers"] = offers
                 enriched_variants.append(v_copy)
 
-            return {"product": product, "variants": enriched_variants}
+            payload = {"product": product, "variants": enriched_variants}
+            cache.set(cache_key, payload, ttl=90)
+            return payload
 
 
 @router.get("/storefront/services")
@@ -382,6 +401,10 @@ def list_services(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
 ):
+    cache_key = f"storefront:services:{pet}:{service_type}:{q}:{round(lat, 2)}:{round(lng, 2)}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
     """Return ONLY registered & verified shops that opted into Grooming, Hostel, Vet, or Training."""
     pet_slug_to_label = {
         "dogs": "Dogs",
@@ -494,7 +517,111 @@ def list_services(
 
             cur.execute("SELECT * FROM pet_types ORDER BY display_order")
             pet_types = cur.fetchall()
-            return {"services": results, "pet_types": pet_types}
+            payload = {"services": results, "pet_types": pet_types}
+            cache.set(cache_key, payload, ttl=90)
+            return payload
+
+
+class ServiceBookingCreate(BaseModel):
+    shop_id: int
+    package_id: int
+    pet_type: str = "Dogs"
+    pet_name: str = ""
+    booking_date: date
+    time_slot: str
+    include_pickup_drop: bool = False
+    customer_phone: str
+    customer_address: str = ""
+    lat: float = 9.9252
+    lng: float = 78.1490
+    notes: str = ""
+
+
+@router.post("/services/bookings")
+def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM shops WHERE id = %s AND status = 'approved'", (body.shop_id,))
+            shop = cur.fetchone()
+            if not shop:
+                raise HTTPException(status_code=404, detail="Registered shop not found")
+
+            cur.execute(
+                "SELECT * FROM shop_service_packages WHERE id = %s AND shop_id = %s AND is_active = TRUE",
+                (body.package_id, body.shop_id),
+            )
+            pkg = cur.fetchone()
+            if not pkg:
+                raise HTTPException(status_code=404, detail="Service package not found")
+
+            dist = calc_distance_km(body.lat, body.lng, float(shop["latitude"]), float(shop["longitude"]))
+            per_km = float(shop.get("pickup_drop_per_km_inr") or 0)
+            pickup_allowed = (
+                (pkg["service_type"] == "grooming" and bool(shop.get("grooming_pickup_drop")))
+                or (pkg["service_type"] == "hostel" and bool(shop.get("hostel_pickup_drop")))
+            )
+            include_pickup = bool(body.include_pickup_drop and pickup_allowed)
+            pickup_fee = round(dist * 2 * per_km) if include_pickup else 0
+            pkg_price = float(pkg["price_inr"])
+            total_inr = pkg_price + pickup_fee
+            booking_number = f"PBS-2026-{random.randint(1000, 9999)}"
+
+            cur.execute(
+                """
+                INSERT INTO service_bookings (
+                    booking_number, customer_user_id, shop_id, package_id,
+                    service_type, variant_name, pet_type, pet_name,
+                    booking_date, time_slot, include_pickup_drop, distance_km,
+                    package_price_inr, pickup_drop_fee_inr, total_inr,
+                    customer_phone, customer_address, notes, status
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'requested')
+                RETURNING *
+                """,
+                (
+                    booking_number,
+                    user["id"],
+                    shop["id"],
+                    pkg["id"],
+                    pkg["service_type"],
+                    pkg["variant_name"],
+                    body.pet_type.strip() or "Dogs",
+                    body.pet_name.strip(),
+                    body.booking_date,
+                    body.time_slot.strip(),
+                    include_pickup,
+                    dist,
+                    pkg_price,
+                    pickup_fee,
+                    total_inr,
+                    body.customer_phone.strip(),
+                    body.customer_address.strip(),
+                    body.notes.strip(),
+                ),
+            )
+            booking = cur.fetchone()
+            conn.commit()
+            booking["shop_name"] = shop["name"]
+            booking["shop_locality"] = shop["locality"]
+            booking["shop_phone"] = shop["phone"]
+            return {"booking": booking}
+
+
+@router.get("/services/bookings/my")
+def my_service_bookings(user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT sb.*, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                FROM service_bookings sb
+                JOIN shops s ON s.id = sb.shop_id
+                WHERE sb.customer_user_id = %s
+                ORDER BY sb.created_at DESC
+                """,
+                (user["id"],),
+            )
+            return {"bookings": cur.fetchall()}
 
 
 # =============================================================================

@@ -14,6 +14,9 @@ import {
   Star,
   ChevronRight,
   Banknote,
+  Check,
+  Plus,
+  Minus,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -23,7 +26,7 @@ import { useApp } from "@/context/AppContext";
 export default function ProductDetailPage() {
   const params = useParams();
   const slug = params.slug as string;
-  const { locality, addToCart } = useApp();
+  const { locality, cart, addToCart, updateCartQty } = useApp();
 
   const [data, setData] = useState<any>(null);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
@@ -262,42 +265,96 @@ export default function ProductDetailPage() {
                                 )}
                               </div>
 
-                              <button
-                                disabled={!canDeliver || !inStock}
-                                onClick={() =>
-                                  addToCart({
-                                    listing_id: offer.listing_id,
-                                    variant_id: activeVariant.id,
-                                    product_name: product.name,
-                                    product_slug: product.slug,
-                                    variant_label: activeVariant.label,
-                                    image_url: product.image_url,
-                                    shop_id: offer.shop_id,
-                                    shop_name: offer.shop_name,
-                                    shop_locality: offer.locality,
-                                    price_inr: Number(offer.price_inr),
-                                    delivery_charge_inr: Number(offer.delivery.delivery_charge_inr || 0),
-                                    free_delivery_above_inr: Number(offer.free_delivery_above_inr || 0),
-                                    distance_km: offer.distance_km,
-                                    estimated_time: offer.delivery.estimated_time,
-                                    max_stock: offer.stock_qty,
-                                  })
+                              {(() => {
+                                const cartItem = cart.find((c) => c.listing_id === offer.listing_id);
+                                if (!canDeliver || !inStock) {
+                                  return (
+                                    <button
+                                      disabled
+                                      className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl bg-neutral-200 px-4 py-2.5 text-xs font-bold text-neutral-500"
+                                    >
+                                      <ShoppingBag className="h-4 w-4" />
+                                      {!canDeliver ? "Not Deliverable" : "Sold Out"}
+                                    </button>
+                                  );
                                 }
-                                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition ${
-                                  !canDeliver || !inStock
-                                    ? "cursor-not-allowed bg-neutral-200 text-neutral-500"
-                                    : isBest
-                                    ? "pb-btn-primary"
-                                    : "pb-btn-secondary"
-                                }`}
-                              >
-                                <ShoppingBag className="h-4 w-4" />
-                                {!canDeliver
-                                  ? "Not Deliverable"
-                                  : !inStock
-                                  ? "Sold Out"
-                                  : "Add to Cart"}
-                              </button>
+                                if (cartItem) {
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <div
+                                        className="inline-flex items-center gap-1 rounded-xl border-2 px-1.5 py-1"
+                                        style={{
+                                          borderColor: "var(--pb-primary)",
+                                          backgroundColor: "var(--pb-primary-soft)",
+                                        }}
+                                      >
+                                        <button
+                                          type="button"
+                                          aria-label="Decrease quantity"
+                                          onClick={() => updateCartQty(offer.listing_id, cartItem.quantity - 1)}
+                                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-xs font-bold shadow-xs hover:bg-neutral-50"
+                                          style={{ color: "var(--pb-primary)" }}
+                                        >
+                                          <Minus className="h-3.5 w-3.5" />
+                                        </button>
+                                        <span
+                                          className="min-w-[2.25rem] text-center text-xs font-extrabold"
+                                          style={{ color: "var(--pb-primary)" }}
+                                        >
+                                          {cartItem.quantity}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          aria-label="Increase quantity"
+                                          disabled={cartItem.quantity >= offer.stock_qty}
+                                          onClick={() => updateCartQty(offer.listing_id, cartItem.quantity + 1)}
+                                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-xs font-bold shadow-xs hover:bg-neutral-50 disabled:opacity-40"
+                                          style={{ color: "var(--pb-primary)" }}
+                                        >
+                                          <Plus className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                      <Link
+                                        href="/cart"
+                                        className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold text-white shadow-sm"
+                                        style={{ backgroundColor: "var(--pb-success)" }}
+                                      >
+                                        <Check className="h-3.5 w-3.5" /> In Cart · View
+                                      </Link>
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      addToCart({
+                                        listing_id: offer.listing_id,
+                                        variant_id: activeVariant.id,
+                                        product_name: product.name,
+                                        product_slug: product.slug,
+                                        variant_label: activeVariant.label,
+                                        image_url: product.image_url,
+                                        shop_id: offer.shop_id,
+                                        shop_name: offer.shop_name,
+                                        shop_locality: offer.locality,
+                                        price_inr: Number(offer.price_inr),
+                                        delivery_charge_inr: Number(offer.delivery.delivery_charge_inr || 0),
+                                        free_delivery_above_inr: Number(offer.free_delivery_above_inr || 0),
+                                        distance_km: offer.distance_km,
+                                        estimated_time: offer.delivery.estimated_time,
+                                        max_stock: offer.stock_qty,
+                                      })
+                                    }
+                                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition ${
+                                      isBest ? "pb-btn-primary" : "pb-btn-secondary"
+                                    }`}
+                                  >
+                                    <ShoppingBag className="h-4 w-4" />
+                                    Add to Cart
+                                  </button>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>

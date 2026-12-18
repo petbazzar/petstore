@@ -146,6 +146,30 @@ CREATE TABLE IF NOT EXISTS shop_service_packages (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS service_bookings (
+    id SERIAL PRIMARY KEY,
+    booking_number VARCHAR(40) NOT NULL UNIQUE,
+    customer_user_id INT NOT NULL REFERENCES users(id),
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    package_id INT NOT NULL REFERENCES shop_service_packages(id) ON DELETE CASCADE,
+    service_type VARCHAR(30) NOT NULL,
+    variant_name VARCHAR(140) NOT NULL,
+    pet_type VARCHAR(40) NOT NULL,
+    pet_name VARCHAR(100) NOT NULL DEFAULT '',
+    booking_date DATE NOT NULL,
+    time_slot VARCHAR(40) NOT NULL,
+    include_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
+    distance_km NUMERIC(6, 2) NOT NULL DEFAULT 0,
+    package_price_inr NUMERIC(10, 2) NOT NULL,
+    pickup_drop_fee_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    total_inr NUMERIC(10, 2) NOT NULL,
+    customer_phone VARCHAR(30) NOT NULL,
+    customer_address TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    status VARCHAR(30) NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed', 'completed', 'cancelled')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS shop_delivery_slabs (
     id SERIAL PRIMARY KEY,
     shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,

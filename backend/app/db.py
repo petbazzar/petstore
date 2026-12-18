@@ -1,13 +1,34 @@
 import math
+import threading
 from contextlib import contextmanager
-import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from app.config import DATABASE_URL
+
+_pool_lock = threading.Lock()
+_pool: ConnectionPool | None = None
+
+
+def _get_pool() -> ConnectionPool:
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = ConnectionPool(
+                    conninfo=DATABASE_URL,
+                    min_size=1,
+                    max_size=10,
+                    timeout=15,
+                    max_idle=300,
+                    kwargs={"row_factory": dict_row, "prepare_threshold": None},
+                    open=True,
+                )
+    return _pool
 
 
 @contextmanager
 def get_db():
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=None) as conn:
+    with _get_pool().connection() as conn:
         yield conn
 
 

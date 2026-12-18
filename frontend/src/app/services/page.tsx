@@ -16,6 +16,9 @@ import {
   Clock,
   ShieldCheck,
   Store,
+  Calendar,
+  X,
+  LogIn,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -31,7 +34,7 @@ const SERVICE_TABS = [
 ];
 
 export default function ServicesPage() {
-  const { locality, showToast } = useApp();
+  const { user, setAuthModalOpen, locality, showToast } = useApp();
   const [petTypes, setPetTypes] = useState<any[]>([]);
   const [selectedPet, setSelectedPet] = useState<string>("dogs");
   const [serviceType, setServiceType] = useState<string>("grooming");
@@ -40,6 +43,91 @@ export default function ServicesPage() {
   const [loading, setLoading] = useState(true);
   const [selectedPkgByShop, setSelectedPkgByShop] = useState<Record<number, number>>({});
   const [pickupByShop, setPickupByShop] = useState<Record<number, boolean>>({});
+  const [myBookings, setMyBookings] = useState<any[]>([]);
+  const [bookingDraft, setBookingDraft] = useState<{
+    shop: any;
+    pkg: any;
+    wantPickup: boolean;
+    pickupFee: number;
+    estimatedTotal: number;
+  } | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
+  const [petName, setPetName] = useState("");
+  const [bookingDate, setBookingDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().split("T")[0];
+  });
+  const [timeSlot, setTimeSlot] = useState("10:00 AM");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [bookingNotes, setBookingNotes] = useState("");
+  const [submittingBooking, setSubmittingBooking] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setCustomerPhone(user.phone || "");
+      apiFetch("/api/services/bookings/my")
+        .then((res) => setMyBookings(res.bookings || []))
+        .catch(() => {});
+    } else {
+      setMyBookings([]);
+    }
+  }, [user]);
+
+  const handleStartBooking = (s: any, activePkg: any, wantPickup: boolean, pickupFee: number, estimatedTotal: number) => {
+    if (!user) {
+      showToast("Please sign in to book a service package");
+      setAuthModalOpen(true);
+      return;
+    }
+    setConfirmedBooking(null);
+    setCustomerPhone(user.phone || "");
+    setCustomerAddress(locality.name);
+    setBookingDraft({ shop: s, pkg: activePkg, wantPickup, pickupFee, estimatedTotal });
+  };
+
+  const handleConfirmBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bookingDraft) return;
+    if (!customerPhone.trim()) {
+      showToast("Please enter your contact phone number");
+      return;
+    }
+    if (bookingDraft.wantPickup && !customerAddress.trim()) {
+      showToast("Please enter your pickup address");
+      return;
+    }
+    setSubmittingBooking(true);
+    try {
+      const res = await apiFetch("/api/services/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          shop_id: bookingDraft.shop.shop_id,
+          package_id: bookingDraft.pkg.id,
+          pet_type: activePetObj?.name || selectedPet,
+          pet_name: petName,
+          booking_date: bookingDate,
+          time_slot: timeSlot,
+          include_pickup_drop: bookingDraft.wantPickup,
+          customer_phone: customerPhone,
+          customer_address: customerAddress,
+          lat: locality.lat,
+          lng: locality.lng,
+          notes: bookingNotes,
+        }),
+      });
+      const created = res.booking;
+      setConfirmedBooking(created);
+      setMyBookings((prev) => [created, ...prev]);
+      setPetName("");
+      setBookingNotes("");
+    } catch (err: any) {
+      showToast(err?.message || "Could not complete booking");
+    } finally {
+      setSubmittingBooking(false);
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -456,19 +544,42 @@ export default function ServicesPage() {
                       >
                         <Phone className="h-3.5 w-3.5" /> Call
                       </a>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          showToast(
-                            `Booking request sent to ${s.name} for ${activePkg?.variant_name}${
-                              wantPickup ? ` + Pickup & Drop (${formatINR(pickupFee)})` : ""
-                            } — Total ${formatINR(estimatedTotal)}`
-                          )
+                      {(() => {
+                        const existingBooking = myBookings.find(
+                          (b) => b.shop_id === s.shop_id && b.package_id === activePkg?.id && b.status !== "cancelled"
+                        );
+                        if (existingBooking) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBookingDraft({
+                                  shop: s,
+                                  pkg: activePkg,
+                                  wantPickup: existingBooking.include_pickup_drop,
+                                  pickupFee: Number(existingBooking.pickup_drop_fee_inr || 0),
+                                  estimatedTotal: Number(existingBooking.total_inr || 0),
+                                });
+                                setConfirmedBooking(existingBooking);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm"
+                              style={{ backgroundColor: "var(--pb-success)" }}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Booked · {existingBooking.booking_number}
+                            </button>
+                          );
                         }
-                        className="pb-btn-primary rounded-xl px-4 py-2 text-xs font-bold"
-                      >
-                        Book Selected Package
-                      </button>
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleStartBooking(s, activePkg, wantPickup, pickupFee, estimatedTotal)}
+                            className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+                          >
+                            {!user && <LogIn className="h-3.5 w-3.5" />}
+                            {user ? "Book Selected Package" : "Sign In to Book"}
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -477,6 +588,219 @@ export default function ServicesPage() {
           </div>
         )}
       </main>
+
+      {/* Booking Confirmation Modal */}
+      {bookingDraft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="pb-card relative w-full max-w-lg overflow-hidden p-6 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                setBookingDraft(null);
+                setConfirmedBooking(null);
+              }}
+              className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {confirmedBooking ? (
+              <div className="text-center py-2">
+                <div
+                  className="mx-auto flex h-14 w-14 items-center justify-center rounded-full"
+                  style={{ backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }}
+                >
+                  <CheckCircle2 className="h-8 w-8" />
+                </div>
+                <h2 className="mt-3 text-xl font-extrabold">Service Booking Requested</h2>
+                <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Booking Reference: <strong className="text-[var(--pb-on-surface)]">{confirmedBooking.booking_number}</strong>
+                </p>
+
+                <div
+                  className="mt-5 space-y-2 rounded-2xl border p-4 text-left text-xs"
+                  style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
+                >
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--pb-on-surface-muted)" }}>Registered Shop</span>
+                    <strong>{confirmedBooking.shop_name}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--pb-on-surface-muted)" }}>Package</span>
+                    <strong>{confirmedBooking.variant_name} ({confirmedBooking.pet_type})</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--pb-on-surface-muted)" }}>Schedule</span>
+                    <strong>{confirmedBooking.booking_date} · {confirmedBooking.time_slot}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--pb-on-surface-muted)" }}>Pickup &amp; Drop</span>
+                    <strong>
+                      {confirmedBooking.include_pickup_drop
+                        ? `Included (${formatINR(confirmedBooking.pickup_drop_fee_inr)})`
+                        : "Walk-In at Shop"}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between border-t pt-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
+                    <span className="font-bold">Total (Pay at Shop / COD)</span>
+                    <strong style={{ color: "var(--pb-primary)" }}>{formatINR(confirmedBooking.total_inr)}</strong>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmedBooking(null)}
+                    className="rounded-xl border px-4 py-2 text-xs font-bold hover:bg-neutral-50"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    Book Another Slot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBookingDraft(null);
+                      setConfirmedBooking(null);
+                    }}
+                    className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmBooking} className="space-y-4">
+                <div>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                    style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary)" }}
+                  >
+                    <Calendar className="h-3 w-3" /> Confirm Service Booking
+                  </span>
+                  <h2 className="mt-2 text-lg font-extrabold">{bookingDraft.shop.name}</h2>
+                  <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                    {bookingDraft.pkg.variant_name} · {activePetObj?.name || selectedPet} ·{" "}
+                    {bookingDraft.wantPickup ? "Doorstep Pickup & Drop" : "Walk-In"}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Pet Name (optional)</label>
+                    <input
+                      value={petName}
+                      onChange={(e) => setPetName(e.target.value)}
+                      placeholder="e.g. Bruno"
+                      className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Contact Phone *</label>
+                    <input
+                      required
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="+91 98421 00000"
+                      className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Preferred Date *</label>
+                    <input
+                      required
+                      type="date"
+                      value={bookingDate}
+                      onChange={(e) => setBookingDate(e.target.value)}
+                      className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Time Slot *</label>
+                    <select
+                      value={timeSlot}
+                      onChange={(e) => setTimeSlot(e.target.value)}
+                      className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="10:00 AM">10:00 AM</option>
+                      <option value="12:00 PM">12:00 PM</option>
+                      <option value="03:00 PM">03:00 PM</option>
+                      <option value="05:00 PM">05:00 PM</option>
+                    </select>
+                  </div>
+                </div>
+
+                {bookingDraft.wantPickup && (
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Pickup &amp; Drop Address *</label>
+                    <input
+                      required
+                      value={customerAddress}
+                      onChange={(e) => setCustomerAddress(e.target.value)}
+                      placeholder="Full address for pet pickup"
+                      className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Special Instructions (optional)</label>
+                  <input
+                    value={bookingNotes}
+                    onChange={(e) => setBookingNotes(e.target.value)}
+                    placeholder="Breed, allergies, vaccination notes..."
+                    className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  />
+                </div>
+
+                <div
+                  className="rounded-xl border p-3 text-xs space-y-1"
+                  style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
+                >
+                  <div className="flex justify-between">
+                    <span>Package ({bookingDraft.pkg.variant_name})</span>
+                    <strong>{formatINR(bookingDraft.pkg.price_inr)}</strong>
+                  </div>
+                  {bookingDraft.wantPickup && (
+                    <div className="flex justify-between">
+                      <span>Round-Trip Pickup &amp; Drop ({bookingDraft.shop.distance_km} km × 2)</span>
+                      <strong>{formatINR(bookingDraft.pickupFee)}</strong>
+                    </div>
+                  )}
+                  <div className="flex justify-between border-t pt-1.5 text-sm font-extrabold" style={{ borderColor: "var(--pb-border)" }}>
+                    <span>Estimated Total (Pay at Shop / COD)</span>
+                    <span style={{ color: "var(--pb-primary)" }}>{formatINR(bookingDraft.estimatedTotal)}</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setBookingDraft(null)}
+                    className="rounded-xl border px-4 py-2 text-xs font-bold hover:bg-neutral-50"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingBooking}
+                    className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-60"
+                  >
+                    {submittingBooking ? "Confirming..." : "Confirm Booking"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       <StorefrontFooter />
     </div>
