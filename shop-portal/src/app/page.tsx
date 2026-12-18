@@ -33,6 +33,7 @@ import {
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
+import { MobileLogin } from "@/components/MobileLogin";
 
 type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
 
@@ -51,22 +52,17 @@ interface ListingModalTarget {
 }
 
 export default function ShopPortalPage() {
-  const { user, login, logout, showToast } = useApp();
+  const { user, logout, showToast } = useApp();
   const [tab, setTab] = useState<ShopTab>("overview");
   const [mobileNav, setMobileNav] = useState(false);
 
   // Login / Onboarding form state
   const [authMode, setAuthMode] = useState<"login" | "onboard">("login");
-  const [email, setEmail] = useState("shop@pawbazaar.in");
-  const [password, setPassword] = useState("password123");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
   // Onboarding fields
   const [obName, setObName] = useState("");
-  const [obEmail, setObEmail] = useState("");
-  const [obPassword, setObPassword] = useState("");
-  const [obPhone, setObPhone] = useState("+91 ");
   const [obShopName, setObShopName] = useState("");
   const [obLocality, setObLocality] = useState("Anna Nagar, Madurai");
   const [obAddress, setObAddress] = useState("");
@@ -138,7 +134,7 @@ export default function ShopPortalPage() {
   const [cpStock, setCpStock] = useState("10");
   const [cpDesc, setCpDesc] = useState("");
 
-  const isAllowed = user && (user.role === "shop_owner" || user.role === "admin");
+  const isAllowed = user && !user.needs_shop_onboarding && (user.role === "shop_owner" || user.role === "admin");
 
   const loadAll = async () => {
     if (!isAllowed) {
@@ -183,19 +179,6 @@ export default function ShopPortalPage() {
     loadAll();
   }, [user]);
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError("");
-    setLoggingIn(true);
-    try {
-      await login(email, password);
-    } catch (err: any) {
-      setLoginError(err.message || "Login failed");
-    } finally {
-      setLoggingIn(false);
-    }
-  };
-
   const handleOnboardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
@@ -205,9 +188,6 @@ export default function ShopPortalPage() {
         method: "POST",
         body: JSON.stringify({
           full_name: obName,
-          email: obEmail,
-          password: obPassword,
-          phone: obPhone,
           shop_name: obShopName,
           locality: obLocality,
           address: obAddress,
@@ -473,33 +453,8 @@ export default function ShopPortalPage() {
             </button>
           </div>
 
-          {authMode === "login" ? (
-            <form onSubmit={handleLoginSubmit} className="mt-5 space-y-3">
-              {loginError && (
-                <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
-              )}
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Shop Owner Email"
-                className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
-                style={{ borderColor: "var(--pb-border)" }}
-              />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
-                style={{ borderColor: "var(--pb-border)" }}
-              />
-              <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
-                {loggingIn ? "Signing in..." : "Sign In to Shop Portal"}
-              </button>
-            </form>
+          {!user?.needs_shop_onboarding ? (
+            <MobileLogin />
           ) : (
             <form onSubmit={handleOnboardSubmit} className="mt-5 space-y-3 text-left">
               {loginError && (
@@ -508,9 +463,7 @@ export default function ShopPortalPage() {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <input required value={obShopName} onChange={(e) => setObShopName(e.target.value)} placeholder="Shop / Clinic Name *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
                 <input required value={obName} onChange={(e) => setObName(e.target.value)} placeholder="Owner Full Name *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
-                <input type="email" required value={obEmail} onChange={(e) => setObEmail(e.target.value)} placeholder="Email *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
-                <input type="password" required value={obPassword} onChange={(e) => setObPassword(e.target.value)} placeholder="Password *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
-                <input required value={obPhone} onChange={(e) => setObPhone(e.target.value)} placeholder="Phone *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                <p className="text-xs font-semibold">Verified mobile: {user.phone}</p>
                 <input required value={obLocality} onChange={(e) => setObLocality(e.target.value)} placeholder="Madurai Locality *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
               </div>
               <input required value={obAddress} onChange={(e) => setObAddress(e.target.value)} placeholder="Full Shop Street Address *" className="w-full rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
@@ -569,34 +522,7 @@ export default function ShopPortalPage() {
             </form>
           )}
 
-          <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
-            <div className="mb-2 text-center text-[11px] font-bold uppercase tracking-wider opacity-60">
-              Instant Demo Shop Logins
-            </div>
-            <div className="grid grid-cols-1 gap-2">
-              <button
-                onClick={() => login("shop@pawbazaar.in", "password123")}
-                className="rounded-xl border bg-white py-2 text-xs font-bold hover:bg-neutral-50"
-                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
-              >
-                Meenakshi Pet Mart (Anna Nagar)
-              </button>
-              <button
-                onClick={() => login("koodal@pawbazaar.in", "password123")}
-                className="rounded-xl border bg-white py-2 text-xs font-bold hover:bg-neutral-50"
-                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
-              >
-                Koodal Pet Emporium (KK Nagar)
-              </button>
-              <button
-                onClick={() => login("vaigai@pawbazaar.in", "password123")}
-                className="rounded-xl border bg-white py-2 text-xs font-bold hover:bg-neutral-50"
-                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
-              >
-                Vaigai Pets &amp; Aquatics (Bypass Road)
-              </button>
-            </div>
-          </div>
+          {user?.needs_shop_onboarding && <button type="button" onClick={logout} className="mt-4 text-xs underline">Use a different mobile number</button>}
         </div>
       </div>
     );

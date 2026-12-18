@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from app.db import get_db
 from app.cache import cache
-from app.auth import require_role, hash_password, create_access_token
+from app.auth import require_role, create_access_token
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
 
@@ -439,9 +439,6 @@ class ShopServiceSettingsUpdate(BaseModel):
 
 class ShopOnboardRequest(BaseModel):
     full_name: str
-    email: str
-    password: str
-    phone: str
     shop_name: str
     locality: str
     address: str
@@ -461,7 +458,7 @@ class ShopOnboardRequest(BaseModel):
 
 
 @router.post("/onboard")
-def onboard_shop(body: ShopOnboardRequest):
+def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("shop_owner"))):
     """Self-service Shop Owner registration capturing Products, Grooming, Hostel, Vet Specialist, and Pickup/Drop pricing."""
     if not any([body.offers_products, body.offers_grooming, body.offers_hostel, body.offers_vet, body.offers_training]):
         raise HTTPException(status_code=400, detail="Select at least one business capability (Products, Grooming, Hostel, Vet, or Training)")
@@ -472,26 +469,13 @@ def onboard_shop(body: ShopOnboardRequest):
 
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s)", (body.email,))
+            cur.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user["id"],))
+            cur.execute("SELECT id FROM shops WHERE owner_user_id = %s", (user["id"],))
             if cur.fetchone():
-                raise HTTPException(status_code=400, detail="An account with this email already exists")
-
+                raise HTTPException(status_code=409, detail="This account already has a shop")
             cur.execute(
-                """
-                INSERT INTO users (email, password_hash, full_name, phone, role, default_locality, default_pincode, default_lat, default_lng)
-                VALUES (%s, %s, %s, %s, 'shop_owner', %s, %s, %s, %s)
-                RETURNING id, email, full_name, phone, role
-                """,
-                (
-                    body.email.strip().lower(),
-                    hash_password(body.password),
-                    body.full_name.strip(),
-                    body.phone.strip(),
-                    body.locality.strip(),
-                    body.pincode.strip(),
-                    body.latitude,
-                    body.longitude,
-                ),
+                "UPDATE users SET full_name = %s, default_locality = %s, default_pincode = %s, default_lat = %s, default_lng = %s WHERE id = %s RETURNING id, email, full_name, phone, role",
+                (body.full_name.strip(), body.locality.strip(), body.pincode.strip(), body.latitude, body.longitude, user["id"]),
             )
             user_row = cur.fetchone()
 
@@ -514,7 +498,7 @@ def onboard_shop(body: ShopOnboardRequest):
                 """,
                 (
                     user_row["id"], body.shop_name.strip(), slug, body.locality.strip(),
-                    body.address.strip(), body.pincode.strip(), body.phone.strip(),
+                    body.address.strip(), body.pincode.strip(), user_row["phone"],
                     body.latitude, body.longitude,
                     body.offers_products, body.offers_grooming, body.offers_hostel, body.offers_vet, body.offers_training,
                     body.vet_specialization.strip(),

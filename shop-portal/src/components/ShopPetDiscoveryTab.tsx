@@ -34,33 +34,97 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
   const [showAdd, setShowAdd] = useState(false);
   const [showBreedReq, setShowBreedReq] = useState(false);
 
-  // Add Pet form state
+  // Add Pet form state — mandatory fields + inline media + optional parent info
   const [petTypeId, setPetTypeId] = useState<number>(1);
   const [breedId, setBreedId] = useState<string>("");
   const [petName, setPetName] = useState("");
   const [ageMonths, setAgeMonths] = useState("2");
-  const [dob, setDob] = useState("");
+  const [ageDays, setAgeDays] = useState("0");
   const [gender, setGender] = useState("Male");
-  const [color, setColor] = useState("");
-  const [description, setDescription] = useState("");
   const [priceType, setPriceType] = useState("fixed");
   const [priceInr, setPriceInr] = useState("");
-  const [vaccination, setVaccination] = useState("");
-  const [deworming, setDeworming] = useState("");
-  const [vetExam, setVetExam] = useState("");
   const [motherName, setMotherName] = useState("");
-  const [motherDesc, setMotherDesc] = useState("");
-  const [fatherName, setFatherName] = useState("");
-  const [fatherDesc, setFatherDesc] = useState("");
-  const [whatsapp, setWhatsapp] = useState("");
-  const [showPhone, setShowPhone] = useState(true);
+  const [mainVideoFile, setMainVideoFile] = useState<File | null>(null);
+  const [petPhotoFile, setPetPhotoFile] = useState<File | null>(null);
+  const [motherMediaFile, setMotherMediaFile] = useState<File | null>(null);
+  const [fatherMediaFile, setFatherMediaFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Upload media modal state
+  // Upload media modal state — video + photo required, parents optional
   const [uploadListing, setUploadListing] = useState<any | null>(null);
   const [mediaCategory, setMediaCategory] = useState("MAIN_VIDEO");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadedCats, setUploadedCats] = useState<string[]>([]);
+
+  const openUploadModal = (pet: any) => {
+    setUploadedCats(((pet?.media || []) as any[]).map((m) => m.media_category));
+    setUploadListing(pet);
+  };
+
+  const hasMainVideo = uploadedCats.includes("MAIN_VIDEO");
+  const hasPetPhoto = uploadedCats.some((c) => c === "PET_PHOTO");
+  const hasMother = uploadedCats.some((c) => c === "MOTHER_PHOTO" || c === "MOTHER_VIDEO");
+  const hasFather = uploadedCats.some((c) => c === "FATHER_PHOTO" || c === "FATHER_VIDEO");
+  const requiredDone = hasMainVideo && hasPetPhoto;
+
+  const tryCloseUpload = () => {
+    if (!requiredDone) {
+      onToast("Main Video and a Pet Photo are required before finishing.");
+      return;
+    }
+    setUploadListing(null);
+  };
+
+  // Details / edit modal state
+  const [detailPet, setDetailPet] = useState<any | null>(null);
+  const [dForm, setDForm] = useState<any>({});
+  const [savingDetail, setSavingDetail] = useState(false);
+  const [mediaPreview, setMediaPreview] = useState<any | null>(null);
+
+  const openDetail = (pet: any) => {
+    setDetailPet(pet);
+    setDForm({
+      pet_name: pet.pet_name || "",
+      color: pet.color || "",
+      description: pet.description || "",
+      gender: pet.gender || "Male",
+      date_of_birth: pet.date_of_birth || "",
+      price_type: pet.price_type || "fixed",
+      price_inr: pet.price_inr ?? "",
+      whatsapp_number: pet.whatsapp_number || "",
+      show_shop_phone: pet.show_shop_phone ?? true,
+      vaccination_details: pet.vaccination_details || "",
+      deworming_details: pet.deworming_details || "",
+      vet_exam_details: pet.vet_exam_details || "",
+      mother_name: pet.mother_name || "",
+      mother_description: pet.mother_description || "",
+      father_name: pet.father_name || "",
+      father_description: pet.father_description || "",
+    });
+  };
+
+  const saveDetail = async () => {
+    if (!detailPet) return;
+    setSavingDetail(true);
+    try {
+      await apiFetch(`/api/shop/pets/${detailPet.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...dForm,
+          price_inr: dForm.price_type === "contact_for_price" || dForm.price_inr === "" ? null : Number(dForm.price_inr),
+          date_of_birth: dForm.date_of_birth || null,
+        }),
+      });
+      onToast("Pet details updated!");
+      setDetailPet(null);
+      loadAll();
+    } catch (e: any) {
+      onToast(e.message || "Failed to update details");
+    } finally {
+      setSavingDetail(false);
+    }
+  };
 
   // Breed request form
   const [reqSpeciesId, setReqSpeciesId] = useState<number>(1);
@@ -89,9 +153,43 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
 
   const speciesBreeds = (meta.breeds || []).filter((b: any) => b.pet_type_id === Number(petTypeId));
 
-  const handleCreatePet = async (submitForApproval: boolean) => {
+  const uploadMedia = async (listingId: number, file: File, category: string, isPrimary = false) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("media_category", category);
+    fd.append("is_primary", isPrimary ? "true" : "false");
+    const token = typeof window !== "undefined" ? localStorage.getItem("pb_token") : "";
+    const res = await fetch(`${API_BASE}/api/shop/pets/${listingId}/media`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Upload failed (${res.status})`);
+    }
+    const data = await res.json().catch(() => ({}));
+    return data.media || null;
+  };
+
+  const resetAddForm = () => {
+    setBreedId("");
+    setPetName("");
+    setPriceInr("");
+    setMotherName("");
+    setMainVideoFile(null);
+    setPetPhotoFile(null);
+    setMotherMediaFile(null);
+    setFatherMediaFile(null);
+  };
+
+  const handleCreatePet = async () => {
     if (!breedId) {
       onToast("Please select a breed from the master list (or request a new breed).");
+      return;
+    }
+    if (!mainVideoFile || !petPhotoFile) {
+      onToast("Main Video and a Pet Photo are required to publish a pet.");
       return;
     }
     setSaving(true);
@@ -102,32 +200,27 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
           pet_type_id: Number(petTypeId),
           breed_id: Number(breedId),
           pet_name: petName,
-          age_months: Number(ageMonths || 2),
-          date_of_birth: dob || null,
+          age_months: Math.max(0.2, (Number(ageMonths) || 0) + (Number(ageDays) || 0) / 30.4375),
           gender,
-          color,
-          description,
           price_type: priceType,
           price_inr: priceType === "contact_for_price" || !priceInr ? null : Number(priceInr),
-          submit_for_approval: submitForApproval,
-          vaccination_details: vaccination,
-          deworming_details: deworming,
-          vet_exam_details: vetExam,
           mother_name: motherName,
-          mother_description: motherDesc,
-          father_name: fatherName,
-          father_description: fatherDesc,
-          show_shop_phone: showPhone,
-          whatsapp_number: whatsapp,
         }),
       });
-      onToast(submitForApproval ? "Pet submitted for admin approval! Now upload a video/photos." : "Draft saved!");
+      const listingId = res.listing?.id;
+      if (!listingId) throw new Error("Listing was not created");
+      await uploadMedia(listingId, mainVideoFile, "MAIN_VIDEO", true);
+      await uploadMedia(listingId, petPhotoFile, "PET_PHOTO");
+      if (motherMediaFile) {
+        await uploadMedia(listingId, motherMediaFile, motherMediaFile.type.startsWith("video") ? "MOTHER_VIDEO" : "MOTHER_PHOTO");
+      }
+      if (fatherMediaFile) {
+        await uploadMedia(listingId, fatherMediaFile, fatherMediaFile.type.startsWith("video") ? "FATHER_VIDEO" : "FATHER_PHOTO");
+      }
+      onToast("Pet published live with video & photos!");
       setShowAdd(false);
-      setPetName("");
-      setDescription("");
-      setPriceInr("");
+      resetAddForm();
       loadAll();
-      if (res.listing) setUploadListing(res.listing);
     } catch (e: any) {
       onToast(e.message || "Could not create pet listing");
     } finally {
@@ -157,21 +250,12 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
     if (!uploadListing || !uploadFile) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", uploadFile);
-      fd.append("media_category", mediaCategory);
-      fd.append("is_primary", mediaCategory === "MAIN_VIDEO" ? "true" : "false");
-      const token = typeof window !== "undefined" ? localStorage.getItem("pb_token") : "";
-      const res = await fetch(`${API_BASE}/api/shop/pets/${uploadListing.id}/media`, {
-        method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: fd,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `Upload failed (${res.status})`);
-      }
+      const newMedia = await uploadMedia(uploadListing.id, uploadFile, mediaCategory, mediaCategory === "MAIN_VIDEO");
       onToast("Uploaded to Supabase Storage successfully!");
+      if (newMedia) {
+        setUploadListing((prev: any) => (prev ? { ...prev, media: [...(prev.media || []), newMedia] } : prev));
+      }
+      setUploadedCats((prev) => (prev.includes(mediaCategory) ? prev : [...prev, mediaCategory]));
       setUploadFile(null);
       loadAll();
     } catch (err: any) {
@@ -233,14 +317,12 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: "Total Listings", val: st.total || 0 },
           { label: "Available Live", val: st.available || 0, cls: "text-emerald-700" },
           { label: "Reserved", val: st.reserved || 0, cls: "text-amber-700" },
           { label: "Sold (History)", val: st.sold || 0, cls: "text-neutral-600" },
-          { label: "Pending Approval", val: st.pending_approval || 0, cls: "text-blue-700" },
-          { label: "Rejected / Edits", val: st.rejected || 0, cls: "text-red-700" },
         ].map((k) => (
           <div key={k.label} className="pb-card p-3.5">
             <div className="text-[11px] font-bold opacity-65">{k.label}</div>
@@ -326,7 +408,14 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
-                    onClick={() => setUploadListing(pet)}
+                    onClick={() => openDetail(pet)}
+                    className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    Details
+                  </button>
+                  <button
+                    onClick={() => openUploadModal(pet)}
                     className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
                     style={{ borderColor: "var(--pb-border)" }}
                   >
@@ -450,12 +539,11 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                   <input value={petName} onChange={(e) => setPetName(e.target.value)} placeholder="e.g. Milo" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold">Age (Months) *</label>
-                  <input type="number" step="0.5" min="0.5" value={ageMonths} onChange={(e) => setAgeMonths(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold">Date of Birth (optional)</label>
-                  <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                  <label className="mb-1 block font-bold">Age *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="number" min="0" max="240" value={ageMonths} onChange={(e) => setAgeMonths(e.target.value)} placeholder="Months" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                    <input type="number" min="0" max="30" value={ageDays} onChange={(e) => setAgeDays(e.target.value)} placeholder="Days" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block font-bold">Gender *</label>
@@ -465,10 +553,6 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                     <option value="Pair">Pair</option>
                     <option value="Unknown">Unknown</option>
                   </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold">Colour</label>
-                  <input value={color} onChange={(e) => setColor(e.target.value)} placeholder="e.g. Cream / Fawn" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold">Price Type</label>
@@ -485,40 +569,34 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                   </div>
                 )}
                 <div>
-                  <label className="mb-1 block font-bold">WhatsApp Number</label>
-                  <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="919842100001" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                  <label className="mb-1 block font-bold">Mother Name (optional)</label>
+                  <input value={motherName} onChange={(e) => setMotherName(e.target.value)} placeholder="e.g. Rosy" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block font-bold">Description</label>
-                <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Temperament, diet, home-raised notes..." className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              {/* Media pickers — video + photo required, parents optional */}
+              <div className="grid grid-cols-1 gap-3 rounded-xl bg-neutral-50 p-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-bold">Main Video (MP4/WebM) <span className="text-red-500">*</span></label>
+                  <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => setMainVideoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Pet Photo (JPG/PNG/WebP) <span className="text-red-500">*</span></label>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPetPhotoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Mother Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
+                  <input type="file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" onChange={(e) => setMotherMediaFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Father Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
+                  <input type="file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" onChange={(e) => setFatherMediaFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+                </div>
               </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <input value={vaccination} onChange={(e) => setVaccination(e.target.value)} placeholder="Vaccination details" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                <input value={deworming} onChange={(e) => setDeworming(e.target.value)} placeholder="Deworming details" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                <input value={vetExam} onChange={(e) => setVetExam(e.target.value)} placeholder="Vet exam details" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <input value={motherName} onChange={(e) => setMotherName(e.target.value)} placeholder="Mother name (optional)" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                <input value={fatherName} onChange={(e) => setFatherName(e.target.value)} placeholder="Father name (optional)" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                <input value={motherDesc} onChange={(e) => setMotherDesc(e.target.value)} placeholder="Mother description (optional)" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                <input value={fatherDesc} onChange={(e) => setFatherDesc(e.target.value)} placeholder="Father description (optional)" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-              </div>
-
-              <label className="flex items-center gap-2 font-semibold">
-                <input type="checkbox" checked={showPhone} onChange={(e) => setShowPhone(e.target.checked)} />
-                Display shop phone number publicly on this listing
-              </label>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" disabled={saving} onClick={() => handleCreatePet(false)} className="rounded-xl border px-4 py-2 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                  Save Draft
-                </button>
-                <button type="button" disabled={saving} onClick={() => handleCreatePet(true)} className="pb-btn-primary rounded-xl px-5 py-2 font-bold">
-                  {saving ? "Saving..." : "Submit for Admin Approval"}
+                <button type="button" disabled={saving} onClick={() => handleCreatePet()} className="pb-btn-primary rounded-xl px-5 py-2 font-bold">
+                  {saving ? "Publishing..." : "Publish Pet"}
                 </button>
               </div>
             </div>
@@ -526,17 +604,161 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         </div>
       )}
 
-      {/* Upload Media to Supabase Storage Modal */}
+      {/* Details / Edit Modal — see full listing & add more details */}
+      {detailPet && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="pb-card relative max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6 shadow-2xl">
+            <button onClick={() => setDetailPet(null)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
+              <X className="h-4 w-4" />
+            </button>
+            <h3 className="text-lg font-extrabold">{detailPet.pet_name || detailPet.breed_name}</h3>
+            <p className="text-xs opacity-70">
+              {detailPet.species_name} · {detailPet.breed_name} · {detailPet.age_label} · {detailPet.gender}
+              {" · "}{detailPet.price_type === "contact_for_price" || !detailPet.price_inr ? "Contact for price" : `₹${Number(detailPet.price_inr).toLocaleString("en-IN")}`}
+            </p>
+
+            {/* Media preview — how it looks publicly */}
+            {(detailPet.media || []).length > 0 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                {(detailPet.media as any[]).map((m: any) => (
+                  <button key={m.id} type="button" onClick={() => setMediaPreview(m)} className="shrink-0 text-center" title="Click to view full size">
+                    {m.media_type === "video" ? (
+                      <video src={m.url} preload="metadata" playsInline className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-black" />
+                    ) : (
+                      <img src={m.url} alt={m.media_category} className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-neutral-100" />
+                    )}
+                    <div className="mt-0.5 text-[9px] font-bold uppercase opacity-60">{m.media_category.replace("_", " ")}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-bold">Pet Name</label>
+                <input value={dForm.pet_name} onChange={(e) => setDForm({ ...dForm, pet_name: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Colour</label>
+                <input value={dForm.color} onChange={(e) => setDForm({ ...dForm, color: e.target.value })} placeholder="e.g. Cream / Fawn" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Gender</label>
+                <select value={dForm.gender} onChange={(e) => setDForm({ ...dForm, gender: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Pair">Pair</option>
+                  <option value="Unknown">Unknown</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Date of Birth</label>
+                <input type="date" value={dForm.date_of_birth} onChange={(e) => setDForm({ ...dForm, date_of_birth: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Price Type</label>
+                <select value={dForm.price_type} onChange={(e) => setDForm({ ...dForm, price_type: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+                  <option value="fixed">Fixed Price (₹)</option>
+                  <option value="negotiable">Negotiable (₹)</option>
+                  <option value="contact_for_price">Contact Shop for Price</option>
+                </select>
+              </div>
+              {dForm.price_type !== "contact_for_price" && (
+                <div>
+                  <label className="mb-1 block font-bold">Price (INR)</label>
+                  <input type="number" min="0" value={dForm.price_inr} onChange={(e) => setDForm({ ...dForm, price_inr: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block font-bold">WhatsApp Number</label>
+                <input value={dForm.whatsapp_number} onChange={(e) => setDForm({ ...dForm, whatsapp_number: e.target.value })} placeholder="919842100001" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div className="flex items-end pb-1">
+                <label className="flex items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={dForm.show_shop_phone} onChange={(e) => setDForm({ ...dForm, show_shop_phone: e.target.checked })} />
+                  Show shop phone publicly
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-bold">Description</label>
+              <textarea rows={2} value={dForm.description} onChange={(e) => setDForm({ ...dForm, description: e.target.value })} placeholder="Temperament, diet, home-raised notes..." className="w-full rounded-xl border px-3 py-2 text-xs" style={{ borderColor: "var(--pb-border)" }} />
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+              <input value={dForm.vaccination_details} onChange={(e) => setDForm({ ...dForm, vaccination_details: e.target.value })} placeholder="Vaccination details" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={dForm.deworming_details} onChange={(e) => setDForm({ ...dForm, deworming_details: e.target.value })} placeholder="Deworming details" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={dForm.vet_exam_details} onChange={(e) => setDForm({ ...dForm, vet_exam_details: e.target.value })} placeholder="Vet exam details" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+              <input value={dForm.mother_name} onChange={(e) => setDForm({ ...dForm, mother_name: e.target.value })} placeholder="Mother name" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={dForm.father_name} onChange={(e) => setDForm({ ...dForm, father_name: e.target.value })} placeholder="Father name" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={dForm.mother_description} onChange={(e) => setDForm({ ...dForm, mother_description: e.target.value })} placeholder="Mother description" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={dForm.father_description} onChange={(e) => setDForm({ ...dForm, father_description: e.target.value })} placeholder="Father description" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => openUploadModal(detailPet)} className="inline-flex items-center gap-1 rounded-xl border px-4 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+                <Upload className="h-3.5 w-3.5" /> Add More Media
+              </button>
+              <button onClick={saveDetail} disabled={savingDetail} className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-extrabold disabled:opacity-60">
+                {savingDetail ? "Saving..." : "Save Details"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload Media to Supabase Storage Modal — video + photo required, parents optional */}
       {uploadListing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
-            <button onClick={() => setUploadListing(null)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
+            <button onClick={tryCloseUpload} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
             </button>
             <h3 className="text-base font-extrabold">Upload Media to Supabase Storage</h3>
             <p className="mt-0.5 text-xs opacity-70">
               Listing: <strong>{uploadListing.pet_name || uploadListing.breed_name || `#${uploadListing.id}`}</strong>
             </p>
+
+            {/* Already-uploaded media for this listing */}
+            {(uploadListing.media || []).length > 0 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                {(uploadListing.media as any[]).map((m: any) => (
+                  <button key={m.id} type="button" onClick={() => setMediaPreview(m)} className="shrink-0 text-center" title="Click to view full size">
+                    {m.media_type === "video" ? (
+                      <video src={m.url} preload="metadata" playsInline className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-black" />
+                    ) : (
+                      <img src={m.url} alt={m.media_category} className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-neutral-100" />
+                    )}
+                    <div className="mt-0.5 text-[9px] font-bold uppercase opacity-60">{m.media_category.replace("_", " ")}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Required / optional media checklist */}
+            <div className="mt-3 space-y-1.5 rounded-xl bg-neutral-50 p-3 text-[11px] font-bold">
+              <div className={`flex items-center gap-1.5 ${hasMainVideo ? "text-emerald-700" : "text-neutral-700"}`}>
+                {hasMainVideo ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+                Main Video <span className="text-red-500">*required</span>
+              </div>
+              <div className={`flex items-center gap-1.5 ${hasPetPhoto ? "text-emerald-700" : "text-neutral-700"}`}>
+                {hasPetPhoto ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+                Pet Photo <span className="text-red-500">*required</span>
+              </div>
+              <div className={`flex items-center gap-1.5 ${hasMother ? "text-emerald-700" : "text-neutral-500"}`}>
+                {hasMother ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+                Mother Photo / Video <span className="opacity-60">optional</span>
+              </div>
+              <div className={`flex items-center gap-1.5 ${hasFather ? "text-emerald-700" : "text-neutral-500"}`}>
+                {hasFather ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+                Father Photo / Video <span className="opacity-60">optional</span>
+              </div>
+            </div>
+
             <form onSubmit={handleUploadMedia} className="mt-4 space-y-3 text-xs">
               <div>
                 <label className="mb-1 block font-bold">Media Category</label>
@@ -570,6 +792,35 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 {uploading ? "Uploading to Supabase Storage..." : "Upload Media"}
               </button>
             </form>
+
+            <button
+              onClick={tryCloseUpload}
+              disabled={!requiredDone}
+              className={`mt-3 w-full rounded-xl py-2.5 text-xs font-extrabold ${
+                requiredDone ? "bg-emerald-600 text-white hover:bg-emerald-700" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
+              }`}
+            >
+              {requiredDone ? "Done — Pet is Live" : "Upload Main Video + Photo to Finish"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full-size media lightbox */}
+      {mediaPreview && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs" onClick={() => setMediaPreview(null)}>
+          <div className="relative max-h-[90vh] w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setMediaPreview(null)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-1.5 shadow-lg hover:bg-neutral-100">
+              <X className="h-4 w-4" />
+            </button>
+            {mediaPreview.media_type === "video" ? (
+              <video src={mediaPreview.url} controls autoPlay playsInline className="max-h-[80vh] w-full rounded-2xl bg-black object-contain" />
+            ) : (
+              <img src={mediaPreview.url} alt={mediaPreview.media_category} className="max-h-[80vh] w-full rounded-2xl bg-black object-contain" />
+            )}
+            <div className="mt-2 text-center text-[10px] font-bold uppercase text-white/70">
+              {mediaPreview.media_category.replace("_", " ")}
+            </div>
           </div>
         </div>
       )}

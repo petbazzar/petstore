@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, XCircle, ShieldCheck, Plus, Film, Tags } from "lucide-react";
+import { CheckCircle2, Plus, Film, Tags } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => void }) {
@@ -30,27 +30,6 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
   useEffect(() => {
     load();
   }, []);
-
-  const reviewListing = async (id: number, action: string, verifyHealth?: boolean) => {
-    let notes = "";
-    if (action === "reject" || action === "modifications_requested") {
-      notes = prompt(`Enter reason / notes for ${action}:`) || "";
-    }
-    try {
-      await apiFetch(`/api/admin/pets/${id}/review`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          action,
-          admin_review_notes: notes,
-          health_verified_by_platform: verifyHealth,
-        }),
-      });
-      onToast(`Listing #${id} updated (${action})`);
-      load();
-    } catch (e: any) {
-      onToast(e.message || "Review failed");
-    }
-  };
 
   const reviewBreedReq = async (id: number, action: string) => {
     const notes = action === "approve" ? "Approved into centralized breed master" : prompt("Admin notes:") || "";
@@ -98,21 +77,20 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
     load();
   };
 
-  const pendingListings = (data.listings || []).filter((l: any) => l.approval_status === "pending_approval").length;
   const pendingBreedReqs = (data.breed_requests || []).filter((r: any) => r.status === "pending").length;
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-extrabold">Pet Discovery Moderation &amp; Breed Master</h2>
+        <h2 className="text-xl font-extrabold">Pet Discovery Overview &amp; Breed Master</h2>
         <p className="text-xs opacity-70">
-          Review shop pet video listings before publishing, approve new centralized breeds, and manage active/inactive breed taxonomy.
+          Shop pet listings publish instantly. Approve new centralized breeds and manage active/inactive breed taxonomy.
         </p>
       </div>
 
       <div className="flex flex-wrap gap-2">
         {[
-          { key: "listings", label: `Pet Listings (${data.listings?.length || 0} · ${pendingListings} pending)`, icon: Film },
+          { key: "listings", label: `Pet Listings (${data.listings?.length || 0})`, icon: Film },
           { key: "breed_requests", label: `Breed Requests (${pendingBreedReqs} pending)`, icon: CheckCircle2 },
           { key: "breeds", label: `Breed Master (${data.breeds?.length || 0})`, icon: Tags },
         ].map((t) => {
@@ -152,24 +130,11 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <button
-                  onClick={() => reviewListing(pet.id, "approve", true)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" /> Approve &amp; Verify
-                </button>
-                <button
-                  onClick={() => reviewListing(pet.id, "modifications_requested")}
-                  className="rounded-xl bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-900"
-                >
-                  Request Edits
-                </button>
-                <button
-                  onClick={() => reviewListing(pet.id, "reject")}
-                  className="inline-flex items-center gap-1 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white"
-                >
-                  <XCircle className="h-3.5 w-3.5" /> Reject
-                </button>
+                {pet.health_verified_by_platform && (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                    Health Verified
+                  </span>
+                )}
               </div>
             </div>
           ))}

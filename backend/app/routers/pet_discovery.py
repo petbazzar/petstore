@@ -21,12 +21,14 @@ def _compute_age_label(age_months: float, dob: Optional[date] = None) -> tuple[f
         months = round(max(0.2, (today - dob).days / 30.4375), 1)
     else:
         months = float(age_months or 2)
-    if months < 1:
-        wks = max(1, round(months * 4))
-        return months, f"{wks} wk{'s' if wks != 1 else ''}"
     if months < 12:
-        m = int(round(months))
-        return months, f"{m} mo{'s' if m != 1 else ''}"
+        m = int(months)
+        d = round((months - m) * 30.4375)
+        if m == 0:
+            d = max(1, d)
+            return months, f"{d} day{'s' if d != 1 else ''}"
+        label = f"{m} mo{'s' if m != 1 else ''}"
+        return months, f"{label} {d} d" if d else label
     yrs = int(months // 12)
     rem = int(round(months - yrs * 12))
     if rem == 0:
@@ -37,23 +39,26 @@ def _compute_age_label(age_months: float, dob: Optional[date] = None) -> tuple[f
 def _attach_media_and_age(cur, listings: list[dict], hide_private_phone: bool = True) -> list[dict]:
     if not listings:
         return []
-    ids = [row["id"] for row in listings]
-    cur.execute(
-        """
-        SELECT * FROM pet_listing_media
-        WHERE listing_id = ANY(%s)
-        ORDER BY is_primary DESC, display_order ASC, id ASC
-        """,
-        (ids,),
-    )
     media_by_listing: dict[int, list[dict]] = {}
-    for m in cur.fetchall():
-        media_by_listing.setdefault(m["listing_id"], []).append(dict(m))
+    # Rows may already carry media as JSON (single-round-trip query); only
+    # fetch media for listings missing it.
+    missing_ids = [row["id"] for row in listings if "media_json" not in row]
+    if missing_ids:
+        cur.execute(
+            """
+            SELECT * FROM pet_listing_media
+            WHERE listing_id = ANY(%s)
+            ORDER BY is_primary DESC, display_order ASC, id ASC
+            """,
+            (missing_ids,),
+        )
+        for m in cur.fetchall():
+            media_by_listing.setdefault(m["listing_id"], []).append(dict(m))
 
     enriched = []
     for row in listings:
         item = dict(row)
-        media = media_by_listing.get(item["id"], [])
+        media = item.pop("media_json", None) or media_by_listing.get(item["id"], [])
         main_video = next((m for m in media if m["media_category"] == "MAIN_VIDEO" and m["is_primary"]), None)
         if not main_video:
             main_video = next((m for m in media if m["media_type"] == "video"), None)
@@ -132,11 +137,21 @@ def discover_pets(
     q: Optional[str] = None,
     sort: str = Query("newest"),
     mode: str = Query("browse"),
+    limit: Optional[int] = Query(None, ge=1, le=100),
+    offset: int = Query(0, ge=0),
 ):
     """
     Public Pet Discovery endpoint for both Video Feed & Browse Grid.
     Strictly returns ONLY approved/published listings and NEVER returns SOLD or ARCHIVED pets.
     """
+    cache_key = (
+        f"pet_discovery:list:{species}:{breed_id}:{gender}:{min_age}:{max_age}:"
+        f"{location}:{min_price}:{max_price}:{shop_id}:{availability}:{q}:{sort}:{mode}:{limit}:{offset}"
+    )
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     with get_db() as conn:
         with conn.cursor() as cur:
             where = [
@@ -191,27 +206,46 @@ def discover_pets(
             elif sort == "popular":
                 order_clause = "pl.views_count DESC, pl.created_at DESC"
 
+            # In feed mode, push listings that have a video to the front (in SQL so pagination works)
+            feed_order = ""
+            if mode == "feed":
+                feed_order = (
+                    "EXISTS(SELECT 1 FROM pet_listing_media pm "
+                    "WHERE pm.listing_id = pl.id AND pm.media_type = 'video') DESC, "
+                )
+
+            limit_clause = ""
+            if limit is not None:
+                # Fetch one extra row to determine whether more results exist
+                limit_clause = "LIMIT %s OFFSET %s"
+                params.extend([limit + 1, offset])
+
             cur.execute(
                 f"""
                 SELECT pl.*,
                        b.name AS breed_name, b.slug AS breed_slug, b.origin AS breed_origin,
                        pt.name AS species_name, pt.slug AS species_slug, pt.image_url AS default_pet_image,
                        s.name AS shop_name, s.locality AS shop_locality, s.city AS shop_city,
-                       s.phone AS shop_phone, s.rating AS shop_rating, s.status AS shop_status
+                       s.phone AS shop_phone, s.rating AS shop_rating, s.status AS shop_status,
+                       (SELECT COALESCE(json_agg(m ORDER BY m.is_primary DESC, m.display_order ASC, m.id ASC), '[]'::json)
+                        FROM pet_listing_media m
+                        WHERE m.listing_id = pl.id) AS media_json
                 FROM pet_listings pl
                 JOIN breeds b ON b.id = pl.breed_id
                 JOIN pet_types pt ON pt.id = pl.pet_type_id
                 JOIN shops s ON s.id = pl.shop_id
                 WHERE {' AND '.join(where)}
-                ORDER BY {order_clause}
+                ORDER BY {feed_order}{order_clause}
+                {limit_clause}
                 """,
                 params,
             )
-            rows = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
-            if mode == "feed":
-                # Prioritize listings that have a primary video for the vertical video feed
-                rows.sort(key=lambda r: (0 if r.get("main_video") else 1))
-            return {"pets": rows, "total": len(rows)}
+            fetched = cur.fetchall()
+            has_more = limit is not None and len(fetched) > limit
+            rows = _attach_media_and_age(cur, fetched[:limit] if limit else fetched, hide_private_phone=True)
+            payload = {"pets": rows, "total": offset + len(rows), "has_more": has_more}
+            cache.set(cache_key, payload, ttl=60)
+            return payload
 
 
 @router.get("/pets/{slug}/{listing_id}")
@@ -466,7 +500,8 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
                 raise HTTPException(status_code=400, detail="Selected breed is not valid for this species")
 
             slug = _slugify(f"{breed['name']}-{body.pet_name or 'pet'}")
-            approval_status = "pending_approval" if body.submit_for_approval else "draft"
+            # Listings go live immediately — no admin approval required.
+            approval_status = "approved"
             price_val = None if body.price_type == "contact_for_price" else body.price_inr
 
             cur.execute(
@@ -515,9 +550,10 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
 
             new_approval = existing["approval_status"]
             if body.submit_for_approval is True:
-                new_approval = "pending_approval"
-            elif body.submit_for_approval is False and existing["approval_status"] == "draft":
-                new_approval = "draft"
+                # Publishing is instant — shops no longer wait for admin approval.
+                new_approval = "approved"
+            elif body.submit_for_approval is False and existing["approval_status"] in ("draft", "pending_approval"):
+                new_approval = "approved"
 
             new_price_type = body.price_type if body.price_type is not None else existing["price_type"]
             new_price = None if new_price_type == "contact_for_price" else (body.price_inr if body.price_inr is not None else existing["price_inr"])

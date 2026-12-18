@@ -41,6 +41,20 @@ function VideoFeedCard({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [nearby, setNearby] = useState(false);
+
+  // Mount the <video> element only when the card is near the viewport, so
+  // off-screen pets don't hold media decoders/buffers in memory.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      (entries) => setNearby(entries[0].isIntersecting),
+      { rootMargin: "120% 0px" }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -89,7 +103,7 @@ function VideoFeedCard({
       ref={containerRef}
       className="relative mx-auto flex h-[78vh] max-h-[760px] w-full max-w-[420px] snap-start flex-col overflow-hidden rounded-3xl bg-black shadow-2xl"
     >
-      {pet.main_video?.url ? (
+      {pet.main_video?.url && nearby ? (
         <video
           ref={videoRef}
           src={pet.main_video.url}
@@ -97,7 +111,7 @@ function VideoFeedCard({
           loop
           playsInline
           muted={muted}
-          preload="metadata"
+          preload="auto"
           onClick={togglePlay}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
@@ -236,6 +250,65 @@ export default function PetsDiscoveryPage() {
   const [enqMsg, setEnqMsg] = useState("");
   const [submittingEnq, setSubmittingEnq] = useState(false);
 
+  // Pagination + state-persistence internals
+  const [hydrated, setHydrated] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const petsRef = useRef<any[]>([]);
+  const fetchSeq = useRef(0);
+  const restoredCount = useRef(0);
+  const restoredScroll = useRef(0);
+  const scrollY = useRef(0);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const PAGE_SIZE = mode === "feed" ? 5 : 24;
+  petsRef.current = pets;
+
+  // Restore filters/mode/scroll once on mount (survives navigating back
+  // from a pet detail page since sessionStorage lives for the tab session)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("pet_discovery_state_v1");
+      if (raw) {
+        const s = JSON.parse(raw);
+        setMode(s.mode === "browse" ? "browse" : "feed");
+        setSort(s.sort || "newest");
+        setSpecies(s.species || "");
+        setBreedId(s.breedId || "");
+        setGender(s.gender || "");
+        setMinAge(s.minAge || "");
+        setMaxAge(s.maxAge || "");
+        setLocation(s.location || "");
+        setMinPrice(s.minPrice || "");
+        setMaxPrice(s.maxPrice || "");
+        setShopId(s.shopId || "");
+        setAvailability(s.availability || "");
+        restoredCount.current = Number(s.loaded) || 0;
+        restoredScroll.current = Number(s.scrollY) || 0;
+      }
+    } catch {}
+    setHydrated(true);
+  }, []);
+
+  // Track scroll position cheaply so we can restore it later
+  useEffect(() => {
+    const onScroll = () => { scrollY.current = window.scrollY; };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Persist state whenever it changes
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      sessionStorage.setItem("pet_discovery_state_v1", JSON.stringify({
+        mode, sort, species, breedId, gender, minAge, maxAge, location,
+        minPrice, maxPrice, shopId, availability,
+        loaded: pets.length, scrollY: scrollY.current,
+      }));
+    } catch {}
+  }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability, pets.length]);
+
   useEffect(() => {
     apiFetch("/api/pets/filters").then(setFiltersMeta).catch(console.error);
   }, []);
@@ -247,10 +320,12 @@ export default function PetsDiscoveryPage() {
     }
   }, [user]);
 
-  useEffect(() => {
+  const buildParams = (limit: number, offset: number) => {
     const params = new URLSearchParams();
     params.set("mode", mode);
     params.set("sort", sort);
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
     if (species) params.set("species", species);
     if (breedId) params.set("breed_id", breedId);
     if (gender) params.set("gender", gender);
@@ -261,13 +336,57 @@ export default function PetsDiscoveryPage() {
     if (maxPrice) params.set("max_price", maxPrice);
     if (shopId) params.set("shop_id", shopId);
     if (availability) params.set("availability", availability);
+    return params.toString();
+  };
 
+  // Initial (or filter-changed) load. On restore, fetch as many items as were
+  // already loaded so the user lands back where they were.
+  useEffect(() => {
+    if (!hydrated) return;
+    const seq = ++fetchSeq.current;
+    const firstLimit = Math.max(PAGE_SIZE, restoredCount.current);
+    restoredCount.current = 0;
     setLoading(true);
-    apiFetch(`/api/pets?${params.toString()}`)
-      .then((res) => setPets(res.pets || []))
+    apiFetch(`/api/pets?${buildParams(firstLimit, 0)}`)
+      .then((res) => {
+        if (seq !== fetchSeq.current) return;
+        setPets(res.pets || []);
+        setHasMore(Boolean(res.has_more));
+        if (restoredScroll.current) {
+          const y = restoredScroll.current;
+          restoredScroll.current = 0;
+          requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+        }
+      })
       .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
+      .finally(() => { if (seq === fetchSeq.current) setLoading(false); });
+  }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
+
+  const loadMore = () => {
+    if (!hasMore || loadingMore || loading) return;
+    const seq = fetchSeq.current;
+    setLoadingMore(true);
+    apiFetch(`/api/pets?${buildParams(PAGE_SIZE, petsRef.current.length)}`)
+      .then((res) => {
+        if (seq !== fetchSeq.current) return;
+        setPets((prev) => [...prev, ...(res.pets || [])]);
+        setHasMore(Boolean(res.has_more));
+      })
+      .catch(console.error)
+      .finally(() => { if (seq === fetchSeq.current) setLoadingMore(false); });
+  };
+
+  // Infinite scroll: fetch the next page when the sentinel nears the viewport
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      (entries) => { if (entries[0].isIntersecting) loadMore(); },
+      { rootMargin: "800px 0px" }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loadingMore, loading, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
 
   const filteredBreeds = (filtersMeta.breeds || []).filter(
     (b: any) => !species || b.species_slug === species
@@ -694,6 +813,19 @@ export default function PetsDiscoveryPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Infinite scroll sentinel */}
+            {!loading && pets.length > 0 && (
+              <div ref={sentinelRef} className="mt-6 flex justify-center py-4 text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                {loadingMore ? (
+                  <span className="h-6 w-6 animate-spin rounded-full border-2 border-neutral-300 border-t-neutral-700" />
+                ) : hasMore ? (
+                  "Scroll for more pets"
+                ) : (
+                  "You have seen all matching pets"
+                )}
               </div>
             )}
           </div>
