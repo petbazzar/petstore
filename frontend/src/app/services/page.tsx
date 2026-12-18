@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import {
   MapPin,
   Phone,
-  Clock,
   Star,
   CheckCircle2,
   Sparkles,
@@ -13,6 +12,10 @@ import {
   Award,
   Map,
   List,
+  Truck,
+  Clock,
+  ShieldCheck,
+  Store,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -21,8 +24,8 @@ import { useApp } from "@/context/AppContext";
 
 const SERVICE_TABS = [
   { key: "grooming", label: "Grooming", icon: Sparkles },
-  { key: "veterinary", label: "Vet Clinics", icon: Stethoscope },
-  { key: "boarding", label: "Boarding", icon: Home },
+  { key: "hostel", label: "Pet Hostel", icon: Home },
+  { key: "vet", label: "Vet Specialist", icon: Stethoscope },
   { key: "training", label: "Training", icon: Award },
   { key: "all", label: "All Services", icon: CheckCircle2 },
 ];
@@ -35,6 +38,8 @@ export default function ServicesPage() {
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [services, setServices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedPkgByShop, setSelectedPkgByShop] = useState<Record<number, number>>({});
+  const [pickupByShop, setPickupByShop] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     setLoading(true);
@@ -46,7 +51,13 @@ export default function ServicesPage() {
     });
     apiFetch(`/api/storefront/services?${params.toString()}`)
       .then((res) => {
-        setServices(res.services || []);
+        const list = res.services || [];
+        setServices(list);
+        const defaults: Record<number, number> = {};
+        for (const s of list) {
+          if (s.packages?.length) defaults[s.shop_id] = s.packages[0].id;
+        }
+        setSelectedPkgByShop(defaults);
         if (res.pet_types?.length) setPetTypes(res.pet_types);
       })
       .catch(console.error)
@@ -60,26 +71,26 @@ export default function ServicesPage() {
       <StorefrontHeader />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
-        {/* Clean Editorial Banner */}
+        {/* Editorial Banner */}
         <div className="pb-card mb-8 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
           <div className="flex flex-col justify-center p-7 sm:p-9 lg:col-span-7">
             <span
-              className="w-fit rounded-full px-3 py-1 text-xs font-bold"
+              className="inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
               style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
             >
-              Pet-First Services Directory &middot; Madurai
+              <ShieldCheck className="h-3.5 w-3.5" /> 100% Registered PawBazaar Madurai Shops
             </span>
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
-              Choose your pet, discover trusted care nearby.
+              Choose your pet, compare verified care &amp; exact prices.
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Select your pet below to immediately view verified Madurai grooming studios, 24/7 veterinary hospitals, boarding hostels, and trainers tailored to them.
+              Every Grooming studio, Pet Hostel, and Vet Specialist listed here is an onboarded PawBazaar shop with live shop-set variants (Normal, Premium, AC Hostel) and exact per-km Pickup &amp; Drop pricing from <strong>{locality.name}</strong>.
             </p>
           </div>
           <div className="h-56 lg:col-span-5 lg:h-auto">
             <img
               src="/images/services-grooming-banner.jpg"
-              alt="Modern pet grooming salon"
+              alt="Registered Madurai pet grooming and care studio"
               className="h-full w-full object-cover"
             />
           </div>
@@ -103,10 +114,7 @@ export default function ServicesPage() {
               return (
                 <button
                   key={pt.id}
-                  onClick={() => {
-                    setSelectedPet(pt.slug);
-                    setServiceType("grooming");
-                  }}
+                  onClick={() => setSelectedPet(pt.slug)}
                   className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
                     active ? "border-2 shadow-md" : "bg-white hover:border-[var(--pb-primary)]"
                   }`}
@@ -136,7 +144,7 @@ export default function ServicesPage() {
           </div>
         </section>
 
-        {/* STEP 2: GROOMING & CARE CATEGORY FILTER + MAP/LIST TOGGLE */}
+        {/* STEP 2: SERVICE CATEGORY + VIEW MODE */}
         <section className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -151,7 +159,7 @@ export default function ServicesPage() {
                 <button
                   key={tab.key}
                   onClick={() => setServiceType(tab.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold transition sm:text-sm ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold transition ${
                     active ? "text-white shadow-sm" : "bg-white hover:border-[var(--pb-primary)]"
                   }`}
                   style={
@@ -160,7 +168,7 @@ export default function ServicesPage() {
                       : { borderColor: "var(--pb-border)" }
                   }
                 >
-                  <tab.icon className="h-4 w-4" />
+                  <tab.icon className="h-3.5 w-3.5" />
                   {tab.label}
                 </button>
               );
@@ -189,57 +197,95 @@ export default function ServicesPage() {
           </div>
         </section>
 
-        {/* RESULTS */}
+        {/* Results summary */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <div style={{ color: "var(--pb-on-surface-muted)" }}>
+            Showing <strong className="text-[var(--pb-on-surface)]">{services.length}</strong> registered{" "}
+            {serviceType === "all" ? "pet care" : serviceType} shops for{" "}
+            <strong className="text-[var(--pb-on-surface)]">{activePetObj?.name || selectedPet}</strong> sorted by exact distance from{" "}
+            <strong className="text-[var(--pb-on-surface)]">{locality.name}</strong>
+          </div>
+        </div>
+
+        {/* Registered Shop Service Cards */}
         {loading ? (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {[1, 2].map((n) => (
-              <div key={n} className="h-56 animate-pulse rounded-2xl bg-neutral-200/70" />
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="pb-card h-80 animate-pulse bg-neutral-100" />
             ))}
           </div>
         ) : services.length === 0 ? (
-          <div className="pb-card p-10 text-center">
-            <h3 className="text-lg font-bold">
-              No {serviceType} providers listed yet for {activePetObj?.name || selectedPet}
+          <div className="pb-card p-12 text-center">
+            <Store className="mx-auto h-10 w-10 opacity-40" />
+            <h3 className="mt-3 text-lg font-extrabold">
+              No registered {serviceType === "all" ? "service" : serviceType} shops for {activePetObj?.name || selectedPet} yet
             </h3>
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Try switching to Veterinary Clinics or All Services for {activePetObj?.name || selectedPet}.
+              We only display verified, registered PawBazaar shops — no dummy listings. Try switching the service tab or pet type.
             </p>
             <button
               onClick={() => setServiceType("all")}
-              className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-sm font-bold"
+              className="pb-btn-primary mt-5 rounded-xl px-5 py-2.5 text-sm font-bold"
             >
-              Show All Services for {activePetObj?.name || selectedPet}
+              Show All Registered Services for {activePetObj?.name || selectedPet}
             </button>
           </div>
         ) : viewMode === "map" ? (
-          <div className="pb-card p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <div className="text-sm font-bold">
-                Madurai Service Pins near {locality.name} ({services.length} providers)
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="pb-card overflow-hidden p-5 lg:col-span-7">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-extrabold">Madurai Registered Service Map</h3>
+                <span className="text-xs font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Your point: {locality.name} ({locality.lat.toFixed(3)}, {locality.lng.toFixed(3)})
+                </span>
               </div>
-              <span className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Sorted by shortest road distance
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {services.map((sv) => (
-                <div key={sv.id} className="flex items-start gap-4 rounded-2xl border p-4" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white font-bold" style={{ backgroundColor: "var(--pb-primary)" }}>
-                    <MapPin className="h-5 w-5" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold">{sv.name}</h3>
-                      <span className="text-xs font-bold" style={{ color: "var(--pb-secondary)" }}>
-                        {sv.distance_km} km
-                      </span>
+              <div
+                className="relative h-96 w-full overflow-hidden rounded-2xl border p-4"
+                style={{
+                  borderColor: "var(--pb-border)",
+                  background: "radial-gradient(circle at 45% 45%, #e8f3ee 0%, #f7f4ee 65%, #efeae0 100%)",
+                }}
+              >
+                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-bold text-white shadow-lg">
+                  You · {locality.name.split(",")[0]}
+                </div>
+                {services.map((s, idx) => {
+                  const angle = (idx / Math.max(services.length, 1)) * Math.PI * 2;
+                  const radius = 26 + Math.min(s.distance_km * 3, 18);
+                  const top = 50 + Math.sin(angle) * radius;
+                  const left = 50 + Math.cos(angle) * radius;
+                  return (
+                    <div
+                      key={s.shop_id}
+                      style={{ top: `${top}%`, left: `${left}%`, backgroundColor: "var(--pb-primary)" }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 rounded-xl px-3 py-1.5 text-[11px] font-bold text-white shadow-lg"
+                    >
+                      {s.name} · {s.distance_km} km
                     </div>
-                    <p className="mt-0.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                      {sv.address}, {sv.locality} ({sv.pincode})
-                    </p>
-                    <p className="mt-1 text-xs font-semibold">
-                      Coords: {sv.latitude.toFixed(4)}, {sv.longitude.toFixed(4)} &middot; {sv.phone}
-                    </p>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-3 lg:col-span-5">
+              {services.map((s) => (
+                <div key={s.shop_id} className="pb-card p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-extrabold">{s.name}</div>
+                      <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        {s.locality} · <strong>{s.distance_km} km</strong>
+                      </div>
+                    </div>
+                    <span className="text-xs font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                      From {formatINR(s.starting_price_inr)}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {s.packages.map((p: any) => (
+                      <span key={p.id} className="rounded-lg bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold">
+                        {p.variant_name} · {formatINR(p.price_inr)}
+                      </span>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -247,73 +293,187 @@ export default function ServicesPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            {services.map((sv) => (
-              <div key={sv.id} className="pb-card overflow-hidden flex flex-col">
-                <div className="relative h-48 overflow-hidden">
-                  <img src={sv.image_url} alt={sv.name} className="h-full w-full object-cover" />
-                  <span
-                    className="absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-bold capitalize text-white shadow"
-                    style={{ backgroundColor: "var(--pb-primary)" }}
-                  >
-                    {sv.service_type}
-                  </span>
-                  <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold shadow">
-                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                    {sv.rating} ({sv.review_count})
-                  </span>
-                </div>
+            {services.map((s) => {
+              const selectedPkgId = selectedPkgByShop[s.shop_id] || s.packages[0]?.id;
+              const activePkg = s.packages.find((p: any) => p.id === selectedPkgId) || s.packages[0];
+              const pkgAllowsPickup =
+                activePkg &&
+                ((activePkg.service_type === "grooming" && s.grooming_pickup_drop) ||
+                  (activePkg.service_type === "hostel" && s.hostel_pickup_drop));
+              const wantPickup = Boolean(pickupByShop[s.shop_id]) && pkgAllowsPickup;
+              const pickupFee = wantPickup ? Math.round(s.distance_km * 2 * s.pickup_drop_per_km_inr) : 0;
+              const estimatedTotal = Number(activePkg?.price_inr || 0) + pickupFee;
 
-                <div className="flex flex-1 flex-col p-5">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-lg font-extrabold">{sv.name}</h3>
-                    <span className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-secondary-soft)", color: "var(--pb-secondary-soft-text)" }}>
-                      {sv.distance_km} km
-                    </span>
+              return (
+                <div key={s.shop_id} className="pb-card flex flex-col justify-between overflow-hidden p-5 sm:p-6">
+                  <div>
+                    {/* Shop Header */}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                            style={{ backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }}
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Registered Shop
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                            <Star className="h-3 w-3 fill-amber-500 text-amber-500" /> {s.rating.toFixed(1)}
+                          </span>
+                        </div>
+                        <h3 className="mt-2 text-lg font-extrabold">{s.name}</h3>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3.5 w-3.5" style={{ color: "var(--pb-secondary)" }} />
+                            {s.locality} · <strong className="text-[var(--pb-on-surface)]">{s.distance_km} km away</strong>
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          Starting from
+                        </div>
+                        <div className="text-xl font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                          {formatINR(s.starting_price_inr)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Vet Specialist Info if applicable */}
+                    {s.offers_vet && s.vet_specialization && (
+                      <div
+                        className="mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs"
+                        style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
+                      >
+                        <Stethoscope className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                        <div>
+                          <div className="font-bold">In-House Vet Specialist</div>
+                          <div style={{ color: "var(--pb-on-surface-muted)" }}>{s.vet_specialization}</div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Shop-Owned Variants Selector (e.g. Normal vs Premium Grooming / Non-AC vs AC Hostel) */}
+                    <div className="mt-4">
+                      <div className="mb-2 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        Select Package / Variant ({s.packages.length})
+                      </div>
+                      <div className="space-y-2">
+                        {s.packages.map((pkg: any) => {
+                          const isSelected = activePkg?.id === pkg.id;
+                          return (
+                            <button
+                              key={pkg.id}
+                              type="button"
+                              onClick={() => setSelectedPkgByShop((prev) => ({ ...prev, [s.shop_id]: pkg.id }))}
+                              className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left transition ${
+                                isSelected ? "border-2 shadow-sm" : "bg-white hover:border-[var(--pb-primary)]"
+                              }`}
+                              style={
+                                isSelected
+                                  ? { borderColor: "var(--pb-primary)", backgroundColor: "var(--pb-primary-soft)" }
+                                  : { borderColor: "var(--pb-border)" }
+                              }
+                            >
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-sm font-extrabold">{pkg.variant_name}</span>
+                                  <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-600">
+                                    {pkg.service_type}
+                                  </span>
+                                </div>
+                                {pkg.description && (
+                                  <p className="mt-0.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                    {pkg.description}
+                                  </p>
+                                )}
+                                {pkg.duration_label && (
+                                  <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold opacity-75">
+                                    <Clock className="h-3 w-3" /> {pkg.duration_label}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <div className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                                  {formatINR(pkg.price_inr)}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Grooming & Hostel Pickup / Drop Per-Km Calculator */}
+                    {pkgAllowsPickup && (
+                      <div
+                        className="mt-4 rounded-xl border p-3"
+                        style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
+                      >
+                        <label className="flex cursor-pointer items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={wantPickup}
+                              onChange={(e) =>
+                                setPickupByShop((prev) => ({ ...prev, [s.shop_id]: e.target.checked }))
+                              }
+                              className="h-4 w-4 accent-[var(--pb-primary)]"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                                <Truck className="h-3.5 w-3.5" style={{ color: "var(--pb-secondary)" }} />
+                                Add Doorstep Pickup &amp; Drop
+                              </div>
+                              <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                {formatINR(s.pickup_drop_per_km_inr)}/km × {s.distance_km} km × 2 (pickup + drop)
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-xs font-extrabold" style={{ color: "var(--pb-secondary)" }}>
+                            +{formatINR(Math.round(s.distance_km * 2 * s.pickup_drop_per_km_inr))}
+                          </span>
+                        </label>
+                      </div>
+                    )}
                   </div>
 
-                  <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
-                    {sv.description}
-                  </p>
-
-                  {/* Packages */}
-                  {(sv.packages_json || []).length > 0 && (
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {sv.packages_json.map((pkg: any) => (
-                        <span
-                          key={pkg.name}
-                          className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
-                          style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
-                        >
-                          {pkg.name}: <strong>{formatINR(pkg.price)}</strong>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="mt-4 space-y-1.5 border-t pt-4 text-xs" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
-                    <div className="flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 shrink-0" /> {sv.address}, {sv.locality}, Madurai
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 shrink-0" /> {sv.open_hours}
-                    </div>
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between gap-3">
+                  {/* Action Footer */}
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
                     <div>
-                      <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>Starting from</div>
-                      <div className="text-lg font-extrabold">{formatINR(sv.starting_price_inr)}</div>
+                      <div className="text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        Estimated Total {wantPickup ? "(incl. Pickup & Drop)" : "(Walk-In)"}
+                      </div>
+                      <div className="text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                        {formatINR(estimatedTotal)}
+                      </div>
                     </div>
-                    <button
-                      onClick={() => showToast(`Callback requested with ${sv.name} (${sv.phone})`)}
-                      className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold"
-                    >
-                      <Phone className="h-3.5 w-3.5" /> Call / Request Slot
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={`tel:${s.phone}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold hover:bg-neutral-50"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      >
+                        <Phone className="h-3.5 w-3.5" /> Call
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          showToast(
+                            `Booking request sent to ${s.name} for ${activePkg?.variant_name}${
+                              wantPickup ? ` + Pickup & Drop (${formatINR(pickupFee)})` : ""
+                            } — Total ${formatINR(estimatedTotal)}`
+                          )
+                        }
+                        className="pb-btn-primary rounded-xl px-4 py-2 text-xs font-bold"
+                      >
+                        Book Selected Package
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </main>

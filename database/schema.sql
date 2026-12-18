@@ -120,7 +120,30 @@ CREATE TABLE IF NOT EXISTS shops (
     max_delivery_km NUMERIC(5, 1) DEFAULT 12.0,
     free_delivery_above_inr NUMERIC(10, 2) DEFAULT 1500.00,
     status VARCHAR(20) NOT NULL DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'suspended')),
+    offers_products BOOLEAN NOT NULL DEFAULT TRUE,
+    offers_grooming BOOLEAN NOT NULL DEFAULT FALSE,
+    offers_hostel BOOLEAN NOT NULL DEFAULT FALSE,
+    offers_vet BOOLEAN NOT NULL DEFAULT FALSE,
+    offers_training BOOLEAN NOT NULL DEFAULT FALSE,
+    vet_specialization TEXT NOT NULL DEFAULT '',
+    grooming_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
+    hostel_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
+    pickup_drop_per_km_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS shop_service_packages (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    service_type VARCHAR(30) NOT NULL CHECK (service_type IN ('grooming', 'hostel', 'vet', 'training')),
+    variant_name VARCHAR(140) NOT NULL,
+    pet_types TEXT[] NOT NULL DEFAULT ARRAY['Dogs', 'Cats'],
+    description TEXT NOT NULL DEFAULT '',
+    price_inr NUMERIC(10, 2) NOT NULL CHECK (price_inr >= 0),
+    duration_label VARCHAR(80) NOT NULL DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS shop_delivery_slabs (

@@ -24,11 +24,15 @@ import {
   RefreshCw,
   ArrowRight,
   XCircle,
+  Sparkles,
+  Trash2,
+  Stethoscope,
+  Home,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 
-type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "custom" | "delivery";
+type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "services" | "custom" | "delivery";
 
 interface ListingModalTarget {
   mode: "create" | "edit";
@@ -49,11 +53,55 @@ export default function ShopPortalPage() {
   const [tab, setTab] = useState<ShopTab>("overview");
   const [mobileNav, setMobileNav] = useState(false);
 
-  // Login form state
+  // Login / Onboarding form state
+  const [authMode, setAuthMode] = useState<"login" | "onboard">("login");
   const [email, setEmail] = useState("shop@pawbazaar.in");
   const [password, setPassword] = useState("password123");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
+
+  // Onboarding fields
+  const [obName, setObName] = useState("");
+  const [obEmail, setObEmail] = useState("");
+  const [obPassword, setObPassword] = useState("");
+  const [obPhone, setObPhone] = useState("+91 ");
+  const [obShopName, setObShopName] = useState("");
+  const [obLocality, setObLocality] = useState("Anna Nagar, Madurai");
+  const [obAddress, setObAddress] = useState("");
+  const [obCaps, setObCaps] = useState({
+    offers_products: true,
+    offers_grooming: true,
+    offers_hostel: false,
+    offers_vet: false,
+    offers_training: false,
+    vet_specialization: "",
+    grooming_pickup_drop: true,
+    hostel_pickup_drop: false,
+    pickup_drop_per_km_inr: "20",
+  });
+
+  // Services & Settings state (editable anytime)
+  const [svcSettings, setSvcSettings] = useState({
+    offers_products: true,
+    offers_grooming: false,
+    offers_hostel: false,
+    offers_vet: false,
+    offers_training: false,
+    vet_specialization: "",
+    grooming_pickup_drop: false,
+    hostel_pickup_drop: false,
+    pickup_drop_per_km_inr: "20",
+  });
+  const [svcPackages, setSvcPackages] = useState<any[]>([]);
+  const [savingSvcSettings, setSavingSvcSettings] = useState(false);
+  const [newPkg, setNewPkg] = useState({
+    service_type: "grooming",
+    variant_name: "",
+    pet_types: ["Dogs", "Cats"],
+    description: "",
+    price_inr: "",
+    duration_label: "60 mins",
+  });
 
   const [dashboard, setDashboard] = useState<any>(null);
   const [listings, setListings] = useState<any[]>([]);
@@ -97,13 +145,14 @@ export default function ShopPortalPage() {
     }
     setLoading(true);
     try {
-      const [d, l, m, o, cr, mc] = await Promise.all([
+      const [d, l, m, o, cr, mc, sv] = await Promise.all([
         apiFetch("/api/shop/dashboard"),
         apiFetch("/api/shop/listings"),
         apiFetch("/api/shop/stock-movements"),
         apiFetch("/api/shop/orders"),
         apiFetch("/api/shop/custom-requests"),
         apiFetch(`/api/shop/master-catalog?q=${encodeURIComponent(masterQ)}`),
+        apiFetch("/api/shop/service-settings"),
       ]);
       setDashboard(d);
       setMaxKm(Number(d.shop.max_delivery_km));
@@ -114,6 +163,13 @@ export default function ShopPortalPage() {
       setOrders(o.orders || []);
       setCustomData(cr);
       setMasterVariants(mc.variants || []);
+      if (sv?.settings) {
+        setSvcSettings({
+          ...sv.settings,
+          pickup_drop_per_km_inr: String(sv.settings.pickup_drop_per_km_inr ?? 0),
+        });
+      }
+      setSvcPackages(sv?.packages || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -136,6 +192,89 @@ export default function ShopPortalPage() {
     } finally {
       setLoggingIn(false);
     }
+  };
+
+  const handleOnboardSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    setLoggingIn(true);
+    try {
+      const res = await apiFetch<{ access_token: string }>("/api/shop/onboard", {
+        method: "POST",
+        body: JSON.stringify({
+          full_name: obName,
+          email: obEmail,
+          password: obPassword,
+          phone: obPhone,
+          shop_name: obShopName,
+          locality: obLocality,
+          address: obAddress,
+          offers_products: obCaps.offers_products,
+          offers_grooming: obCaps.offers_grooming,
+          offers_hostel: obCaps.offers_hostel,
+          offers_vet: obCaps.offers_vet,
+          offers_training: obCaps.offers_training,
+          vet_specialization: obCaps.vet_specialization,
+          grooming_pickup_drop: obCaps.grooming_pickup_drop,
+          hostel_pickup_drop: obCaps.hostel_pickup_drop,
+          pickup_drop_per_km_inr: Number(obCaps.pickup_drop_per_km_inr || 0),
+        }),
+      });
+      localStorage.setItem("pb_token", res.access_token);
+      window.location.reload();
+    } catch (err: any) {
+      setLoginError(err.message || "Could not onboard shop");
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const saveServiceSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSvcSettings(true);
+    try {
+      await apiFetch("/api/shop/service-settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...svcSettings,
+          pickup_drop_per_km_inr: Number(svcSettings.pickup_drop_per_km_inr || 0),
+        }),
+      });
+      showToast("Shop capabilities & pickup/drop settings saved!");
+      await loadAll();
+    } finally {
+      setSavingSvcSettings(false);
+    }
+  };
+
+  const addServicePackage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPkg.variant_name.trim() || !Number(newPkg.price_inr)) return;
+    await apiFetch("/api/shop/service-packages", {
+      method: "POST",
+      body: JSON.stringify({
+        ...newPkg,
+        price_inr: Number(newPkg.price_inr),
+      }),
+    });
+    setNewPkg({ ...newPkg, variant_name: "", description: "", price_inr: "" });
+    showToast("Service variant published to storefront!");
+    await loadAll();
+  };
+
+  const toggleServicePackage = async (pkg: any) => {
+    await apiFetch(`/api/shop/service-packages/${pkg.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: !pkg.is_active }),
+    });
+    showToast(pkg.is_active ? "Variant paused" : "Variant activated");
+    await loadAll();
+  };
+
+  const deleteServicePackage = async (pkgId: number) => {
+    await apiFetch(`/api/shop/service-packages/${pkgId}`, { method: "DELETE" });
+    showToast("Service variant removed");
+    await loadAll();
   };
 
   const searchMaster = async (q: string) => {
@@ -313,32 +452,120 @@ export default function ShopPortalPage() {
             </p>
           </div>
 
-          <form onSubmit={handleLoginSubmit} className="mt-6 space-y-3">
-            {loginError && (
-              <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
-            )}
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Shop Owner Email"
-              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
-              style={{ borderColor: "var(--pb-border)" }}
-            />
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
-              style={{ borderColor: "var(--pb-border)" }}
-            />
-            <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
-              {loggingIn ? "Signing in..." : "Sign In to Shop Portal"}
+          <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border p-1" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+            <button
+              type="button"
+              onClick={() => { setAuthMode("login"); setLoginError(""); }}
+              className={`rounded-lg py-2 text-xs font-bold transition ${authMode === "login" ? "text-white shadow-sm" : ""}`}
+              style={authMode === "login" ? { backgroundColor: "var(--pb-primary)" } : {}}
+            >
+              Sign In
             </button>
-          </form>
+            <button
+              type="button"
+              onClick={() => { setAuthMode("onboard"); setLoginError(""); }}
+              className={`rounded-lg py-2 text-xs font-bold transition ${authMode === "onboard" ? "text-white shadow-sm" : ""}`}
+              style={authMode === "onboard" ? { backgroundColor: "var(--pb-primary)" } : {}}
+            >
+              Onboard New Shop
+            </button>
+          </div>
+
+          {authMode === "login" ? (
+            <form onSubmit={handleLoginSubmit} className="mt-5 space-y-3">
+              {loginError && (
+                <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
+              )}
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Shop Owner Email"
+                className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+                style={{ borderColor: "var(--pb-border)" }}
+              />
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+                style={{ borderColor: "var(--pb-border)" }}
+              />
+              <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
+                {loggingIn ? "Signing in..." : "Sign In to Shop Portal"}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleOnboardSubmit} className="mt-5 space-y-3 text-left">
+              {loginError && (
+                <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
+              )}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <input required value={obShopName} onChange={(e) => setObShopName(e.target.value)} placeholder="Shop / Clinic Name *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                <input required value={obName} onChange={(e) => setObName(e.target.value)} placeholder="Owner Full Name *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                <input type="email" required value={obEmail} onChange={(e) => setObEmail(e.target.value)} placeholder="Email *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                <input type="password" required value={obPassword} onChange={(e) => setObPassword(e.target.value)} placeholder="Password *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                <input required value={obPhone} onChange={(e) => setObPhone(e.target.value)} placeholder="Phone *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                <input required value={obLocality} onChange={(e) => setObLocality(e.target.value)} placeholder="Madurai Locality *" className="rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <input required value={obAddress} onChange={(e) => setObAddress(e.target.value)} placeholder="Full Shop Street Address *" className="w-full rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+
+              <div className="rounded-xl border p-3 space-y-2" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-primary)" }}>
+                  What does your shop offer?
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-xs font-semibold">
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_products} onChange={(e) => setObCaps({ ...obCaps, offers_products: e.target.checked })} /> Sell Pet Products</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_grooming} onChange={(e) => setObCaps({ ...obCaps, offers_grooming: e.target.checked })} /> Pet Grooming</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_hostel} onChange={(e) => setObCaps({ ...obCaps, offers_hostel: e.target.checked })} /> Pet Hostel</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_vet} onChange={(e) => setObCaps({ ...obCaps, offers_vet: e.target.checked })} /> Vet Specialist</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_training} onChange={(e) => setObCaps({ ...obCaps, offers_training: e.target.checked })} /> Pet Training</label>
+                </div>
+
+                {obCaps.offers_vet && (
+                  <input
+                    value={obCaps.vet_specialization}
+                    onChange={(e) => setObCaps({ ...obCaps, vet_specialization: e.target.value })}
+                    placeholder="Vet Doctor Name & Specialization (e.g. Dr. Raja, BVSc)"
+                    className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs outline-none"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  />
+                )}
+
+                {(obCaps.offers_grooming || obCaps.offers_hostel) && (
+                  <div className="space-y-1.5 border-t pt-2" style={{ borderColor: "var(--pb-border)" }}>
+                    <div className="text-[11px] font-bold">Pickup &amp; Drop (Grooming &amp; Hostel)</div>
+                    <div className="flex flex-wrap gap-3 text-xs">
+                      {obCaps.offers_grooming && (
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.grooming_pickup_drop} onChange={(e) => setObCaps({ ...obCaps, grooming_pickup_drop: e.target.checked })} /> Grooming Pickup/Drop</label>
+                      )}
+                      {obCaps.offers_hostel && (
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.hostel_pickup_drop} onChange={(e) => setObCaps({ ...obCaps, hostel_pickup_drop: e.target.checked })} /> Hostel Pickup/Drop</label>
+                      )}
+                    </div>
+                    {(obCaps.grooming_pickup_drop || obCaps.hostel_pickup_drop) && (
+                      <input
+                        type="number"
+                        min="0"
+                        value={obCaps.pickup_drop_per_km_inr}
+                        onChange={(e) => setObCaps({ ...obCaps, pickup_drop_per_km_inr: e.target.value })}
+                        placeholder="Pickup & Drop Charge per km (₹)"
+                        className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs outline-none"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
+                {loggingIn ? "Onboarding Shop..." : "Register & Open Shop Portal"}
+              </button>
+            </form>
+          )}
 
           <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
             <div className="mb-2 text-center text-[11px] font-bold uppercase tracking-wider opacity-60">
@@ -378,6 +605,7 @@ export default function ShopPortalPage() {
     { key: "catalog", label: "Master Catalog & Pricing", icon: Package },
     { key: "inventory", label: "Inventory & Stock", icon: Boxes, badge: dashboard?.metrics?.low_stock_count },
     { key: "orders", label: "COD Orders", icon: ShoppingCart, badge: dashboard?.metrics?.pending_orders },
+    { key: "services", label: "Services & Settings", icon: Sparkles, badge: svcPackages.filter((p) => p.is_active).length },
     { key: "custom", label: "Custom Requests", icon: FilePlus2, badge: dashboard?.metrics?.pending_custom_requests },
     { key: "delivery", label: "Delivery Charges (km)", icon: Truck },
   ];
@@ -1154,6 +1382,263 @@ export default function ShopPortalPage() {
                   Save Delivery Rules
                 </button>
               </form>
+            )}
+
+            {/* SERVICES, CAPABILITIES, VARIANTS & PICKUP/DROP SETTINGS */}
+            {tab === "services" && (
+              <div className="space-y-6">
+                {/* Capabilities & Pickup/Drop Settings */}
+                <form onSubmit={saveServiceSettings} className="pb-card max-w-3xl space-y-5 p-6">
+                  <div>
+                    <h2 className="text-base font-extrabold">Shop Business Capabilities &amp; Pickup / Drop Settings</h2>
+                    <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Only enabled capabilities appear to Madurai customers on the Storefront Services directory — no dummy listings. Update anytime.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {[
+                      { key: "offers_products", label: "Selling Pet Products" },
+                      { key: "offers_grooming", label: "Pet Grooming Studio" },
+                      { key: "offers_hostel", label: "Pet Hostel / Boarding" },
+                      { key: "offers_vet", label: "Vet Specialist / Clinic" },
+                      { key: "offers_training", label: "Pet Training" },
+                    ].map((cap) => (
+                      <label
+                        key={cap.key}
+                        className="flex cursor-pointer items-center justify-between rounded-xl border px-3.5 py-3 text-xs font-bold"
+                        style={{
+                          borderColor: (svcSettings as any)[cap.key] ? "var(--pb-primary)" : "var(--pb-border)",
+                          backgroundColor: (svcSettings as any)[cap.key] ? "var(--pb-primary-soft)" : "white",
+                        }}
+                      >
+                        <span>{cap.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean((svcSettings as any)[cap.key])}
+                          onChange={(e) => setSvcSettings({ ...svcSettings, [cap.key]: e.target.checked })}
+                          className="h-4 w-4 accent-[#1B4D3E]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  {svcSettings.offers_vet && (
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Vet Specialist Name &amp; Qualifications</label>
+                      <input
+                        value={svcSettings.vet_specialization}
+                        onChange={(e) => setSvcSettings({ ...svcSettings, vet_specialization: e.target.value })}
+                        placeholder="e.g. Dr. Karthik Raja (BVSc & AH) — General Medicine, Vaccination & Surgery"
+                        className="w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm outline-none"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                    </div>
+                  )}
+
+                  {(svcSettings.offers_grooming || svcSettings.offers_hostel) && (
+                    <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+                      <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-primary)" }}>
+                        <Truck className="h-4 w-4" /> Doorstep Pickup &amp; Drop (Grooming &amp; Hostel)
+                      </div>
+                      <div className="flex flex-wrap gap-5 text-xs font-bold">
+                        {svcSettings.offers_grooming && (
+                          <label className="flex cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={svcSettings.grooming_pickup_drop}
+                              onChange={(e) => setSvcSettings({ ...svcSettings, grooming_pickup_drop: e.target.checked })}
+                              className="h-4 w-4 accent-[#1B4D3E]"
+                            />
+                            Enable Pickup &amp; Drop for Grooming
+                          </label>
+                        )}
+                        {svcSettings.offers_hostel && (
+                          <label className="flex cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={svcSettings.hostel_pickup_drop}
+                              onChange={(e) => setSvcSettings({ ...svcSettings, hostel_pickup_drop: e.target.checked })}
+                              className="h-4 w-4 accent-[#1B4D3E]"
+                            />
+                            Enable Pickup &amp; Drop for Pet Hostel
+                          </label>
+                        )}
+                      </div>
+                      {(svcSettings.grooming_pickup_drop || svcSettings.hostel_pickup_drop) && (
+                        <div className="max-w-xs">
+                          <label className="mb-1 block text-xs font-bold">Pickup &amp; Drop Price per km (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={svcSettings.pickup_drop_per_km_inr}
+                            onChange={(e) => setSvcSettings({ ...svcSettings, pickup_drop_per_km_inr: e.target.value })}
+                            className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm font-bold outline-none"
+                            style={{ borderColor: "var(--pb-primary)" }}
+                          />
+                          <p className="mt-1 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            Customers see exact round-trip cost calculated from their GPS distance.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <button disabled={savingSvcSettings} type="submit" className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
+                    {savingSvcSettings ? "Saving..." : "Save Capabilities & Pickup/Drop Settings"}
+                  </button>
+                </form>
+
+                {/* Add Service Variant (e.g. Grooming: Normal / Premium; Hostel: Non-AC / AC; Vet: Consultation) */}
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  <form onSubmit={addServicePackage} className="pb-card space-y-3 p-6 lg:col-span-5">
+                    <h3 className="text-base font-extrabold">Add Service Variant &amp; Price</h3>
+                    <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Create custom tiers such as Grooming (Normal, Premium Spa, Tick Bath), Hostel (Non-AC, AC Suite), or Vet Consultation.
+                    </p>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Service Category</label>
+                      <select
+                        value={newPkg.service_type}
+                        onChange={(e) => setNewPkg({ ...newPkg, service_type: e.target.value })}
+                        className="w-full rounded-xl border bg-white px-3 py-2 text-sm"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      >
+                        <option value="grooming">Grooming</option>
+                        <option value="hostel">Pet Hostel / Boarding</option>
+                        <option value="vet">Vet Specialist Consultation</option>
+                        <option value="training">Pet Training</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Variant Name *</label>
+                      <input
+                        required
+                        value={newPkg.variant_name}
+                        onChange={(e) => setNewPkg({ ...newPkg, variant_name: e.target.value })}
+                        placeholder="e.g. Premium Spa & Full Styling"
+                        className="w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-bold">Price (INR) *</label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          value={newPkg.price_inr}
+                          onChange={(e) => setNewPkg({ ...newPkg, price_inr: e.target.value })}
+                          placeholder="999"
+                          className="w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold outline-none"
+                          style={{ borderColor: "var(--pb-border)" }}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold">Duration / Unit</label>
+                        <input
+                          value={newPkg.duration_label}
+                          onChange={(e) => setNewPkg({ ...newPkg, duration_label: e.target.value })}
+                          placeholder="90 mins / Per Night"
+                          className="w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none"
+                          style={{ borderColor: "var(--pb-border)" }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Supported Pets</label>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {["Dogs", "Cats", "Birds", "Fish & Aquatics", "Small Pets"].map((pet) => {
+                          const checked = newPkg.pet_types.includes(pet);
+                          return (
+                            <label key={pet} className="inline-flex cursor-pointer items-center gap-1 rounded-full border bg-white px-2.5 py-1 font-semibold" style={{ borderColor: "var(--pb-border)" }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...newPkg.pet_types, pet]
+                                    : newPkg.pet_types.filter((p) => p !== pet);
+                                  setNewPkg({ ...newPkg, pet_types: next.length ? next : ["Dogs"] });
+                                }}
+                              />
+                              {pet}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">What&apos;s Included</label>
+                      <textarea
+                        rows={2}
+                        value={newPkg.description}
+                        onChange={(e) => setNewPkg({ ...newPkg, description: e.target.value })}
+                        placeholder="Bath, blow-dry, breed styling, nail trim..."
+                        className="w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                    </div>
+                    <button type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
+                      + Add Service Variant
+                    </button>
+                  </form>
+
+                  {/* Active Service Packages List */}
+                  <div className="pb-card p-6 lg:col-span-7">
+                    <h3 className="text-base font-extrabold">Your Published Service Variants ({svcPackages.length})</h3>
+                    {svcPackages.length === 0 ? (
+                      <p className="mt-4 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        No service variants added yet. Add Normal / Premium Grooming, Hostel, or Vet Consultation packages on the left.
+                      </p>
+                    ) : (
+                      <div className="mt-4 space-y-3">
+                        {svcPackages.map((pkg) => (
+                          <div key={pkg.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5" style={{ borderColor: "var(--pb-border)", backgroundColor: pkg.is_active ? "white" : "#fafaf9" }}>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+                                  {pkg.service_type}
+                                </span>
+                                <span className="text-sm font-extrabold">{pkg.variant_name}</span>
+                                {!pkg.is_active && <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-bold text-neutral-600">Paused</span>}
+                              </div>
+                              {pkg.description && <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>{pkg.description}</p>}
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold opacity-75">
+                                <span>Pets: {(pkg.pet_types || []).join(", ")}</span>
+                                {pkg.duration_label && <span>· {pkg.duration_label}</span>}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                                {formatINR(pkg.price_inr)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => toggleServicePackage(pkg)}
+                                className="rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:bg-neutral-50"
+                                style={{ borderColor: "var(--pb-border)" }}
+                              >
+                                {pkg.is_active ? "Pause" : "Activate"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteServicePackage(pkg.id)}
+                                className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                                title="Delete variant"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             )}
           </>
         )}

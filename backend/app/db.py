@@ -7,7 +7,7 @@ from app.config import DATABASE_URL
 
 @contextmanager
 def get_db():
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=None) as conn:
         yield conn
 
 

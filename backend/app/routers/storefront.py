@@ -382,30 +382,119 @@ def list_services(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
 ):
+    """Return ONLY registered & verified shops that opted into Grooming, Hostel, Vet, or Training."""
+    pet_slug_to_label = {
+        "dogs": "Dogs",
+        "cats": "Cats",
+        "birds": "Birds",
+        "fish": "Fish & Aquatics",
+        "small-pets": "Small Pets",
+    }
+    type_flag_col = {
+        "grooming": "offers_grooming",
+        "hostel": "offers_hostel",
+        "boarding": "offers_hostel",
+        "vet": "offers_vet",
+        "training": "offers_training",
+    }
+    norm_type = "hostel" if service_type == "boarding" else service_type
+    pet_label = pet_slug_to_label.get(pet or "", None)
+
     with get_db() as conn:
         with conn.cursor() as cur:
-            where = ["1=1"]
-            params = []
-            if pet:
-                where.append("%s = ANY(supported_pet_slugs)")
-                params.append(pet)
-            if service_type and service_type != "all":
-                where.append("service_type = %s")
-                params.append(service_type)
+            where = [
+                "s.status = 'approved'",
+                "(s.offers_grooming = TRUE OR s.offers_hostel = TRUE OR s.offers_vet = TRUE OR s.offers_training = TRUE)",
+            ]
+            params: list = []
+            if norm_type and norm_type != "all" and norm_type in type_flag_col:
+                where.append(f"s.{type_flag_col[norm_type]} = TRUE")
             if q:
-                where.append("(name ILIKE %s OR locality ILIKE %s OR description ILIKE %s)")
+                where.append("(s.name ILIKE %s OR s.locality ILIKE %s OR s.vet_specialization ILIKE %s)")
                 like = f"%{q}%"
                 params.extend([like, like, like])
 
-            cur.execute(f"SELECT * FROM services WHERE {' AND '.join(where)} ORDER BY rating DESC", params)
-            rows = cur.fetchall()
-            for r in rows:
-                r["distance_km"] = calc_distance_km(lat, lng, float(r["latitude"]), float(r["longitude"]))
-            rows.sort(key=lambda x: x["distance_km"])
+            cur.execute(
+                f"SELECT * FROM shops s WHERE {' AND '.join(where)} ORDER BY s.rating DESC, s.id ASC",
+                params,
+            )
+            shops = cur.fetchall()
+
+            results = []
+            for s in shops:
+                pkg_where = ["shop_id = %s", "is_active = TRUE"]
+                pkg_params: list = [s["id"]]
+                if norm_type and norm_type != "all":
+                    pkg_where.append("service_type = %s")
+                    pkg_params.append(norm_type)
+                if pet_label:
+                    pkg_where.append("%s = ANY(pet_types)")
+                    pkg_params.append(pet_label)
+
+                cur.execute(
+                    f"SELECT * FROM shop_service_packages WHERE {' AND '.join(pkg_where)} ORDER BY service_type, price_inr ASC",
+                    pkg_params,
+                )
+                packages = cur.fetchall()
+                if not packages:
+                    continue
+
+                dist = calc_distance_km(lat, lng, float(s["latitude"]), float(s["longitude"]))
+                per_km = float(s.get("pickup_drop_per_km_inr") or 0)
+                active_types = sorted(list({p["service_type"] for p in packages}))
+                primary_type = norm_type if (norm_type and norm_type != "all") else active_types[0]
+
+                # Pickup & Drop applies specifically to Grooming and Pet Hostel
+                pickup_available = False
+                if primary_type == "grooming" and s.get("grooming_pickup_drop"):
+                    pickup_available = True
+                elif primary_type == "hostel" and s.get("hostel_pickup_drop"):
+                    pickup_available = True
+                elif (not norm_type or norm_type == "all") and (s.get("grooming_pickup_drop") or s.get("hostel_pickup_drop")):
+                    pickup_available = True
+
+                pickup_one_way = round(dist * per_km) if pickup_available else 0
+                pickup_roundtrip = round(dist * 2 * per_km) if pickup_available else 0
+
+                results.append({
+                    "id": s["id"],
+                    "shop_id": s["id"],
+                    "name": s["name"],
+                    "slug": s["slug"],
+                    "service_type": primary_type,
+                    "service_types": active_types,
+                    "locality": s["locality"],
+                    "address": s["address"],
+                    "pincode": s["pincode"],
+                    "phone": s["phone"],
+                    "rating": float(s["rating"] or 4.8),
+                    "review_count": int(s.get("review_count") or 0),
+                    "is_verified": bool(s.get("is_verified", True)),
+                    "vet_specialization": s.get("vet_specialization") or "",
+                    "offers_products": bool(s.get("offers_products", True)),
+                    "offers_grooming": bool(s.get("offers_grooming", False)),
+                    "offers_hostel": bool(s.get("offers_hostel", False)),
+                    "offers_vet": bool(s.get("offers_vet", False)),
+                    "offers_training": bool(s.get("offers_training", False)),
+                    "grooming_pickup_drop": bool(s.get("grooming_pickup_drop", False)),
+                    "hostel_pickup_drop": bool(s.get("hostel_pickup_drop", False)),
+                    "pickup_drop_available": pickup_available,
+                    "pickup_drop_per_km_inr": per_km,
+                    "pickup_drop_one_way_inr": pickup_one_way,
+                    "pickup_drop_roundtrip_inr": pickup_roundtrip,
+                    "distance_km": dist,
+                    "latitude": float(s["latitude"]),
+                    "longitude": float(s["longitude"]),
+                    "image_url": s.get("image_url") or "/images/service-grooming.jpg",
+                    "starting_price_inr": float(min(p["price_inr"] for p in packages)),
+                    "packages": packages,
+                })
+
+            results.sort(key=lambda x: x["distance_km"])
 
             cur.execute("SELECT * FROM pet_types ORDER BY display_order")
             pet_types = cur.fetchall()
-            return {"services": rows, "pet_types": pet_types}
+            return {"services": results, "pet_types": pet_types}
 
 
 # =============================================================================
