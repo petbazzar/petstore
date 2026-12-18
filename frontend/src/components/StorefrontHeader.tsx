@@ -19,6 +19,7 @@ import {
   ChevronDown,
   LocateFixed,
   Loader2,
+  PlayCircle,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
@@ -51,6 +52,7 @@ export function StorefrontHeader() {
   const navItems = [
     { href: "/", label: "Home" },
     { href: "/products", label: "Shop All" },
+    { href: "/pets", label: "Pets", icon: PlayCircle },
     { href: "/products?pet=dogs", label: "Dogs" },
     { href: "/products?pet=cats", label: "Cats" },
     { href: "/services", label: "Services", icon: Sparkles },

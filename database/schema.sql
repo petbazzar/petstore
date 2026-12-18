@@ -340,3 +340,105 @@ CREATE INDEX IF NOT EXISTS idx_shop_listings_variant ON shop_listings(variant_id
 CREATE INDEX IF NOT EXISTS idx_shop_listings_shop ON shop_listings(shop_id);
 CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
 CREATE INDEX IF NOT EXISTS idx_orders_shop ON orders(shop_id);
+
+-- 10. Pet Discovery & Video Marketplace
+CREATE TABLE IF NOT EXISTS breeds (
+    id SERIAL PRIMARY KEY,
+    pet_type_id INT NOT NULL REFERENCES pet_types(id) ON DELETE RESTRICT,
+    name VARCHAR(120) NOT NULL,
+    normalized_name VARCHAR(120) NOT NULL,
+    slug VARCHAR(140) NOT NULL UNIQUE,
+    description TEXT DEFAULT '',
+    origin VARCHAR(100) DEFAULT '',
+    size_category VARCHAR(40) DEFAULT '',
+    reference_image_url TEXT DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (pet_type_id, normalized_name)
+);
+
+CREATE TABLE IF NOT EXISTS breed_requests (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    pet_type_id INT NOT NULL REFERENCES pet_types(id) ON DELETE RESTRICT,
+    proposed_name VARCHAR(120) NOT NULL,
+    normalized_name VARCHAR(120) NOT NULL,
+    description TEXT DEFAULT '',
+    reference_image_url TEXT DEFAULT '',
+    reason TEXT DEFAULT '',
+    status VARCHAR(30) NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'approved', 'rejected', 'clarification_requested')),
+    admin_notes TEXT DEFAULT '',
+    created_breed_id INT REFERENCES breeds(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pet_listings (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    pet_type_id INT NOT NULL REFERENCES pet_types(id) ON DELETE RESTRICT,
+    breed_id INT NOT NULL REFERENCES breeds(id) ON DELETE RESTRICT,
+    slug VARCHAR(180) NOT NULL,
+    pet_name VARCHAR(120) DEFAULT '',
+    age_months NUMERIC(5, 1) NOT NULL DEFAULT 2,
+    date_of_birth DATE,
+    gender VARCHAR(20) NOT NULL CHECK (gender IN ('Male', 'Female', 'Pair', 'Unknown')),
+    color VARCHAR(80) DEFAULT '',
+    description TEXT DEFAULT '',
+    price_inr NUMERIC(10, 2),
+    price_type VARCHAR(30) NOT NULL DEFAULT 'fixed'
+      CHECK (price_type IN ('fixed', 'negotiable', 'contact_for_price')),
+    availability_status VARCHAR(30) NOT NULL DEFAULT 'available'
+      CHECK (availability_status IN ('available', 'reserved', 'sold', 'archived')),
+    approval_status VARCHAR(30) NOT NULL DEFAULT 'pending_approval'
+      CHECK (approval_status IN ('draft', 'pending_approval', 'approved', 'published', 'rejected', 'modifications_requested', 'suspended')),
+    admin_review_notes TEXT DEFAULT '',
+    vaccination_details TEXT DEFAULT '',
+    deworming_details TEXT DEFAULT '',
+    vet_exam_details TEXT DEFAULT '',
+    health_certificate_url TEXT DEFAULT '',
+    health_verified_by_platform BOOLEAN NOT NULL DEFAULT FALSE,
+    mother_name VARCHAR(100) DEFAULT '',
+    mother_description TEXT DEFAULT '',
+    father_name VARCHAR(100) DEFAULT '',
+    father_description TEXT DEFAULT '',
+    show_shop_phone BOOLEAN NOT NULL DEFAULT TRUE,
+    whatsapp_number VARCHAR(30) DEFAULT '',
+    views_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pet_listing_media (
+    id SERIAL PRIMARY KEY,
+    listing_id INT NOT NULL REFERENCES pet_listings(id) ON DELETE CASCADE,
+    media_category VARCHAR(30) NOT NULL DEFAULT 'OTHER'
+      CHECK (media_category IN ('MAIN_VIDEO', 'PET_PHOTO', 'PLAYING_VIDEO', 'MOTHER_PHOTO', 'MOTHER_VIDEO', 'FATHER_PHOTO', 'FATHER_VIDEO', 'OTHER')),
+    media_type VARCHAR(20) NOT NULL DEFAULT 'image'
+      CHECK (media_type IN ('video', 'image', 'document')),
+    url TEXT NOT NULL,
+    thumbnail_url TEXT DEFAULT '',
+    storage_path TEXT DEFAULT '',
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    display_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pet_enquiries (
+    id SERIAL PRIMARY KEY,
+    listing_id INT NOT NULL REFERENCES pet_listings(id) ON DELETE CASCADE,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    customer_user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    customer_name VARCHAR(120) NOT NULL,
+    customer_phone VARCHAR(30) NOT NULL,
+    customer_email VARCHAR(160) DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    status VARCHAR(30) NOT NULL DEFAULT 'new'
+      CHECK (status IN ('new', 'contacted', 'closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_listings_discovery ON pet_listings(approval_status, availability_status, pet_type_id, breed_id);
+CREATE INDEX IF NOT EXISTS idx_pet_listings_shop ON pet_listings(shop_id);
+CREATE INDEX IF NOT EXISTS idx_pet_listing_media_listing ON pet_listing_media(listing_id);

@@ -1,0 +1,802 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  MapPin,
+  Store,
+  ShieldCheck,
+  Filter,
+  LayoutGrid,
+  PlayCircle,
+  Phone,
+  MessageCircle,
+  Eye,
+  X,
+  SlidersHorizontal,
+  Send,
+  Sparkles,
+} from "lucide-react";
+import { StorefrontHeader } from "@/components/StorefrontHeader";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { useApp } from "@/context/AppContext";
+import { apiFetch } from "@/lib/api";
+
+function VideoFeedCard({
+  pet,
+  muted,
+  onToggleMute,
+  onEnquire,
+}: {
+  pet: any;
+  muted: boolean;
+  onToggleMute: () => void;
+  onEnquire: (pet: any) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    const vid = videoRef.current;
+    if (!el || !vid) return;
+
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.65) {
+            vid.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+          } else {
+            vid.pause();
+            setPlaying(false);
+          }
+        });
+      },
+      { threshold: [0.3, 0.65] }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [pet.id]);
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = muted;
+  }, [muted]);
+
+  const togglePlay = () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      vid.play().then(() => setPlaying(true)).catch(() => {});
+    } else {
+      vid.pause();
+      setPlaying(false);
+    }
+  };
+
+  const priceDisplay =
+    pet.price_type === "contact_for_price" || !pet.price_inr
+      ? "Contact shop for price"
+      : `₹${Number(pet.price_inr).toLocaleString("en-IN")}${pet.price_type === "negotiable" ? " (Negotiable)" : ""}`;
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative mx-auto flex h-[78vh] max-h-[760px] w-full max-w-[420px] snap-start flex-col overflow-hidden rounded-3xl bg-black shadow-2xl"
+    >
+      {pet.main_video?.url ? (
+        <video
+          ref={videoRef}
+          src={pet.main_video.url}
+          poster={pet.thumbnail_url}
+          loop
+          playsInline
+          muted={muted}
+          preload="metadata"
+          onClick={togglePlay}
+          onTimeUpdate={(e) => {
+            const v = e.currentTarget;
+            if (v.duration) setProgress((v.currentTime / v.duration) * 100);
+          }}
+          className="h-full w-full cursor-pointer object-cover"
+        />
+      ) : (
+        <img
+          src={pet.thumbnail_url}
+          alt={pet.breed_name}
+          className="h-full w-full object-cover"
+        />
+      )}
+
+      {/* Top gradient & controls */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/65 to-transparent" />
+      <div className="absolute left-3.5 right-3.5 top-3.5 flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-md">
+            {pet.species_name}
+          </span>
+          <span
+            className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
+              pet.availability_status === "reserved"
+                ? "bg-amber-400 text-amber-950"
+                : "bg-emerald-500 text-white"
+            }`}
+          >
+            {pet.availability_status === "reserved" ? "Reserved" : "Available"}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={togglePlay}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75"
+            aria-label={playing ? "Pause video" : "Play video"}
+          >
+            {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={onToggleMute}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75"
+            aria-label={muted ? "Unmute" : "Mute"}
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom info overlay */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/90 via-black/55 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 p-4 text-white">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-extrabold leading-tight">
+              {pet.pet_name ? `${pet.pet_name} · ` : ""}{pet.breed_name}
+            </h3>
+            <p className="mt-0.5 text-xs text-white/85">
+              {pet.age_label} · {pet.gender} {pet.color ? `· ${pet.color}` : ""}
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/15 px-2.5 py-1 text-right text-xs font-extrabold backdrop-blur-md">
+            {priceDisplay}
+          </div>
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-white/90">
+          <span className="inline-flex items-center gap-1 font-bold">
+            <Store className="h-3.5 w-3.5 text-emerald-400" /> {pet.shop_name}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <MapPin className="h-3.5 w-3.5 text-amber-300" /> {pet.shop_locality}, {pet.shop_city || "Madurai"}
+          </span>
+          {pet.health_verified_by_platform && (
+            <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" /> Health Verified
+            </span>
+          )}
+        </div>
+
+        <div className="mt-3.5 flex items-center gap-2">
+          <Link
+            href={`/pets/${pet.slug}/${pet.id}`}
+            className="flex-1 rounded-xl bg-white px-3.5 py-2.5 text-center text-xs font-extrabold text-neutral-900 hover:bg-neutral-100"
+          >
+            View Full Profile
+          </Link>
+          <button
+            onClick={() => onEnquire(pet)}
+            className="flex-1 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-white"
+            style={{ backgroundColor: "var(--pb-primary)" }}
+          >
+            Contact Shop
+          </button>
+        </div>
+
+        {/* Video Progress Bar */}
+        <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/25">
+          <div
+            className="h-full rounded-full bg-white transition-all duration-150"
+            style={{ width: `${Math.min(100, progress)}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function PetsDiscoveryPage() {
+  const { user, showToast } = useApp();
+  const [mode, setMode] = useState<"feed" | "browse">("feed");
+  const [muted, setMuted] = useState(true);
+  const [pets, setPets] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filtersMeta, setFiltersMeta] = useState<any>({ species: [], breeds: [], shops: [], locations: [] });
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+
+  // Filter state
+  const [species, setSpecies] = useState("");
+  const [breedId, setBreedId] = useState("");
+  const [gender, setGender] = useState("");
+  const [minAge, setMinAge] = useState("");
+  const [maxAge, setMaxAge] = useState("");
+  const [location, setLocation] = useState("");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [shopId, setShopId] = useState("");
+  const [availability, setAvailability] = useState("");
+  const [sort, setSort] = useState("newest");
+
+  // Quick Enquiry modal
+  const [enquiryPet, setEnquiryPet] = useState<any | null>(null);
+  const [enqName, setEnqName] = useState("");
+  const [enqPhone, setEnqPhone] = useState("");
+  const [enqMsg, setEnqMsg] = useState("");
+  const [submittingEnq, setSubmittingEnq] = useState(false);
+
+  useEffect(() => {
+    apiFetch("/api/pets/filters").then(setFiltersMeta).catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      setEnqName(user.full_name || "");
+      setEnqPhone(user.phone || "");
+    }
+  }, [user]);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    params.set("mode", mode);
+    params.set("sort", sort);
+    if (species) params.set("species", species);
+    if (breedId) params.set("breed_id", breedId);
+    if (gender) params.set("gender", gender);
+    if (minAge) params.set("min_age", minAge);
+    if (maxAge) params.set("max_age", maxAge);
+    if (location) params.set("location", location);
+    if (minPrice) params.set("min_price", minPrice);
+    if (maxPrice) params.set("max_price", maxPrice);
+    if (shopId) params.set("shop_id", shopId);
+    if (availability) params.set("availability", availability);
+
+    setLoading(true);
+    apiFetch(`/api/pets?${params.toString()}`)
+      .then((res) => setPets(res.pets || []))
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, [mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
+
+  const filteredBreeds = (filtersMeta.breeds || []).filter(
+    (b: any) => !species || b.species_slug === species
+  );
+
+  const hasActiveFilters = Boolean(
+    species || breedId || gender || minAge || maxAge || location || minPrice || maxPrice || shopId || availability
+  );
+
+  const clearFilters = () => {
+    setSpecies("");
+    setBreedId("");
+    setGender("");
+    setMinAge("");
+    setMaxAge("");
+    setLocation("");
+    setMinPrice("");
+    setMaxPrice("");
+    setShopId("");
+    setAvailability("");
+  };
+
+  const handleSubmitEnquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!enquiryPet) return;
+    setSubmittingEnq(true);
+    try {
+      await apiFetch(`/api/pets/${enquiryPet.id}/enquiries`, {
+        method: "POST",
+        body: JSON.stringify({
+          customer_name: enqName,
+          customer_phone: enqPhone,
+          customer_email: user?.email || "",
+          message: enqMsg || `Hi, I am interested in ${enquiryPet.pet_name || enquiryPet.breed_name}. Is it still available?`,
+        }),
+      });
+      showToast(`Enquiry sent to ${enquiryPet.shop_name}!`);
+      setEnquiryPet(null);
+      setEnqMsg("");
+    } catch (err: any) {
+      showToast(err?.message || "Could not send enquiry");
+    } finally {
+      setSubmittingEnq(false);
+    }
+  };
+
+  const FilterPanel = (
+    <div className="space-y-3.5 text-xs">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 text-sm font-extrabold">
+          <SlidersHorizontal className="h-4 w-4" /> Filter Pets
+        </span>
+        {hasActiveFilters && (
+          <button onClick={clearFilters} className="font-bold text-red-600 hover:underline">
+            Clear All
+          </button>
+        )}
+      </div>
+
+      <div>
+        <label className="mb-1 block font-bold opacity-75">Species</label>
+        <select
+          value={species}
+          onChange={(e) => {
+            setSpecies(e.target.value);
+            setBreedId("");
+          }}
+          className="w-full rounded-xl border bg-white px-3 py-2"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          <option value="">All Species</option>
+          {(filtersMeta.species || []).map((s: any) => (
+            <option key={s.id} value={s.slug}>{s.name}</option>
+          ))}
+        </select>
+      </div>
+
+      <div>
+        <label className="mb-1 block font-bold opacity-75">Breed (Master List)</label>
+        <select
+          value={breedId}
+          onChange={(e) => setBreedId(e.target.value)}
+          className="w-full rounded-xl border bg-white px-3 py-2"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          <option value="">All Breeds</option>
+          {filteredBreeds.map((b: any) => (
+            <option key={b.id} value={b.id}>{b.name} ({b.species_name})</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Gender</label>
+          <select
+            value={gender}
+            onChange={(e) => setGender(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          >
+            <option value="">Any</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+            <option value="Pair">Pair</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Availability</label>
+          <select
+            value={availability}
+            onChange={(e) => setAvailability(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          >
+            <option value="">Available &amp; Reserved</option>
+            <option value="available">Available Only</option>
+            <option value="reserved">Reserved</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Min Age (mos)</label>
+          <input
+            type="number"
+            min="0"
+            placeholder="0"
+            value={minAge}
+            onChange={(e) => setMinAge(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Max Age (mos)</label>
+          <input
+            type="number"
+            min="0"
+            placeholder="24"
+            value={maxAge}
+            onChange={(e) => setMaxAge(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block font-bold opacity-75">Location (Madurai Area)</label>
+        <select
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+          className="w-full rounded-xl border bg-white px-3 py-2"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          <option value="">All Locations</option>
+          {(filtersMeta.locations || []).map((loc: string) => (
+            <option key={loc} value={loc}>{loc}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Min ₹</label>
+          <input
+            type="number"
+            min="0"
+            placeholder="0"
+            value={minPrice}
+            onChange={(e) => setMinPrice(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Max ₹</label>
+          <input
+            type="number"
+            min="0"
+            placeholder="50000"
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block font-bold opacity-75">Verified Pet Shop</label>
+        <select
+          value={shopId}
+          onChange={(e) => setShopId(e.target.value)}
+          className="w-full rounded-xl border bg-white px-3 py-2"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          <option value="">All Shops</option>
+          {(filtersMeta.shops || []).map((sh: any) => (
+            <option key={sh.id} value={sh.id}>{sh.name} ({sh.locality})</option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <StorefrontHeader />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        {/* Hero & Mode Switcher */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+              <Sparkles className="h-3.5 w-3.5" /> Verified Madurai Pet Shops · Real Videos
+            </div>
+            <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
+              Pet Discovery &amp; Video Feed
+            </h1>
+            <p className="mt-0.5 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Watch real videos of available pets from approved shops, inspect health &amp; parent details, and enquire directly.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-2xl border bg-white p-1 shadow-xs" style={{ borderColor: "var(--pb-border)" }}>
+              <button
+                onClick={() => setMode("feed")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                  mode === "feed" ? "text-white shadow-xs" : "hover:bg-neutral-50"
+                }`}
+                style={mode === "feed" ? { backgroundColor: "var(--pb-primary)" } : {}}
+              >
+                <PlayCircle className="h-4 w-4" /> Video Feed
+              </button>
+              <button
+                onClick={() => setMode("browse")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                  mode === "browse" ? "text-white shadow-xs" : "hover:bg-neutral-50"
+                }`}
+                style={mode === "browse" ? { backgroundColor: "var(--pb-primary)" } : {}}
+              >
+                <LayoutGrid className="h-4 w-4" /> Browse Grid ({pets.length})
+              </button>
+            </div>
+
+            <button
+              onClick={() => setShowMobileFilters(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2.5 text-xs font-bold lg:hidden"
+              style={{ borderColor: "var(--pb-border)" }}
+            >
+              <Filter className="h-4 w-4" /> Filters {hasActiveFilters ? "•" : ""}
+            </button>
+          </div>
+        </div>
+
+        {/* Quick Species Pills */}
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setSpecies("");
+              setBreedId("");
+            }}
+            className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+              !species ? "text-white" : "bg-white hover:border-[var(--pb-primary)]"
+            }`}
+            style={!species ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
+          >
+            All Pets
+          </button>
+          {(filtersMeta.species || []).map((s: any) => (
+            <button
+              key={s.id}
+              onClick={() => {
+                setSpecies(s.slug);
+                setBreedId("");
+              }}
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+                species === s.slug ? "text-white" : "bg-white hover:border-[var(--pb-primary)]"
+              }`}
+              style={species === s.slug ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Desktop Filter Sidebar */}
+          <aside className="hidden lg:col-span-3 lg:block">
+            <div className="pb-card sticky top-28 p-5">{FilterPanel}</div>
+          </aside>
+
+          {/* Main Content Area */}
+          <div className="lg:col-span-9">
+            {loading ? (
+              <div className="h-[65vh] animate-pulse rounded-3xl bg-neutral-200/70" />
+            ) : pets.length === 0 ? (
+              <div className="pb-card p-12 text-center">
+                <PlayCircle className="mx-auto h-10 w-10 opacity-30" />
+                <h2 className="mt-3 text-lg font-bold">No available pets match your filters</h2>
+                <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Try clearing some filters or exploring another species.
+                </p>
+                {hasActiveFilters && (
+                  <button onClick={clearFilters} className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-xs font-bold">
+                    Clear All Filters
+                  </button>
+                )}
+              </div>
+            ) : mode === "feed" ? (
+              <div className="space-y-6">
+                <div className="text-center text-xs font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Scroll down to watch the next pet · Only the pet in view plays automatically
+                </div>
+                <div className="flex flex-col items-center gap-8 snap-y snap-mandatory">
+                  {pets.map((pet) => (
+                    <VideoFeedCard
+                      key={pet.id}
+                      pet={pet}
+                      muted={muted}
+                      onToggleMute={() => setMuted((m) => !m)}
+                      onEnquire={(p) => setEnquiryPet(p)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="mb-4 flex items-center justify-between text-xs">
+                  <span className="font-bold opacity-75">Showing {pets.length} approved pets</span>
+                  <select
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
+                    className="rounded-xl border bg-white px-3 py-1.5 font-bold"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    <option value="newest">Sort: Newest</option>
+                    <option value="price_asc">Price: Low to High</option>
+                    <option value="price_desc">Price: High to Low</option>
+                    <option value="youngest">Age: Youngest First</option>
+                    <option value="popular">Most Viewed</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                  {pets.map((pet) => (
+                    <div key={pet.id} className="pb-card group flex flex-col overflow-hidden">
+                      <Link href={`/pets/${pet.slug}/${pet.id}`} className="relative block aspect-[4/5] overflow-hidden bg-neutral-900">
+                        <img
+                          src={pet.thumbnail_url}
+                          alt={pet.breed_name}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        />
+                        {pet.main_video && (
+                          <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md">
+                            <Play className="h-4 w-4 fill-white" />
+                          </div>
+                        )}
+                        <div className="absolute left-3 top-3 flex items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                              pet.availability_status === "reserved"
+                                ? "bg-amber-400 text-amber-950"
+                                : "bg-emerald-600 text-white"
+                            }`}
+                          >
+                            {pet.availability_status === "reserved" ? "Reserved" : "Available"}
+                          </span>
+                          {pet.health_verified_by_platform && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              <ShieldCheck className="h-3 w-3" /> Verified
+                            </span>
+                          )}
+                        </div>
+                      </Link>
+
+                      <div className="flex flex-1 flex-col p-4">
+                        <div className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--pb-primary)" }}>
+                          {pet.species_name} · {pet.breed_name}
+                        </div>
+                        <Link href={`/pets/${pet.slug}/${pet.id}`} className="mt-0.5 text-base font-extrabold hover:underline">
+                          {pet.pet_name || pet.breed_name}
+                        </Link>
+                        <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {pet.age_label} · {pet.gender} {pet.color ? `· ${pet.color}` : ""}
+                        </div>
+
+                        <div className="mt-2.5 text-sm font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                          {pet.price_type === "contact_for_price" || !pet.price_inr
+                            ? "Contact shop for price"
+                            : `₹${Number(pet.price_inr).toLocaleString("en-IN")}`}
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          <span className="inline-flex items-center gap-1 truncate font-semibold">
+                            <Store className="h-3 w-3 shrink-0" /> {pet.shop_name}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 shrink-0">
+                            <MapPin className="h-3 w-3" /> {pet.shop_locality}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 flex gap-2 pt-2">
+                          <Link
+                            href={`/pets/${pet.slug}/${pet.id}`}
+                            className="flex-1 rounded-xl border py-2 text-center text-xs font-bold hover:bg-neutral-50"
+                            style={{ borderColor: "var(--pb-border)" }}
+                          >
+                            <Eye className="mr-1 inline h-3.5 w-3.5" /> Details
+                          </Link>
+                          <button
+                            onClick={() => setEnquiryPet(pet)}
+                            className="pb-btn-primary flex-1 rounded-xl py-2 text-xs font-bold"
+                          >
+                            Enquire
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Mobile Filters Drawer */}
+      {showMobileFilters && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs lg:hidden">
+          <div className="h-full w-full max-w-xs overflow-y-auto bg-white p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <span className="text-base font-extrabold">Filters</span>
+              <button onClick={() => setShowMobileFilters(false)} className="rounded-lg p-1.5 hover:bg-neutral-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {FilterPanel}
+            <button
+              onClick={() => setShowMobileFilters(false)}
+              className="pb-btn-primary mt-5 w-full rounded-xl py-2.5 text-xs font-bold"
+            >
+              Show {pets.length} Pets
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Contact / Enquiry Modal */}
+      {enquiryPet && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
+            <button
+              onClick={() => setEnquiryPet(null)}
+              className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <h2 className="text-lg font-extrabold">Contact {enquiryPet.shop_name}</h2>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Enquiring about <strong>{enquiryPet.pet_name || enquiryPet.breed_name}</strong> ({enquiryPet.breed_name}, {enquiryPet.age_label})
+            </p>
+
+            {/* Quick Call / WhatsApp buttons */}
+            <div className="mt-3 flex gap-2">
+              {enquiryPet.shop_phone && (
+                <a
+                  href={`tel:${enquiryPet.shop_phone}`}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold hover:bg-neutral-50"
+                  style={{ borderColor: "var(--pb-border)" }}
+                >
+                  <Phone className="h-3.5 w-3.5" style={{ color: "var(--pb-primary)" }} /> Call Shop
+                </a>
+              )}
+              {enquiryPet.whatsapp_number && (
+                <a
+                  href={`https://wa.me/${enquiryPet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${enquiryPet.shop_name}, I saw ${enquiryPet.pet_name || enquiryPet.breed_name} (${enquiryPet.breed_name}) on PawBazaar Pet Discovery. Is it available?`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                </a>
+              )}
+            </div>
+
+            <form onSubmit={handleSubmitEnquiry} className="mt-4 space-y-3 text-xs">
+              <input
+                required
+                placeholder="Your Full Name *"
+                value={enqName}
+                onChange={(e) => setEnqName(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2.5"
+                style={{ borderColor: "var(--pb-border)" }}
+              />
+              <input
+                required
+                placeholder="Your Phone Number *"
+                value={enqPhone}
+                onChange={(e) => setEnqPhone(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2.5"
+                style={{ borderColor: "var(--pb-border)" }}
+              />
+              <textarea
+                rows={3}
+                placeholder="Ask about visiting the shop, vaccination card, or price..."
+                value={enqMsg}
+                onChange={(e) => setEnqMsg(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2.5"
+                style={{ borderColor: "var(--pb-border)" }}
+              />
+              <button
+                type="submit"
+                disabled={submittingEnq}
+                className="pb-btn-primary inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold disabled:opacity-60"
+              >
+                <Send className="h-3.5 w-3.5" /> {submittingEnq ? "Sending..." : "Submit Enquiry to Shop"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <StorefrontFooter />
+    </div>
+  );
+}

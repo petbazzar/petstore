@@ -28,11 +28,13 @@ import {
   Trash2,
   Stethoscope,
   Home,
+  Film,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 
-type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "services" | "custom" | "delivery";
+type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
 
 interface ListingModalTarget {
   mode: "create" | "edit";
@@ -605,6 +607,7 @@ export default function ShopPortalPage() {
     { key: "catalog", label: "Master Catalog & Pricing", icon: Package },
     { key: "inventory", label: "Inventory & Stock", icon: Boxes, badge: dashboard?.metrics?.low_stock_count },
     { key: "orders", label: "COD Orders", icon: ShoppingCart, badge: dashboard?.metrics?.pending_orders },
+    { key: "my_pets", label: "My Pets (Discovery)", icon: Film },
     { key: "services", label: "Services & Settings", icon: Sparkles, badge: svcPackages.filter((p) => p.is_active).length },
     { key: "custom", label: "Custom Requests", icon: FilePlus2, badge: dashboard?.metrics?.pending_custom_requests },
     { key: "delivery", label: "Delivery Charges (km)", icon: Truck },
@@ -1385,6 +1388,8 @@ export default function ShopPortalPage() {
             )}
 
             {/* SERVICES, CAPABILITIES, VARIANTS & PICKUP/DROP SETTINGS */}
+            {tab === "my_pets" && <ShopPetDiscoveryTab onToast={showToast} />}
+
             {tab === "services" && (
               <div className="space-y-6">
                 {/* Capabilities & Pickup/Drop Settings */}

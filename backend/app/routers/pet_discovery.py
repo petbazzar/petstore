@@ -1,0 +1,843 @@
+import re
+from datetime import date
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Form
+from pydantic import BaseModel
+from app.db import get_db
+from app.auth import get_current_user, require_role
+from app.cache import cache
+from app.storage import upload_to_supabase_storage
+
+router = APIRouter(prefix="/api", tags=["pet-discovery"])
+
+
+def _slugify(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "pet").lower()).strip("-") or "pet"
+
+
+def _compute_age_label(age_months: float, dob: Optional[date] = None) -> tuple[float, str]:
+    if dob:
+        today = date.today()
+        months = round(max(0.2, (today - dob).days / 30.4375), 1)
+    else:
+        months = float(age_months or 2)
+    if months < 1:
+        wks = max(1, round(months * 4))
+        return months, f"{wks} wk{'s' if wks != 1 else ''}"
+    if months < 12:
+        m = int(round(months))
+        return months, f"{m} mo{'s' if m != 1 else ''}"
+    yrs = int(months // 12)
+    rem = int(round(months - yrs * 12))
+    if rem == 0:
+        return months, f"{yrs} yr{'s' if yrs != 1 else ''}"
+    return months, f"{yrs} yr{'s' if yrs != 1 else ''} {rem} mo{'s' if rem != 1 else ''}"
+
+
+def _attach_media_and_age(cur, listings: list[dict], hide_private_phone: bool = True) -> list[dict]:
+    if not listings:
+        return []
+    ids = [row["id"] for row in listings]
+    cur.execute(
+        """
+        SELECT * FROM pet_listing_media
+        WHERE listing_id = ANY(%s)
+        ORDER BY is_primary DESC, display_order ASC, id ASC
+        """,
+        (ids,),
+    )
+    media_by_listing: dict[int, list[dict]] = {}
+    for m in cur.fetchall():
+        media_by_listing.setdefault(m["listing_id"], []).append(dict(m))
+
+    enriched = []
+    for row in listings:
+        item = dict(row)
+        media = media_by_listing.get(item["id"], [])
+        main_video = next((m for m in media if m["media_category"] == "MAIN_VIDEO" and m["is_primary"]), None)
+        if not main_video:
+            main_video = next((m for m in media if m["media_type"] == "video"), None)
+        thumb = (
+            (main_video.get("thumbnail_url") if main_video else "")
+            or next((m["url"] for m in media if m["media_type"] == "image"), "")
+            or item.get("default_pet_image")
+            or "/images/pet-dog.jpg"
+        )
+        computed_months, age_label = _compute_age_label(float(item.get("age_months") or 2), item.get("date_of_birth"))
+        item["computed_age_months"] = computed_months
+        item["age_label"] = age_label
+        item["main_video"] = main_video
+        item["thumbnail_url"] = thumb
+        item["media"] = media
+        if hide_private_phone and not item.get("show_shop_phone", True):
+            item["shop_phone"] = None
+        enriched.append(item)
+    return enriched
+
+
+# =============================================================================
+# PUBLIC PET DISCOVERY (FEED, BROWSE, FILTERS, DETAIL, ENQUIRIES)
+# =============================================================================
+@router.get("/pets/filters")
+def get_pet_discovery_filters():
+    cache_key = "pet_discovery:filters"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name, slug, image_url FROM pet_types ORDER BY display_order ASC")
+            species = cur.fetchall()
+            cur.execute(
+                """
+                SELECT b.id, b.pet_type_id, b.name, b.slug, b.origin, b.size_category,
+                       pt.slug AS species_slug, pt.name AS species_name
+                FROM breeds b
+                JOIN pet_types pt ON pt.id = b.pet_type_id
+                WHERE b.is_active = TRUE
+                ORDER BY pt.display_order ASC, b.name ASC
+                """
+            )
+            breeds = cur.fetchall()
+            cur.execute(
+                """
+                SELECT DISTINCT s.id, s.name, s.locality
+                FROM shops s
+                JOIN pet_listings pl ON pl.shop_id = s.id
+                WHERE s.status = 'approved'
+                  AND pl.approval_status IN ('approved', 'published')
+                  AND pl.availability_status IN ('available', 'reserved')
+                ORDER BY s.name ASC
+                """
+            )
+            shops = cur.fetchall()
+            locations = sorted({s["locality"] for s in shops if s.get("locality")})
+            payload = {"species": species, "breeds": breeds, "shops": shops, "locations": locations}
+            cache.set(cache_key, payload, ttl=90)
+            return payload
+
+
+@router.get("/pets")
+def discover_pets(
+    species: Optional[str] = None,
+    breed_id: Optional[int] = None,
+    gender: Optional[str] = None,
+    min_age: Optional[float] = None,
+    max_age: Optional[float] = None,
+    location: Optional[str] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    shop_id: Optional[int] = None,
+    availability: Optional[str] = None,
+    q: Optional[str] = None,
+    sort: str = Query("newest"),
+    mode: str = Query("browse"),
+):
+    """
+    Public Pet Discovery endpoint for both Video Feed & Browse Grid.
+    Strictly returns ONLY approved/published listings and NEVER returns SOLD or ARCHIVED pets.
+    """
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            where = [
+                "pl.approval_status IN ('approved', 'published')",
+                "pl.availability_status IN ('available', 'reserved')",
+                "s.status = 'approved'",
+            ]
+            params = []
+
+            if availability in ("available", "reserved"):
+                where.append("pl.availability_status = %s")
+                params.append(availability)
+            if species:
+                where.append("pt.slug = %s")
+                params.append(species)
+            if breed_id:
+                where.append("pl.breed_id = %s")
+                params.append(breed_id)
+            if gender:
+                where.append("pl.gender = %s")
+                params.append(gender)
+            if min_age is not None:
+                where.append("pl.age_months >= %s")
+                params.append(min_age)
+            if max_age is not None:
+                where.append("pl.age_months <= %s")
+                params.append(max_age)
+            if location:
+                where.append("LOWER(s.locality) LIKE %s")
+                params.append(f"%{location.lower()}%")
+            if min_price is not None:
+                where.append("pl.price_inr >= %s")
+                params.append(min_price)
+            if max_price is not None:
+                where.append("pl.price_inr <= %s")
+                params.append(max_price)
+            if shop_id:
+                where.append("pl.shop_id = %s")
+                params.append(shop_id)
+            if q:
+                like = f"%{q.lower()}%"
+                where.append("(LOWER(pl.pet_name) LIKE %s OR LOWER(b.name) LIKE %s OR LOWER(pl.description) LIKE %s OR LOWER(s.name) LIKE %s)")
+                params.extend([like, like, like, like])
+
+            order_clause = "pl.created_at DESC, pl.id DESC"
+            if sort == "price_asc":
+                order_clause = "pl.price_inr ASC NULLS LAST, pl.created_at DESC"
+            elif sort == "price_desc":
+                order_clause = "pl.price_inr DESC NULLS LAST, pl.created_at DESC"
+            elif sort == "youngest":
+                order_clause = "pl.age_months ASC, pl.created_at DESC"
+            elif sort == "popular":
+                order_clause = "pl.views_count DESC, pl.created_at DESC"
+
+            cur.execute(
+                f"""
+                SELECT pl.*,
+                       b.name AS breed_name, b.slug AS breed_slug, b.origin AS breed_origin,
+                       pt.name AS species_name, pt.slug AS species_slug, pt.image_url AS default_pet_image,
+                       s.name AS shop_name, s.locality AS shop_locality, s.city AS shop_city,
+                       s.phone AS shop_phone, s.rating AS shop_rating, s.status AS shop_status
+                FROM pet_listings pl
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                WHERE {' AND '.join(where)}
+                ORDER BY {order_clause}
+                """,
+                params,
+            )
+            rows = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
+            if mode == "feed":
+                # Prioritize listings that have a primary video for the vertical video feed
+                rows.sort(key=lambda r: (0 if r.get("main_video") else 1))
+            return {"pets": rows, "total": len(rows)}
+
+
+@router.get("/pets/{slug}/{listing_id}")
+def get_pet_detail(slug: str, listing_id: int):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT pl.*,
+                       b.name AS breed_name, b.slug AS breed_slug, b.description AS breed_description,
+                       b.origin AS breed_origin, b.size_category AS breed_size,
+                       pt.name AS species_name, pt.slug AS species_slug, pt.image_url AS default_pet_image,
+                       s.name AS shop_name, s.locality AS shop_locality, s.city AS shop_city,
+                       s.address AS shop_address, s.phone AS shop_phone, s.rating AS shop_rating,
+                       s.status AS shop_status
+                FROM pet_listings pl
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                WHERE pl.id = %s
+                """,
+                (listing_id,),
+            )
+            row = cur.fetchone()
+            if not row or row["approval_status"] not in ("approved", "published") or row["availability_status"] == "archived":
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+
+            # Increment views
+            cur.execute("UPDATE pet_listings SET views_count = views_count + 1 WHERE id = %s", (listing_id,))
+            conn.commit()
+
+            pet = _attach_media_and_age(cur, [row], hide_private_phone=True)[0]
+
+            # Other available pets from the same shop
+            cur.execute(
+                """
+                SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
+                       pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                FROM pet_listings pl
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                WHERE pl.shop_id = %s AND pl.id <> %s
+                  AND pl.approval_status IN ('approved', 'published')
+                  AND pl.availability_status IN ('available', 'reserved')
+                ORDER BY pl.created_at DESC
+                LIMIT 4
+                """,
+                (pet["shop_id"], listing_id),
+            )
+            shop_other_pets = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
+
+            # Related pets (same breed / species, active & approved only, exclude SOLD)
+            cur.execute(
+                """
+                SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
+                       pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                FROM pet_listings pl
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                WHERE pl.id <> %s
+                  AND pl.approval_status IN ('approved', 'published')
+                  AND pl.availability_status = 'available'
+                  AND (pl.breed_id = %s OR pl.pet_type_id = %s)
+                ORDER BY (CASE WHEN pl.breed_id = %s THEN 0 ELSE 1 END), ABS(pl.age_months - %s) ASC
+                LIMIT 4
+                """,
+                (listing_id, pet["breed_id"], pet["pet_type_id"], pet["breed_id"], pet["age_months"]),
+            )
+            related_pets = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
+
+            return {
+                "pet": pet,
+                "shop_other_pets": shop_other_pets,
+                "related_pets": related_pets,
+            }
+
+
+class PetEnquiryCreate(BaseModel):
+    customer_name: str
+    customer_phone: str
+    customer_email: str = ""
+    message: str = ""
+
+
+@router.post("/pets/{listing_id}/enquiries")
+def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, shop_id, availability_status, approval_status FROM pet_listings WHERE id = %s",
+                (listing_id,),
+            )
+            pl = cur.fetchone()
+            if not pl or pl["approval_status"] not in ("approved", "published"):
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+            if pl["availability_status"] in ("sold", "archived"):
+                raise HTTPException(status_code=400, detail="This pet is no longer available for enquiries.")
+
+            cur.execute(
+                """
+                INSERT INTO pet_enquiries (listing_id, shop_id, customer_name, customer_phone, customer_email, message)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    listing_id,
+                    pl["shop_id"],
+                    body.customer_name.strip(),
+                    body.customer_phone.strip(),
+                    body.customer_email.strip(),
+                    body.message.strip(),
+                ),
+            )
+            enq = cur.fetchone()
+            conn.commit()
+            return {"enquiry": enq}
+
+
+# =============================================================================
+# SHOP PORTAL: MY PETS LISTINGS, SUPABASE STORAGE MEDIA UPLOAD & BREED REQUESTS
+# =============================================================================
+def _get_owner_shop(cur, user_id: int) -> dict:
+    cur.execute("SELECT * FROM shops WHERE owner_user_id = %s LIMIT 1", (user_id,))
+    shop = cur.fetchone()
+    if not shop:
+        raise HTTPException(status_code=404, detail="No shop found for this owner")
+    return shop
+
+
+class ShopPetListingCreate(BaseModel):
+    pet_type_id: int
+    breed_id: int
+    pet_name: str = ""
+    age_months: float = 2
+    date_of_birth: Optional[date] = None
+    gender: str = "Male"
+    color: str = ""
+    description: str = ""
+    price_inr: Optional[float] = None
+    price_type: str = "fixed"
+    availability_status: str = "available"
+    submit_for_approval: bool = True
+    vaccination_details: str = ""
+    deworming_details: str = ""
+    vet_exam_details: str = ""
+    mother_name: str = ""
+    mother_description: str = ""
+    father_name: str = ""
+    father_description: str = ""
+    show_shop_phone: bool = True
+    whatsapp_number: str = ""
+
+
+class ShopPetListingUpdate(BaseModel):
+    pet_name: Optional[str] = None
+    age_months: Optional[float] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[str] = None
+    color: Optional[str] = None
+    description: Optional[str] = None
+    price_inr: Optional[float] = None
+    price_type: Optional[str] = None
+    availability_status: Optional[str] = None
+    submit_for_approval: Optional[bool] = None
+    vaccination_details: Optional[str] = None
+    deworming_details: Optional[str] = None
+    vet_exam_details: Optional[str] = None
+    mother_name: Optional[str] = None
+    mother_description: Optional[str] = None
+    father_name: Optional[str] = None
+    father_description: Optional[str] = None
+    show_shop_phone: Optional[bool] = None
+    whatsapp_number: Optional[str] = None
+
+
+class BreedRequestCreate(BaseModel):
+    pet_type_id: int
+    proposed_name: str
+    description: str = ""
+    reference_image_url: str = ""
+    reason: str = ""
+
+
+@router.get("/shop/pets")
+def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute(
+                """
+                SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
+                       pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                FROM pet_listings pl
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                WHERE pl.shop_id = %s
+                ORDER BY pl.created_at DESC
+                """,
+                (shop["id"],),
+            )
+            listings = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=False)
+
+            stats = {
+                "total": len(listings),
+                "available": sum(1 for x in listings if x["availability_status"] == "available" and x["approval_status"] in ("approved", "published")),
+                "reserved": sum(1 for x in listings if x["availability_status"] == "reserved"),
+                "sold": sum(1 for x in listings if x["availability_status"] == "sold"),
+                "pending_approval": sum(1 for x in listings if x["approval_status"] == "pending_approval"),
+                "rejected": sum(1 for x in listings if x["approval_status"] in ("rejected", "modifications_requested")),
+            }
+
+            cur.execute(
+                """
+                SELECT pe.*, pl.pet_name, b.name AS breed_name
+                FROM pet_enquiries pe
+                JOIN pet_listings pl ON pl.id = pe.listing_id
+                JOIN breeds b ON b.id = pl.breed_id
+                WHERE pe.shop_id = %s
+                ORDER BY pe.created_at DESC
+                LIMIT 50
+                """,
+                (shop["id"],),
+            )
+            enquiries = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT br.*, pt.name AS species_name
+                FROM breed_requests br
+                JOIN pet_types pt ON pt.id = br.pet_type_id
+                WHERE br.shop_id = %s
+                ORDER BY br.created_at DESC
+                """,
+                (shop["id"],),
+            )
+            breed_requests = cur.fetchall()
+
+            return {"listings": listings, "stats": stats, "enquiries": enquiries, "breed_requests": breed_requests}
+
+
+@router.post("/shop/pets")
+def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute("SELECT id, name, pet_type_id FROM breeds WHERE id = %s AND is_active = TRUE", (body.breed_id,))
+            breed = cur.fetchone()
+            if not breed or breed["pet_type_id"] != body.pet_type_id:
+                raise HTTPException(status_code=400, detail="Selected breed is not valid for this species")
+
+            slug = _slugify(f"{breed['name']}-{body.pet_name or 'pet'}")
+            approval_status = "pending_approval" if body.submit_for_approval else "draft"
+            price_val = None if body.price_type == "contact_for_price" else body.price_inr
+
+            cur.execute(
+                """
+                INSERT INTO pet_listings (
+                    shop_id, pet_type_id, breed_id, slug, pet_name, age_months, date_of_birth,
+                    gender, color, description, price_inr, price_type, availability_status,
+                    approval_status, vaccination_details, deworming_details, vet_exam_details,
+                    mother_name, mother_description, father_name, father_description,
+                    show_shop_phone, whatsapp_number
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s,
+                    %s, %s, %s, %s,
+                    %s, %s
+                )
+                RETURNING *
+                """,
+                (
+                    shop["id"], body.pet_type_id, body.breed_id, slug, body.pet_name.strip(),
+                    body.age_months, body.date_of_birth, body.gender, body.color.strip(),
+                    body.description.strip(), price_val, body.price_type, body.availability_status,
+                    approval_status, body.vaccination_details.strip(), body.deworming_details.strip(),
+                    body.vet_exam_details.strip(), body.mother_name.strip(), body.mother_description.strip(),
+                    body.father_name.strip(), body.father_description.strip(),
+                    body.show_shop_phone, (body.whatsapp_number or shop.get("phone") or "").strip(),
+                ),
+            )
+            listing = cur.fetchone()
+            conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            return {"listing": listing}
+
+
+@router.patch("/shop/pets/{listing_id}")
+def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute("SELECT * FROM pet_listings WHERE id = %s AND shop_id = %s", (listing_id, shop["id"]))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+
+            new_approval = existing["approval_status"]
+            if body.submit_for_approval is True:
+                new_approval = "pending_approval"
+            elif body.submit_for_approval is False and existing["approval_status"] == "draft":
+                new_approval = "draft"
+
+            new_price_type = body.price_type if body.price_type is not None else existing["price_type"]
+            new_price = None if new_price_type == "contact_for_price" else (body.price_inr if body.price_inr is not None else existing["price_inr"])
+
+            cur.execute(
+                """
+                UPDATE pet_listings
+                SET pet_name = %s, age_months = %s, date_of_birth = %s, gender = %s, color = %s,
+                    description = %s, price_inr = %s, price_type = %s, availability_status = %s,
+                    approval_status = %s, vaccination_details = %s, deworming_details = %s,
+                    vet_exam_details = %s, mother_name = %s, mother_description = %s,
+                    father_name = %s, father_description = %s, show_shop_phone = %s,
+                    whatsapp_number = %s, updated_at = NOW()
+                WHERE id = %s AND shop_id = %s
+                RETURNING *
+                """,
+                (
+                    body.pet_name if body.pet_name is not None else existing["pet_name"],
+                    body.age_months if body.age_months is not None else existing["age_months"],
+                    body.date_of_birth if body.date_of_birth is not None else existing["date_of_birth"],
+                    body.gender if body.gender is not None else existing["gender"],
+                    body.color if body.color is not None else existing["color"],
+                    body.description if body.description is not None else existing["description"],
+                    new_price,
+                    new_price_type,
+                    body.availability_status if body.availability_status is not None else existing["availability_status"],
+                    new_approval,
+                    body.vaccination_details if body.vaccination_details is not None else existing["vaccination_details"],
+                    body.deworming_details if body.deworming_details is not None else existing["deworming_details"],
+                    body.vet_exam_details if body.vet_exam_details is not None else existing["vet_exam_details"],
+                    body.mother_name if body.mother_name is not None else existing["mother_name"],
+                    body.mother_description if body.mother_description is not None else existing["mother_description"],
+                    body.father_name if body.father_name is not None else existing["father_name"],
+                    body.father_description if body.father_description is not None else existing["father_description"],
+                    body.show_shop_phone if body.show_shop_phone is not None else existing["show_shop_phone"],
+                    body.whatsapp_number if body.whatsapp_number is not None else existing["whatsapp_number"],
+                    listing_id,
+                    shop["id"],
+                ),
+            )
+            updated = cur.fetchone()
+            conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            return {"listing": updated}
+
+
+@router.post("/shop/pets/{listing_id}/media")
+async def shop_upload_pet_media(
+    listing_id: int,
+    file: UploadFile = File(...),
+    media_category: str = Form("PET_PHOTO"),
+    is_primary: bool = Form(False),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
+    allowed_cats = {"MAIN_VIDEO", "PET_PHOTO", "PLAYING_VIDEO", "MOTHER_PHOTO", "MOTHER_VIDEO", "FATHER_PHOTO", "FATHER_VIDEO", "OTHER"}
+    if media_category not in allowed_cats:
+        raise HTTPException(status_code=400, detail="Invalid media_category")
+
+    file_bytes = await file.read()
+    if not file_bytes or len(file_bytes) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File must be between 1 byte and 50 MB")
+
+    ct = file.content_type or "application/octet-stream"
+    media_type = "video" if ct.startswith("video/") else ("document" if ct == "application/pdf" else "image")
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute("SELECT id FROM pet_listings WHERE id = %s AND shop_id = %s", (listing_id, shop["id"]))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+
+            uploaded = upload_to_supabase_storage(
+                file_bytes=file_bytes,
+                filename=file.filename or f"pet-{listing_id}",
+                content_type=ct,
+                folder=f"shop-{shop['id']}/listing-{listing_id}",
+            )
+
+            if is_primary or media_category == "MAIN_VIDEO":
+                cur.execute("UPDATE pet_listing_media SET is_primary = FALSE WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
+
+            cur.execute(
+                """
+                INSERT INTO pet_listing_media (listing_id, media_category, media_type, url, thumbnail_url, storage_path, is_primary)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    listing_id,
+                    media_category,
+                    media_type,
+                    uploaded["url"],
+                    uploaded["url"] if media_type == "image" else "",
+                    uploaded["storage_path"],
+                    bool(is_primary or media_category == "MAIN_VIDEO"),
+                ),
+            )
+            media = cur.fetchone()
+            conn.commit()
+            return {"media": media}
+
+
+@router.post("/shop/breed-requests")
+def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    norm = body.proposed_name.strip().lower()
+    if len(norm) < 2:
+        raise HTTPException(status_code=400, detail="Breed name is too short")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            # Prevent duplicate existing breed
+            cur.execute("SELECT id, name FROM breeds WHERE pet_type_id = %s AND normalized_name = %s", (body.pet_type_id, norm))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail="This breed already exists in the centralized breed master")
+            # Prevent duplicate pending request
+            cur.execute(
+                "SELECT id FROM breed_requests WHERE pet_type_id = %s AND normalized_name = %s AND status = 'pending'",
+                (body.pet_type_id, norm),
+            )
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail="A pending request for this breed already exists")
+
+            cur.execute(
+                """
+                INSERT INTO breed_requests (shop_id, pet_type_id, proposed_name, normalized_name, description, reference_image_url, reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (shop["id"], body.pet_type_id, body.proposed_name.strip(), norm, body.description.strip(), body.reference_image_url.strip(), body.reason.strip()),
+            )
+            req_row = cur.fetchone()
+            conn.commit()
+            return {"breed_request": req_row}
+
+
+# =============================================================================
+# ADMIN PORTAL: BREED MASTER, BREED REQUESTS, PET LISTING MODERATION
+# =============================================================================
+class AdminBreedCreate(BaseModel):
+    pet_type_id: int
+    name: str
+    description: str = ""
+    origin: str = ""
+    size_category: str = ""
+
+
+class AdminBreedToggle(BaseModel):
+    is_active: bool
+
+
+class AdminBreedRequestReview(BaseModel):
+    action: str  # approve | reject | clarification_requested
+    admin_notes: str = ""
+
+
+class AdminPetReview(BaseModel):
+    action: str  # approve | reject | modifications_requested | suspend
+    admin_review_notes: str = ""
+    health_verified_by_platform: Optional[bool] = None
+
+
+@router.get("/admin/pet-discovery")
+def admin_pet_discovery_overview(user: dict = Depends(require_role("admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
+                       pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                FROM pet_listings pl
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                ORDER BY (CASE WHEN pl.approval_status = 'pending_approval' THEN 0 ELSE 1 END), pl.created_at DESC
+                """
+            )
+            listings = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=False)
+
+            cur.execute(
+                """
+                SELECT b.*, pt.name AS species_name, pt.slug AS species_slug,
+                       (SELECT COUNT(*) FROM pet_listings pl WHERE pl.breed_id = b.id) AS listing_count
+                FROM breeds b
+                JOIN pet_types pt ON pt.id = b.pet_type_id
+                ORDER BY pt.display_order ASC, b.name ASC
+                """
+            )
+            breeds = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT br.*, s.name AS shop_name, pt.name AS species_name
+                FROM breed_requests br
+                JOIN shops s ON s.id = br.shop_id
+                JOIN pet_types pt ON pt.id = br.pet_type_id
+                ORDER BY (CASE WHEN br.status = 'pending' THEN 0 ELSE 1 END), br.created_at DESC
+                """
+            )
+            breed_requests = cur.fetchall()
+
+            return {"listings": listings, "breeds": breeds, "breed_requests": breed_requests}
+
+
+@router.post("/admin/breeds")
+def admin_create_breed(body: AdminBreedCreate, user: dict = Depends(require_role("admin"))):
+    norm = body.name.strip().lower()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT slug FROM pet_types WHERE id = %s", (body.pet_type_id,))
+            pt = cur.fetchone()
+            if not pt:
+                raise HTTPException(status_code=404, detail="Species not found")
+            bslug = _slugify(f"{pt['slug']}-{body.name}")
+            cur.execute(
+                """
+                INSERT INTO breeds (pet_type_id, name, normalized_name, slug, description, origin, size_category)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (pet_type_id, normalized_name) DO UPDATE SET is_active = TRUE, description = EXCLUDED.description
+                RETURNING *
+                """,
+                (body.pet_type_id, body.name.strip(), norm, bslug, body.description.strip(), body.origin.strip(), body.size_category.strip()),
+            )
+            breed = cur.fetchone()
+            conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            return {"breed": breed}
+
+
+@router.patch("/admin/breeds/{breed_id}")
+def admin_toggle_breed(breed_id: int, body: AdminBreedToggle, user: dict = Depends(require_role("admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE breeds SET is_active = %s WHERE id = %s RETURNING *", (body.is_active, breed_id))
+            b = cur.fetchone()
+            if not b:
+                raise HTTPException(status_code=404, detail="Breed not found")
+            conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            return {"breed": b}
+
+
+@router.patch("/admin/breed-requests/{request_id}")
+def admin_review_breed_request(request_id: int, body: AdminBreedRequestReview, user: dict = Depends(require_role("admin"))):
+    if body.action not in ("approve", "reject", "clarification_requested"):
+        raise HTTPException(status_code=400, detail="Invalid review action")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT br.*, pt.slug AS species_slug
+                FROM breed_requests br
+                JOIN pet_types pt ON pt.id = br.pet_type_id
+                WHERE br.id = %s
+                """,
+                (request_id,),
+            )
+            br = cur.fetchone()
+            if not br:
+                raise HTTPException(status_code=404, detail="Breed request not found")
+
+            created_breed_id = br.get("created_breed_id")
+            new_status = "approved" if body.action == "approve" else ("rejected" if body.action == "reject" else "clarification_requested")
+
+            if body.action == "approve":
+                bslug = _slugify(f"{br['species_slug']}-{br['proposed_name']}")
+                cur.execute(
+                    """
+                    INSERT INTO breeds (pet_type_id, name, normalized_name, slug, description, reference_image_url)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (pet_type_id, normalized_name) DO UPDATE SET is_active = TRUE
+                    RETURNING id
+                    """,
+                    (br["pet_type_id"], br["proposed_name"], br["normalized_name"], bslug, br["description"], br["reference_image_url"]),
+                )
+                created_breed_id = cur.fetchone()["id"]
+
+            cur.execute(
+                """
+                UPDATE breed_requests
+                SET status = %s, admin_notes = %s, created_breed_id = %s, updated_at = NOW()
+                WHERE id = %s
+                RETURNING *
+                """,
+                (new_status, body.admin_notes.strip(), created_breed_id, request_id),
+            )
+            updated = cur.fetchone()
+            conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            return {"breed_request": updated}
+
+
+@router.patch("/admin/pets/{listing_id}/review")
+def admin_review_pet_listing(listing_id: int, body: AdminPetReview, user: dict = Depends(require_role("admin"))):
+    mapping = {
+        "approve": "published",
+        "reject": "rejected",
+        "modifications_requested": "modifications_requested",
+        "suspend": "suspended",
+    }
+    if body.action not in mapping:
+        raise HTTPException(status_code=400, detail="Invalid review action")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT health_verified_by_platform FROM pet_listings WHERE id = %s", (listing_id,))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+
+            verified = body.health_verified_by_platform if body.health_verified_by_platform is not None else row["health_verified_by_platform"]
+            cur.execute(
+                """
+                UPDATE pet_listings
+                SET approval_status = %s, admin_review_notes = %s, health_verified_by_platform = %s, updated_at = NOW()
+                WHERE id = %s
+                RETURNING *
+                """,
+                (mapping[body.action], body.admin_review_notes.strip(), verified, listing_id),
+            )
+            updated = cur.fetchone()
+            conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            return {"listing": updated}

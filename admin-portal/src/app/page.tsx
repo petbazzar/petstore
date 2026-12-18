@@ -16,11 +16,13 @@ import {
   PlusCircle,
   XCircle,
   LogOut,
+  Film,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+import { AdminPetDiscoveryTab } from "@/components/AdminPetDiscoveryTab";
 
-type AdminTab = "dashboard" | "approvals" | "products" | "taxonomy" | "shops" | "orders";
+type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders";
 
 export default function AdminPortalPage() {
   const { user, login, logout, showToast } = useApp();
@@ -223,6 +225,7 @@ export default function AdminPortalPage() {
   const navLinks: { key: AdminTab; label: string; icon: any; badge?: number }[] = [
     { key: "dashboard", label: "Dashboard & Logs", icon: LayoutDashboard },
     { key: "approvals", label: "Custom Approvals", icon: CheckCircle2, badge: dashboard?.metrics?.pending_approvals },
+    { key: "pet_discovery", label: "Pet Discovery & Breeds", icon: Film },
     { key: "products", label: "Master Products", icon: Package },
     { key: "taxonomy", label: "Taxonomy & Brands", icon: Tags },
     { key: "shops", label: "Shops", icon: Store },
@@ -587,6 +590,8 @@ export default function AdminPortalPage() {
                 </div>
               </div>
             )}
+
+            {tab === "pet_discovery" && <AdminPetDiscoveryTab onToast={showToast} />}
 
             {tab === "orders" && (
               <div className="pb-card overflow-hidden">
