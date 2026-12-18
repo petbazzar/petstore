@@ -1,5 +1,5 @@
 import random
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
@@ -767,22 +767,168 @@ def my_orders(user: dict = Depends(get_current_user)):
 
 
 # =============================================================================
-# MY PETS MODULE
+# MY PETS & HEALTH HUB (AUTO-AGE, SMART REMINDERS, RECURRING VET SCHEDULES)
 # =============================================================================
+def _compute_pet_age_info(dob: Optional[date], fallback_months: int, pet_slug: str) -> dict:
+    today = date.today()
+    if dob is None:
+        dob = today - timedelta(days=max(1, fallback_months or 12) * 30)
+    total_days = max(0, (today - dob).days)
+    years = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+    months_rem = (today.month - dob.month - (today.day < dob.day)) % 12
+    total_months = max(0, years * 12 + months_rem)
+
+    if total_days < 60:
+        weeks = max(1, total_days // 7)
+        age_label = f"{weeks} wk{'s' if weeks != 1 else ''}"
+    elif years == 0:
+        age_label = f"{total_months} mo{'s' if total_months != 1 else ''}"
+    elif months_rem == 0:
+        age_label = f"{years} yr{'s' if years != 1 else ''}"
+    else:
+        age_label = f"{years} yr{'s' if years != 1 else ''} {months_rem} mo{'s' if months_rem != 1 else ''}"
+
+    # Next birthday countdown
+    try:
+        next_bday = dob.replace(year=today.year)
+    except ValueError:
+        next_bday = date(today.year, 2, 28)
+    if next_bday < today:
+        try:
+            next_bday = dob.replace(year=today.year + 1)
+        except ValueError:
+            next_bday = date(today.year + 1, 2, 28)
+    next_birthday_days = (next_bday - today).days
+
+    # Species-aware life stage
+    slug = (pet_slug or "dogs").lower()
+    if slug == "dogs":
+        life_stage = "Puppy" if total_months < 12 else ("Senior" if total_months >= 84 else "Adult")
+    elif slug == "cats":
+        life_stage = "Kitten" if total_months < 12 else ("Senior" if total_months >= 120 else "Adult")
+    elif slug == "small-pets":
+        life_stage = "Juvenile" if total_months < 6 else ("Senior" if total_months >= 48 else "Adult")
+    else:
+        life_stage = "Young" if total_months < 12 else "Adult"
+
+    return {
+        "date_of_birth": dob.isoformat(),
+        "computed_age_months": total_months,
+        "age_label": age_label,
+        "life_stage": life_stage,
+        "next_birthday_days": next_birthday_days,
+    }
+
+
+def _enrich_health_record(rec: dict, pet_name: str = "", pet_slug: str = "dogs") -> dict:
+    r = dict(rec)
+    today = date.today()
+    due = r.get("due_date")
+    notify_days = int(r.get("notify_before_days") or 7)
+    r["pet_name"] = pet_name
+    r["pet_slug"] = pet_slug
+    r["recurrence_days"] = int(r.get("recurrence_days") or 0)
+    r["notify_before_days"] = notify_days
+
+    if r.get("completed"):
+        r["reminder_status"] = "completed"
+        r["days_until_due"] = None
+    elif due is None:
+        r["reminder_status"] = "unscheduled"
+        r["days_until_due"] = None
+    else:
+        delta = (due - today).days
+        r["days_until_due"] = delta
+        if delta < 0:
+            r["reminder_status"] = "overdue"
+        elif delta == 0:
+            r["reminder_status"] = "due_today"
+        elif delta <= notify_days:
+            r["reminder_status"] = "due_soon"
+        else:
+            r["reminder_status"] = "upcoming"
+    return r
+
+
+def _recommended_schedule_for(pet_slug: str, age_months: int) -> list[dict]:
+    today = date.today()
+    slug = (pet_slug or "dogs").lower()
+    if slug == "dogs":
+        items = [
+            {"record_type": "vaccination", "title": "Anti-Rabies Annual Booster", "due_date": today + timedelta(days=14), "recurrence_days": 365, "notify_before_days": 14, "notes": "Core mandatory vaccine (WSAVA / India vet standard)."},
+            {"record_type": "vaccination", "title": "DHPPi + L (9-in-1) Core Booster", "due_date": today + timedelta(days=21), "recurrence_days": 365, "notify_before_days": 14, "notes": "Protects against Distemper, Parvo, Hepatitis, Parainfluenza & Leptospirosis."},
+            {"record_type": "medication", "title": "Broad-Spectrum Deworming Dose", "due_date": today + timedelta(days=5), "recurrence_days": 90, "notify_before_days": 5, "notes": "Every 3 months for adult dogs (or monthly under 6 months)."},
+            {"record_type": "medication", "title": "Tick & Flea Spot-On / Chewable", "due_date": today + timedelta(days=3), "recurrence_days": 30, "notify_before_days": 3, "notes": "Monthly protection against ticks, fleas, and tick fever."},
+            {"record_type": "grooming", "title": "Full Bath, Nail Trim & Ear Cleaning", "due_date": today + timedelta(days=10), "recurrence_days": 30, "notify_before_days": 3, "notes": "Book with a registered PawBazaar grooming salon."},
+            {"record_type": "appointment", "title": "Annual Vet Wellness & Dental Checkup", "due_date": today + timedelta(days=60), "recurrence_days": 365, "notify_before_days": 14, "notes": "Full physical, weight, teeth, and heart check."},
+        ]
+        if age_months < 6:
+            items[2]["recurrence_days"] = 30
+            items[2]["notes"] = "Monthly deworming recommended for puppies under 6 months."
+        return items
+    if slug == "cats":
+        return [
+            {"record_type": "vaccination", "title": "Anti-Rabies Annual Booster", "due_date": today + timedelta(days=14), "recurrence_days": 365, "notify_before_days": 14, "notes": "Core mandatory vaccine for indoor & outdoor cats."},
+            {"record_type": "vaccination", "title": "Tricat / FVRCP Core Booster", "due_date": today + timedelta(days=21), "recurrence_days": 365, "notify_before_days": 14, "notes": "Protects against Feline Panleukopenia, Herpesvirus & Calicivirus."},
+            {"record_type": "medication", "title": "Feline Deworming Tablet / Paste", "due_date": today + timedelta(days=5), "recurrence_days": 90, "notify_before_days": 5, "notes": "Quarterly internal parasite protection."},
+            {"record_type": "medication", "title": "Flea & Ear-Mite Spot-On Treatment", "due_date": today + timedelta(days=3), "recurrence_days": 30, "notify_before_days": 3, "notes": "Monthly spot-on protection."},
+            {"record_type": "appointment", "title": "Annual Feline Vet Wellness Exam", "due_date": today + timedelta(days=60), "recurrence_days": 365, "notify_before_days": 14, "notes": "Weight, kidney, urinary & dental checkup."},
+        ]
+    if slug == "birds":
+        return [
+            {"record_type": "grooming", "title": "Beak, Nail & Feather Check", "due_date": today + timedelta(days=14), "recurrence_days": 90, "notify_before_days": 7, "notes": "Trim overgrown nails and inspect plumage."},
+            {"record_type": "appointment", "title": "Avian Vet Wellness Checkup", "due_date": today + timedelta(days=30), "recurrence_days": 180, "notify_before_days": 14, "notes": "Respiratory, weight & nutritional check."},
+            {"record_type": "medication", "title": "Cage Deep-Sanitization & Mite Check", "due_date": today + timedelta(days=7), "recurrence_days": 30, "notify_before_days": 3, "notes": "Sanitize perches, feeders & check for mites."},
+        ]
+    if slug == "fish":
+        return [
+            {"record_type": "medication", "title": "25% Water Change + AquaSafe Conditioner", "due_date": today + timedelta(days=3), "recurrence_days": 7, "notify_before_days": 1, "notes": "Dechlorinate tap water and siphon gravel."},
+            {"record_type": "appointment", "title": "Filter Sponge Rinse & Air Stone Check", "due_date": today + timedelta(days=14), "recurrence_days": 30, "notify_before_days": 3, "notes": "Rinse filter media in old tank water to preserve beneficial bacteria."},
+        ]
+    return [
+        {"record_type": "grooming", "title": "Dental & Nail Trim Check", "due_date": today + timedelta(days=14), "recurrence_days": 60, "notify_before_days": 5, "notes": "Check front incisors and trim nails safely."},
+        {"record_type": "appointment", "title": "Exotic Vet Wellness Checkup", "due_date": today + timedelta(days=45), "recurrence_days": 180, "notify_before_days": 14, "notes": "Weight, coat, and GI health check."},
+    ]
+
+
 class PetCreate(BaseModel):
     name: str
     pet_type_id: int
     breed: str
+    date_of_birth: Optional[date] = None
     age_months: int = 12
     weight_kg: Optional[float] = None
     gender: str = "Male"
+    is_neutered: bool = False
+    microchip_id: str = ""
+    allergies: str = ""
+    vet_name: str = ""
+    vet_phone: str = ""
     notes: str = ""
+    auto_generate_schedule: bool = True
+
+
+class PetUpdate(BaseModel):
+    name: Optional[str] = None
+    breed: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    weight_kg: Optional[float] = None
+    gender: Optional[str] = None
+    is_neutered: Optional[bool] = None
+    microchip_id: Optional[str] = None
+    allergies: Optional[str] = None
+    vet_name: Optional[str] = None
+    vet_phone: Optional[str] = None
+    notes: Optional[str] = None
 
 
 class HealthRecordCreate(BaseModel):
     record_type: str
     title: str
     due_date: Optional[date] = None
+    recurrence_days: int = 0
+    notify_before_days: int = 7
+    weight_kg: Optional[float] = None
     value_text: str = ""
     notes: str = ""
 
@@ -802,34 +948,221 @@ def get_my_pets(user: dict = Depends(get_current_user)):
                 (user["id"],),
             )
             pets = cur.fetchall()
+            summary = {
+                "overdue_count": 0,
+                "due_today_count": 0,
+                "due_soon_count": 0,
+                "upcoming_count": 0,
+                "completed_count": 0,
+            }
+            action_reminders = []
+            enriched_pets = []
+
             for p in pets:
+                p_dict = dict(p)
+                age_info = _compute_pet_age_info(p_dict.get("date_of_birth"), p_dict.get("age_months") or 12, p_dict.get("pet_type_slug") or "dogs")
+                p_dict.update(age_info)
+                p_dict["age_months"] = age_info["computed_age_months"]
+
                 cur.execute(
-                    "SELECT * FROM pet_health_records WHERE pet_id = %s ORDER BY completed ASC, due_date ASC NULLS LAST",
+                    "SELECT * FROM pet_health_records WHERE pet_id = %s ORDER BY completed ASC, due_date ASC NULLS LAST, created_at DESC",
                     (p["id"],),
                 )
-                p["records"] = cur.fetchall()
+                raw_records = cur.fetchall()
+                records = [_enrich_health_record(r, p_dict["name"], p_dict.get("pet_type_slug") or "dogs") for r in raw_records]
+                p_dict["records"] = records
+
+                for r in records:
+                    st = r["reminder_status"]
+                    if st == "overdue":
+                        summary["overdue_count"] += 1
+                        action_reminders.append(r)
+                    elif st == "due_today":
+                        summary["due_today_count"] += 1
+                        action_reminders.append(r)
+                    elif st == "due_soon":
+                        summary["due_soon_count"] += 1
+                        action_reminders.append(r)
+                    elif st == "upcoming":
+                        summary["upcoming_count"] += 1
+                    elif st == "completed":
+                        summary["completed_count"] += 1
+
+                enriched_pets.append(p_dict)
+
+            action_reminders.sort(key=lambda x: (x["days_until_due"] if x["days_until_due"] is not None else 9999))
             cur.execute("SELECT * FROM pet_types ORDER BY display_order")
             pet_types = cur.fetchall()
-            return {"pets": pets, "pet_types": pet_types}
+            return {
+                "pets": enriched_pets,
+                "pet_types": pet_types,
+                "summary": summary,
+                "action_reminders": action_reminders,
+            }
 
 
 @router.post("/my-pets")
 def create_pet(body: PetCreate, user: dict = Depends(get_current_user)):
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT image_url FROM pet_types WHERE id = %s", (body.pet_type_id,))
+            cur.execute("SELECT slug, image_url FROM pet_types WHERE id = %s", (body.pet_type_id,))
             pt = cur.fetchone()
             img = pt["image_url"] if pt else "/images/pet-dog.jpg"
+            pet_slug = pt["slug"] if pt else "dogs"
+            dob = body.date_of_birth or (date.today() - timedelta(days=max(1, body.age_months) * 30))
+            age_info = _compute_pet_age_info(dob, body.age_months, pet_slug)
+
             cur.execute(
                 """
-                INSERT INTO user_pets (user_id, name, pet_type_id, breed, age_months, weight_kg, gender, image_url, notes)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *
+                INSERT INTO user_pets (
+                    user_id, name, pet_type_id, breed, date_of_birth, age_months,
+                    weight_kg, gender, is_neutered, microchip_id, allergies,
+                    vet_name, vet_phone, image_url, notes
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
                 """,
-                (user["id"], body.name, body.pet_type_id, body.breed, body.age_months, body.weight_kg, body.gender, img, body.notes),
+                (
+                    user["id"], body.name.strip(), body.pet_type_id, body.breed.strip(),
+                    dob, age_info["computed_age_months"], body.weight_kg, body.gender,
+                    body.is_neutered, body.microchip_id.strip(), body.allergies.strip(),
+                    body.vet_name.strip(), body.vet_phone.strip(), img, body.notes.strip(),
+                ),
             )
-            pet = cur.fetchone()
+            pet = dict(cur.fetchone())
+            pet.update(age_info)
+
+            # Log initial weight record if weight provided
+            if body.weight_kg is not None and body.weight_kg > 0:
+                cur.execute(
+                    """
+                    INSERT INTO pet_health_records (pet_id, record_type, title, due_date, completed, completed_at, weight_kg, value_text, notes)
+                    VALUES (%s, 'weight', 'Initial Weight Log', CURRENT_DATE, TRUE, NOW(), %s, %s, 'Recorded at profile creation')
+                    """,
+                    (pet["id"], body.weight_kg, f"{body.weight_kg} kg"),
+                )
+
+            # Auto-generate recommended species care schedule if requested
+            created_reminders = 0
+            if body.auto_generate_schedule:
+                for item in _recommended_schedule_for(pet_slug, age_info["computed_age_months"]):
+                    cur.execute(
+                        """
+                        INSERT INTO pet_health_records (pet_id, record_type, title, due_date, recurrence_days, notify_before_days, notes)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            pet["id"], item["record_type"], item["title"], item["due_date"],
+                            item["recurrence_days"], item["notify_before_days"], item["notes"],
+                        ),
+                    )
+                    created_reminders += 1
+
+            conn.commit()
+            return {"pet": pet, "generated_reminders": created_reminders}
+
+
+@router.patch("/my-pets/{pet_id}")
+def update_pet(pet_id: int, body: PetUpdate, user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT up.*, pt.slug AS pet_type_slug
+                FROM user_pets up
+                LEFT JOIN pet_types pt ON pt.id = up.pet_type_id
+                WHERE up.id = %s AND up.user_id = %s
+                """,
+                (pet_id, user["id"]),
+            )
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Pet not found")
+
+            new_dob = body.date_of_birth if body.date_of_birth is not None else existing.get("date_of_birth")
+            age_info = _compute_pet_age_info(new_dob, existing.get("age_months") or 12, existing.get("pet_type_slug") or "dogs")
+
+            cur.execute(
+                """
+                UPDATE user_pets
+                SET name = %s, breed = %s, date_of_birth = %s, age_months = %s,
+                    weight_kg = %s, gender = %s, is_neutered = %s, microchip_id = %s,
+                    allergies = %s, vet_name = %s, vet_phone = %s, notes = %s
+                WHERE id = %s AND user_id = %s
+                RETURNING *
+                """,
+                (
+                    (body.name if body.name is not None else existing["name"]).strip(),
+                    (body.breed if body.breed is not None else existing["breed"] or "").strip(),
+                    new_dob,
+                    age_info["computed_age_months"],
+                    body.weight_kg if body.weight_kg is not None else existing["weight_kg"],
+                    body.gender if body.gender is not None else existing["gender"],
+                    body.is_neutered if body.is_neutered is not None else bool(existing.get("is_neutered")),
+                    (body.microchip_id if body.microchip_id is not None else existing.get("microchip_id") or "").strip(),
+                    (body.allergies if body.allergies is not None else existing.get("allergies") or "").strip(),
+                    (body.vet_name if body.vet_name is not None else existing.get("vet_name") or "").strip(),
+                    (body.vet_phone if body.vet_phone is not None else existing.get("vet_phone") or "").strip(),
+                    (body.notes if body.notes is not None else existing.get("notes") or "").strip(),
+                    pet_id,
+                    user["id"],
+                ),
+            )
+            pet = dict(cur.fetchone())
+            pet.update(age_info)
             conn.commit()
             return {"pet": pet}
+
+
+@router.delete("/my-pets/{pet_id}")
+def delete_pet(pet_id: int, user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM user_pets WHERE id = %s AND user_id = %s RETURNING id", (pet_id, user["id"]))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Pet not found")
+            conn.commit()
+            return {"deleted": True, "id": pet_id}
+
+
+@router.post("/my-pets/{pet_id}/generate-schedule")
+def generate_pet_schedule(pet_id: int, user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT up.*, pt.slug AS pet_type_slug
+                FROM user_pets up
+                LEFT JOIN pet_types pt ON pt.id = up.pet_type_id
+                WHERE up.id = %s AND up.user_id = %s
+                """,
+                (pet_id, user["id"]),
+            )
+            pet = cur.fetchone()
+            if not pet:
+                raise HTTPException(status_code=404, detail="Pet not found")
+
+            age_info = _compute_pet_age_info(pet.get("date_of_birth"), pet.get("age_months") or 12, pet.get("pet_type_slug") or "dogs")
+            cur.execute("SELECT LOWER(title) AS t FROM pet_health_records WHERE pet_id = %s AND completed = FALSE", (pet_id,))
+            existing_titles = {row["t"] for row in cur.fetchall()}
+
+            added = 0
+            for item in _recommended_schedule_for(pet.get("pet_type_slug") or "dogs", age_info["computed_age_months"]):
+                if item["title"].lower() in existing_titles:
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO pet_health_records (pet_id, record_type, title, due_date, recurrence_days, notify_before_days, notes)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        pet_id, item["record_type"], item["title"], item["due_date"],
+                        item["recurrence_days"], item["notify_before_days"], item["notes"],
+                    ),
+                )
+                added += 1
+            conn.commit()
+            return {"added_count": added}
 
 
 @router.post("/my-pets/{pet_id}/records")
@@ -839,16 +1172,36 @@ def add_pet_record(pet_id: int, body: HealthRecordCreate, user: dict = Depends(g
             cur.execute("SELECT id FROM user_pets WHERE id = %s AND user_id = %s", (pet_id, user["id"]))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Pet not found")
+
+            is_weight = body.record_type == "weight"
+            val_text = body.value_text.strip()
+            if is_weight and body.weight_kg is not None and not val_text:
+                val_text = f"{body.weight_kg} kg"
+
             cur.execute(
                 """
-                INSERT INTO pet_health_records (pet_id, record_type, title, due_date, value_text, notes)
-                VALUES (%s, %s, %s, %s, %s, %s) RETURNING *
+                INSERT INTO pet_health_records (
+                    pet_id, record_type, title, due_date, recurrence_days,
+                    notify_before_days, completed, completed_at, weight_kg, value_text, notes
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
                 """,
-                (pet_id, body.record_type, body.title, body.due_date, body.value_text, body.notes),
+                (
+                    pet_id, body.record_type, body.title.strip(),
+                    body.due_date or (date.today() if is_weight else None),
+                    max(0, body.recurrence_days), max(0, body.notify_before_days),
+                    is_weight, date.today() if is_weight else None,
+                    body.weight_kg, val_text, body.notes.strip(),
+                ),
             )
             rec = cur.fetchone()
+
+            if is_weight and body.weight_kg is not None and body.weight_kg > 0:
+                cur.execute("UPDATE user_pets SET weight_kg = %s WHERE id = %s", (body.weight_kg, pet_id))
+
             conn.commit()
-            return {"record": rec}
+            return {"record": _enrich_health_record(rec)}
 
 
 @router.patch("/my-pets/records/{record_id}/toggle")
@@ -858,7 +1211,8 @@ def toggle_pet_record(record_id: int, user: dict = Depends(get_current_user)):
             cur.execute(
                 """
                 UPDATE pet_health_records phr
-                SET completed = NOT phr.completed
+                SET completed = NOT phr.completed,
+                    completed_at = CASE WHEN NOT phr.completed THEN NOW() ELSE NULL END
                 FROM user_pets up
                 WHERE phr.id = %s AND phr.pet_id = up.id AND up.user_id = %s
                 RETURNING phr.*
@@ -868,5 +1222,51 @@ def toggle_pet_record(record_id: int, user: dict = Depends(get_current_user)):
             rec = cur.fetchone()
             if not rec:
                 raise HTTPException(status_code=404, detail="Record not found")
+
+            next_record = None
+            recur = int(rec.get("recurrence_days") or 0)
+            if rec["completed"] and recur > 0:
+                base_date = date.today()
+                next_due = base_date + timedelta(days=recur)
+                # Avoid duplicate open reminder for the same title & next due date
+                cur.execute(
+                    "SELECT id FROM pet_health_records WHERE pet_id = %s AND LOWER(title) = LOWER(%s) AND completed = FALSE",
+                    (rec["pet_id"], rec["title"]),
+                )
+                if not cur.fetchone():
+                    cur.execute(
+                        """
+                        INSERT INTO pet_health_records (
+                            pet_id, record_type, title, due_date, recurrence_days, notify_before_days, notes
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        RETURNING *
+                        """,
+                        (
+                            rec["pet_id"], rec["record_type"], rec["title"], next_due,
+                            recur, int(rec.get("notify_before_days") or 7), rec.get("notes") or "",
+                        ),
+                    )
+                    next_record = _enrich_health_record(cur.fetchone())
+
             conn.commit()
-            return {"record": rec}
+            return {"record": _enrich_health_record(rec), "next_scheduled_record": next_record}
+
+
+@router.delete("/my-pets/records/{record_id}")
+def delete_pet_record(record_id: int, user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM pet_health_records phr
+                USING user_pets up
+                WHERE phr.id = %s AND phr.pet_id = up.id AND up.user_id = %s
+                RETURNING phr.id
+                """,
+                (record_id, user["id"]),
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Record not found")
+            conn.commit()
+            return {"deleted": True, "id": record_id}
