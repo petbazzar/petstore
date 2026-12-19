@@ -88,6 +88,29 @@ export function ThemeDrawer() {
               />
             </label>
           </div>
+          <div className="mt-3 grid grid-cols-1 gap-2">
+            {[
+              { id: "navy", label: "Navy & Orange", primary: "#082B68", secondary: "#B84D00", surface: "#F5F7FC" },
+              { id: "sunset", label: "Warm Orange & Navy", primary: "#AA4500", secondary: "#082B68", surface: "#FFFAF3" },
+            ].map((preset) => (
+              <button
+                key={preset.id}
+                onClick={() => {
+                  document.documentElement.setAttribute("data-theme", preset.id);
+                  ["--pb-primary", "--pb-secondary", "--pb-surface"].forEach((v) => document.documentElement.style.removeProperty(v));
+                  setPrimary(preset.primary);
+                  setSecondary(preset.secondary);
+                  setSurface(preset.surface);
+                }}
+                className="flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold hover:bg-neutral-50"
+                style={{ borderColor: "var(--pb-border)" }}
+              >
+                <span className="h-4 w-4 rounded-full" style={{ background: preset.primary }} />
+                <span className="h-4 w-4 rounded-full" style={{ background: preset.secondary }} />
+                {preset.label}
+              </button>
+            ))}
+          </div>
           <div className="mt-3 flex gap-2">
             <button
               onClick={resetTheme}

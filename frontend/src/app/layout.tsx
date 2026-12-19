@@ -6,6 +6,7 @@ import { LocationModal } from "@/components/LocationModal";
 import { ThemeDrawer } from "@/components/ThemeDrawer";
 
 export const metadata: Metadata = {
+  icons: { icon: "/images/uyimo-logo.webp", apple: "/images/uyimo-logo.webp" },
   title: "Uyimo — Madurai Multi-Vendor Pet Care Marketplace",
   description:
     "Compare genuine pet food, treats, grooming & local vet services across verified Madurai pet shops with distance-based COD delivery.",
