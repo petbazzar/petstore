@@ -341,10 +341,28 @@ export default function PetsDiscoveryPage() {
     }
   }, [user]);
 
+  const [favPending, setFavPending] = useState<Set<number>>(new Set());
+
   const toggleFavorite = async (pet: any) => {
     if (!user) {
       showToast("Sign in to shortlist pets you like");
       return;
+    }
+    if (favPending.has(pet.id)) return;
+    const wasFav = favIds.has(pet.id);
+    const prevCount = pet.favorites_count || 0;
+
+    // Optimistic update: flip the icon and count before the API call so the
+    // feed feels instant; revert on failure.
+    setFavPending((prev) => new Set(prev).add(pet.id));
+    setFavIds((prev) => {
+      const next = new Set(prev);
+      if (wasFav) next.delete(pet.id); else next.add(pet.id);
+      return next;
+    });
+    setPets((prev) => prev.map((p) => (p.id === pet.id ? { ...p, favorites_count: Math.max(0, prevCount + (wasFav ? -1 : 1)) } : p)));
+    if (mode === "favorites" && wasFav) {
+      setPets((prev) => prev.filter((p) => p.id !== pet.id));
     }
     try {
       const res = await apiFetch(`/api/pets/${pet.id}/favorite`, { method: "POST" });
@@ -359,7 +377,24 @@ export default function PetsDiscoveryPage() {
       }
       showToast(res.favorited ? `${pet.pet_name || pet.breed_name} added to your shortlist` : "Removed from shortlist");
     } catch (err: any) {
+      setFavIds((prev) => {
+        const next = new Set(prev);
+        if (wasFav) next.add(pet.id); else next.delete(pet.id);
+        return next;
+      });
+      setPets((prev) => prev.map((p) => (p.id === pet.id ? { ...p, favorites_count: prevCount } : p)));
+      if (mode === "favorites" && wasFav) {
+        apiFetch("/api/pets/favorites")
+          .then((res) => setPets(res.pets || []))
+          .catch(() => {});
+      }
       showToast(err?.message || "Could not update shortlist");
+    } finally {
+      setFavPending((prev) => {
+        const next = new Set(prev);
+        next.delete(pet.id);
+        return next;
+      });
     }
   };
 

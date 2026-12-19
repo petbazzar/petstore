@@ -35,7 +35,7 @@ import { apiFetch, formatINR } from "@/lib/api";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { MobileLogin } from "@/components/MobileLogin";
 
-type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
+type ShopTab = "overview" | "catalog" | "inventory" | "movements" | "orders" | "my_pets" | "services" | "custom" | "delivery";
 
 const PAGE_SIZES = { listings: 15, master: 20, movements: 15, orders: 10 } as const;
 
@@ -157,6 +157,10 @@ export default function ShopPortalPage() {
   const [masterVariants, setMasterVariants] = useState<any[]>([]);
   const [masterQ, setMasterQ] = useState("");
   const [masterPetId, setMasterPetId] = useState<number | null>(null);
+  const [masterCatId, setMasterCatId] = useState<number | null>(null);
+  const [masterBrandId, setMasterBrandId] = useState<number | null>(null);
+  const [masterListed, setMasterListed] = useState<string>("all");
+  const [masterFilters, setMasterFilters] = useState<any>({ pet_types: [], categories: [], brands: [] });
   const [orders, setOrders] = useState<any[]>([]);
   const [orderFilter, setOrderFilter] = useState<string>("all");
   const [orderSearch, setOrderSearch] = useState<string>("");
@@ -244,12 +248,23 @@ export default function ShopPortalPage() {
     setListingsTotal(res.total || 0);
   };
 
-  const fetchMaster = async (q = masterQ, petId = masterPetId, page = masterPage) => {
+  const fetchMaster = async (
+    q = masterQ,
+    petId = masterPetId,
+    catId = masterCatId,
+    brandId = masterBrandId,
+    listed = masterListed,
+    page = masterPage
+  ) => {
     const res = await apiFetch(
-      `/api/shop/master-catalog?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}&page=${page}&page_size=${PAGE_SIZES.master}`
+      `/api/shop/master-catalog?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${listed !== "all" ? `&listed=${listed}` : ""}&page=${page}&page_size=${PAGE_SIZES.master}`
     );
     setMasterVariants(res.variants || []);
     setMasterTotal(res.total || 0);
+  };
+
+  const fetchMasterFilters = async () => {
+    setMasterFilters(await apiFetch("/api/shop/catalog-filters"));
   };
 
   const fetchMovements = async (page = movePage) => {
@@ -280,10 +295,13 @@ export default function ShopPortalPage() {
           await fetchListings(1, 6); // low-stock rows sort first server-side
           break;
         case "catalog":
-          await Promise.all([fetchMaster(), fetchCustom()]); // custom gives pet_types for filter chips
+          await Promise.all([fetchMaster(), fetchMasterFilters()]);
           break;
         case "inventory":
-          await Promise.all([fetchListings(), fetchMovements()]);
+          await fetchListings();
+          break;
+        case "movements":
+          await fetchMovements();
           break;
         case "orders":
           await fetchOrders();
@@ -409,19 +427,54 @@ export default function ShopPortalPage() {
 
   const searchMaster = (q: string) => {
     setMasterQ(q);
-    setMasterPage(1);
-    fetchMaster(q, masterPetId, 1);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setMasterPage(1);
+      fetchMaster(q, masterPetId, masterCatId, masterBrandId, masterListed, 1);
+    }, 300);
   };
 
   const selectMasterPet = (petId: number | null) => {
     setMasterPetId(petId);
     setMasterPage(1);
-    fetchMaster(masterQ, petId, 1);
+    // Categories are pet-scoped: drop a category that no longer applies.
+    const stillValid = masterCatId && (masterFilters.categories || []).some((c: any) => c.id === masterCatId && (!petId || c.pet_type_id === petId));
+    const nextCat = stillValid ? masterCatId : null;
+    setMasterCatId(nextCat);
+    fetchMaster(masterQ, petId, nextCat, masterBrandId, masterListed, 1);
+  };
+
+  const selectMasterCat = (catId: number | null) => {
+    setMasterCatId(catId);
+    setMasterPage(1);
+    fetchMaster(masterQ, masterPetId, catId, masterBrandId, masterListed, 1);
+  };
+
+  const selectMasterBrand = (brandId: number | null) => {
+    setMasterBrandId(brandId);
+    setMasterPage(1);
+    fetchMaster(masterQ, masterPetId, masterCatId, brandId, masterListed, 1);
+  };
+
+  const selectMasterListed = (listed: string) => {
+    setMasterListed(listed);
+    setMasterPage(1);
+    fetchMaster(masterQ, masterPetId, masterCatId, masterBrandId, listed, 1);
+  };
+
+  const clearMasterFilters = () => {
+    setMasterQ("");
+    setMasterPetId(null);
+    setMasterCatId(null);
+    setMasterBrandId(null);
+    setMasterListed("all");
+    setMasterPage(1);
+    fetchMaster("", null, null, null, "all", 1);
   };
 
   const goMasterPage = (p: number) => {
     setMasterPage(p);
-    fetchMaster(masterQ, masterPetId, p);
+    fetchMaster(masterQ, masterPetId, masterCatId, masterBrandId, masterListed, p);
   };
 
   const goListingsPage = (p: number) => {
@@ -751,6 +804,7 @@ export default function ShopPortalPage() {
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "catalog", label: "Master Catalog & Pricing", icon: Package },
     { key: "inventory", label: "Inventory & Stock", icon: Boxes, badge: dashboard?.metrics?.low_stock_count },
+    { key: "movements", label: "Stock History", icon: History },
     { key: "orders", label: "COD Orders", icon: ShoppingCart, badge: dashboard?.metrics?.pending_orders },
     { key: "my_pets", label: "My Pets (Discovery)", icon: Film },
     { key: "services", label: "Services & Settings", icon: Sparkles, badge: svcPackages.filter((p) => p.is_active).length },
@@ -963,7 +1017,7 @@ export default function ShopPortalPage() {
                   >
                     All Pets
                   </button>
-                  {(customData.pet_types || []).map((pt: any) => (
+                  {(masterFilters.pet_types || []).map((pt: any) => (
                     <button
                       key={pt.id}
                       onClick={() => selectMasterPet(pt.id)}
@@ -978,6 +1032,52 @@ export default function ShopPortalPage() {
                     </button>
                   ))}
                 </div>
+                <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
+                  <select
+                    value={masterCatId ?? ""}
+                    onChange={(e) => selectMasterCat(e.target.value ? Number(e.target.value) : null)}
+                    className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    <option value="">All Categories</option>
+                    {(masterFilters.categories || [])
+                      .filter((c: any) => !masterPetId || c.pet_type_id === masterPetId)
+                      .map((c: any) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                  </select>
+                  <select
+                    value={masterBrandId ?? ""}
+                    onChange={(e) => selectMasterBrand(e.target.value ? Number(e.target.value) : null)}
+                    className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    <option value="">All Brands</option>
+                    {(masterFilters.brands || []).map((b: any) => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={masterListed}
+                    onChange={(e) => selectMasterListed(e.target.value)}
+                    className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
+                    <option value="all">All Variants</option>
+                    <option value="listed">Listed in My Shop</option>
+                    <option value="not_listed">Not Listed Yet</option>
+                    <option value="paused">Paused Listings</option>
+                  </select>
+                  {(masterQ || masterPetId || masterCatId || masterBrandId || masterListed !== "all") && (
+                    <button
+                      onClick={clearMasterFilters}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Clear Filters
+                    </button>
+                  )}
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead className="text-xs uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
@@ -990,6 +1090,13 @@ export default function ShopPortalPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                      {masterVariants.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-5 py-10 text-center text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            No master catalog variants match the current filters.
+                          </td>
+                        </tr>
+                      )}
                       {masterVariants.map((v) => (
                         <tr key={v.variant_id}>
                           <td className="px-5 py-3.5">
@@ -1139,40 +1246,50 @@ export default function ShopPortalPage() {
                   </div>
                   <Pager page={listingsPage} pageSize={PAGE_SIZES.listings} total={listingsTotal} onPage={goListingsPage} />
                 </div>
+              </div>
+            )}
 
-                <div className="pb-card overflow-hidden">
-                  <div className="flex items-center gap-2 border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                    <History className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
-                    Stock Movement History{moveTotal > 0 ? ` (${moveTotal})` : ""}
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
-                        <tr>
-                          <th className="px-5 py-3">Product</th>
-                          <th className="px-5 py-3">Change</th>
-                          <th className="px-5 py-3">Prev &rarr; New</th>
-                          <th className="px-5 py-3">Reason</th>
-                          <th className="px-5 py-3">Time</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
-                        {movements.map((m) => (
-                          <tr key={m.id}>
-                            <td className="px-5 py-3 font-semibold">{m.product_name} ({m.variant_label})</td>
-                            <td className={`px-5 py-3 font-bold ${m.change_qty >= 0 ? "text-green-700" : "text-red-600"}`}>
-                              {m.change_qty > 0 ? `+${m.change_qty}` : m.change_qty}
-                            </td>
-                            <td className="px-5 py-3">{m.previous_qty} &rarr; {m.new_qty}</td>
-                            <td className="px-5 py-3 capitalize">{m.reason.replace("_", " ")} {m.note ? `(${m.note})` : ""}</td>
-                            <td className="px-5 py-3 opacity-70">{new Date(m.created_at).toLocaleString()}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Pager page={movePage} pageSize={PAGE_SIZES.movements} total={moveTotal} onPage={goMovePage} />
+            {/* STOCK MOVEMENT HISTORY */}
+            {tab === "movements" && (
+              <div className="pb-card overflow-hidden">
+                <div className="flex items-center gap-2 border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
+                  <History className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
+                  Stock Movement History{moveTotal > 0 ? ` (${moveTotal})` : ""}
                 </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
+                      <tr>
+                        <th className="px-5 py-3">Product</th>
+                        <th className="px-5 py-3">Change</th>
+                        <th className="px-5 py-3">Prev &rarr; New</th>
+                        <th className="px-5 py-3">Reason</th>
+                        <th className="px-5 py-3">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                      {movements.map((m) => (
+                        <tr key={m.id}>
+                          <td className="px-5 py-3 font-semibold">{m.product_name} ({m.variant_label})</td>
+                          <td className={`px-5 py-3 font-bold ${m.change_qty >= 0 ? "text-green-700" : "text-red-600"}`}>
+                            {m.change_qty > 0 ? `+${m.change_qty}` : m.change_qty}
+                          </td>
+                          <td className="px-5 py-3">{m.previous_qty} &rarr; {m.new_qty}</td>
+                          <td className="px-5 py-3 capitalize">{m.reason.replace("_", " ")} {m.note ? `(${m.note})` : ""}</td>
+                          <td className="px-5 py-3 opacity-70">{new Date(m.created_at).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                      {movements.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-5 py-8 text-center" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            No stock movements recorded yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager page={movePage} pageSize={PAGE_SIZES.movements} total={moveTotal} onPage={goMovePage} />
               </div>
             )}
 

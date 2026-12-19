@@ -42,6 +42,8 @@ function ProductsContent() {
   const [maxPrice, setMaxPrice] = useState(searchParams.get("max_price") || "");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [q, setQ] = useState(searchParams.get("q") || "");
+  const [shopId, setShopId] = useState(searchParams.get("shop_id") || "");
+  const [shopName, setShopName] = useState(searchParams.get("shop") || "");
   const [sort, setSort] = useState("featured");
   const [brandSearch, setBrandSearch] = useState("");
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
@@ -59,12 +61,14 @@ function ProductsContent() {
     );
     setTag(searchParams.get("tag") || "");
     setQ(searchParams.get("q") || "");
+    setShopId(searchParams.get("shop_id") || "");
+    setShopName(searchParams.get("shop") || "");
   }, [searchParams]);
 
   // Any filter/sort change goes back to the first page
   useEffect(() => {
     setPage(1);
-  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, sort]);
+  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, shopId, sort]);
 
   useEffect(() => {
     setLoading(true);
@@ -77,6 +81,7 @@ function ProductsContent() {
     if (maxPrice) qs.set("max_price", maxPrice);
     if (inStockOnly) qs.set("in_stock", "true");
     if (q) qs.set("q", q);
+    if (shopId) qs.set("shop_id", shopId);
     qs.set("sort", sort);
     qs.set("page", String(page));
     qs.set("page_size", String(PAGE_SIZE));
@@ -91,7 +96,7 @@ function ProductsContent() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, sort, page]);
+  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, shopId, sort, page]);
 
   const selectPet = (newPet: string) => {
     setPet(newPet);
@@ -116,6 +121,8 @@ function ProductsContent() {
     setMaxPrice("");
     setInStockOnly(false);
     setQ("");
+    setShopId("");
+    setShopName("");
     router.replace("/products", { scroll: false });
   };
 
@@ -126,7 +133,8 @@ function ProductsContent() {
     (tag ? 1 : 0) +
     (minPrice || maxPrice ? 1 : 0) +
     (inStockOnly ? 1 : 0) +
-    (q ? 1 : 0);
+    (q ? 1 : 0) +
+    (shopId ? 1 : 0);
 
   const visibleBrands = (data?.filters?.brands || []).filter((b: any) =>
     b.name.toLowerCase().includes(brandSearch.toLowerCase())
@@ -339,6 +347,21 @@ function ProductsContent() {
                 ? "Loading catalog..."
                 : `${data?.total ?? data?.products?.length ?? 0} products · Prices set independently by verified Madurai shops`}
             </p>
+            {shopId && (
+              <button
+                onClick={() => {
+                  setShopId("");
+                  setShopName("");
+                }}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold hover:bg-neutral-50"
+                style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+                title="Clear shop filter"
+              >
+                <Store className="h-3 w-3" />
+                Sold by {shopName || `shop #${shopId}`}
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

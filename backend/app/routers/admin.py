@@ -94,25 +94,63 @@ def admin_taxonomy(user: dict = Depends(require_role("admin"))):
 
 @router.get("/products")
 def admin_products(
+    q: Optional[str] = None,
+    pet_type_id: Optional[int] = None,
+    category_id: Optional[int] = None,
+    brand_id: Optional[int] = None,
+    status: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(15, ge=1, le=100),
     user: dict = Depends(require_role("admin")),
 ):
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS cnt FROM master_products")
+            where = ["TRUE"]
+            params: list = []
+            if q:
+                where.append(
+                    "(mp.name ILIKE %s OR b.name ILIKE %s OR mp.slug ILIKE %s OR EXISTS ("
+                    "SELECT 1 FROM product_variants v WHERE v.master_product_id = mp.id AND v.sku ILIKE %s))"
+                )
+                like = f"%{q}%"
+                params.extend([like, like, like, like])
+            if pet_type_id:
+                where.append("mp.pet_type_id = %s")
+                params.append(pet_type_id)
+            if category_id:
+                where.append("mp.category_id = %s")
+                params.append(category_id)
+            if brand_id:
+                where.append("mp.brand_id = %s")
+                params.append(brand_id)
+            if status == "active":
+                where.append("mp.is_active = TRUE")
+            elif status == "inactive":
+                where.append("mp.is_active = FALSE")
+            where_sql = " AND ".join(where)
+
+            cur.execute(
+                f"""
+                SELECT COUNT(*) AS cnt
+                FROM master_products mp
+                JOIN brands b ON b.id = mp.brand_id
+                WHERE {where_sql}
+                """,
+                params,
+            )
             total = cur.fetchone()["cnt"]
             cur.execute(
-                """
+                f"""
                 SELECT mp.*, b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name
                 FROM master_products mp
                 JOIN brands b ON b.id = mp.brand_id
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
+                WHERE {where_sql}
                 ORDER BY mp.created_at DESC
                 LIMIT %s OFFSET %s
                 """,
-                (page_size, (page - 1) * page_size),
+                [*params, page_size, (page - 1) * page_size],
             )
             products = cur.fetchall()
             for p in products:

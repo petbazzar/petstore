@@ -17,12 +17,20 @@ import {
   XCircle,
   LogOut,
   Film,
+  Search,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { AdminPetDiscoveryTab } from "@/components/AdminPetDiscoveryTab";
 
 type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders";
+
+// Demo login is only offered when explicitly enabled for a test deployment.
+// The matching admin account is provisioned via ADMIN_BOOTSTRAP_EMAIL /
+// ADMIN_BOOTSTRAP_PASSWORD on the backend.
+const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_ADMIN_DEMO_LOGIN === "true";
+const DEMO_EMAIL = process.env.NEXT_PUBLIC_ADMIN_DEMO_EMAIL || "admin@uyimo.in";
+const DEMO_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_DEMO_PASSWORD || "password123";
 
 const PAGE_SIZES = { products: 15, orders: 20 } as const;
 
@@ -80,8 +88,8 @@ export default function AdminPortalPage() {
   const [mobileNav, setMobileNav] = useState(false);
 
   // Login form state
-  const [email, setEmail] = useState("admin@uyimo.in");
-  const [password, setPassword] = useState("password123");
+  const [email, setEmail] = useState(DEMO_LOGIN_ENABLED ? DEMO_EMAIL : "");
+  const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -95,10 +103,16 @@ export default function AdminPortalPage() {
 
   const [prodPage, setProdPage] = useState(1);
   const [prodTotal, setProdTotal] = useState(0);
+  const [prodQ, setProdQ] = useState("");
+  const [prodPetId, setProdPetId] = useState<number | null>(null);
+  const [prodCatId, setProdCatId] = useState<number | null>(null);
+  const [prodBrandId, setProdBrandId] = useState<number | null>(null);
+  const [prodStatus, setProdStatus] = useState<string>("all");
   const [ordPage, setOrdPage] = useState(1);
   const [ordTotal, setOrdTotal] = useState(0);
   const [tabLoading, setTabLoading] = useState(false);
   const coreLoaded = useRef(false);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [linkChoice, setLinkChoice] = useState<Record<number, number>>({});
 
@@ -119,8 +133,17 @@ export default function AdminPortalPage() {
     setDashboard(await apiFetch("/api/admin/dashboard"));
   };
 
-  const fetchProducts = async (page = prodPage) => {
-    const res = await apiFetch(`/api/admin/products?page=${page}&page_size=${PAGE_SIZES.products}`);
+  const fetchProducts = async (
+    page = prodPage,
+    q = prodQ,
+    petId = prodPetId,
+    catId = prodCatId,
+    brandId = prodBrandId,
+    status = prodStatus
+  ) => {
+    const res = await apiFetch(
+      `/api/admin/products?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${status !== "all" ? `&status=${status}` : ""}&page=${page}&page_size=${PAGE_SIZES.products}`
+    );
     setProducts(res.products || []);
     setProdTotal(res.total || 0);
   };
@@ -171,6 +194,45 @@ export default function AdminPortalPage() {
   const goProdPage = (p: number) => {
     setProdPage(p);
     fetchProducts(p);
+  };
+
+  const searchProducts = (q: string) => {
+    setProdQ(q);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setProdPage(1);
+      fetchProducts(1, q, prodPetId, prodCatId, prodBrandId, prodStatus);
+    }, 300);
+  };
+
+  const changeProdFilter = (key: "pet" | "cat" | "brand" | "status", value: number | string | null) => {
+    const petId = key === "pet" ? (value as number | null) : prodPetId;
+    let catId = key === "cat" ? (value as number | null) : prodCatId;
+    const brandId = key === "brand" ? (value as number | null) : prodBrandId;
+    const status = key === "status" ? (value as string) : prodStatus;
+    if (key === "pet") {
+      setProdPetId(petId);
+      // Categories are pet-scoped: drop a category that no longer applies.
+      if (catId && !(taxonomy?.categories || []).some((c: any) => c.id === catId && (!petId || c.pet_type_id === petId))) {
+        catId = null;
+        setProdCatId(null);
+      }
+    }
+    if (key === "cat") setProdCatId(catId);
+    if (key === "brand") setProdBrandId(brandId);
+    if (key === "status") setProdStatus(status);
+    setProdPage(1);
+    fetchProducts(1, prodQ, petId, catId, brandId, status);
+  };
+
+  const clearProdFilters = () => {
+    setProdQ("");
+    setProdPetId(null);
+    setProdCatId(null);
+    setProdBrandId(null);
+    setProdStatus("all");
+    setProdPage(1);
+    fetchProducts(1, "", null, null, null, "all");
   };
 
   const goOrdPage = (p: number) => {
@@ -321,13 +383,15 @@ export default function AdminPortalPage() {
             </button>
           </form>
 
-          <button
-            onClick={() => login("admin@uyimo.in", "password123")}
-            className="mt-4 w-full rounded-xl border bg-white py-2.5 text-xs font-bold hover:bg-neutral-50"
-            style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
-          >
-            Instant Demo Login: Platform Admin
-          </button>
+          {DEMO_LOGIN_ENABLED && (
+            <button
+              onClick={() => login(DEMO_EMAIL, DEMO_PASSWORD)}
+              className="mt-4 w-full rounded-xl border bg-white py-2.5 text-xs font-bold hover:bg-neutral-50"
+              style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+            >
+              Instant Demo Login: Platform Admin
+            </button>
+          )}
         </div>
       </div>
     );
@@ -594,10 +658,80 @@ export default function AdminPortalPage() {
                 </form>
 
                 <div className="pb-card overflow-hidden">
-                  <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                    Master Products ({prodTotal})
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
+                    <div className="font-bold">Master Products ({prodTotal})</div>
+                    <div className="flex items-center rounded-xl border bg-white px-3 py-1.5" style={{ borderColor: "var(--pb-border)" }}>
+                      <Search className="mr-2 h-4 w-4 opacity-50" />
+                      <input
+                        value={prodQ}
+                        onChange={(e) => searchProducts(e.target.value)}
+                        placeholder="Search name, brand, SKU..."
+                        className="text-sm outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
+                    <select
+                      value={prodPetId ?? ""}
+                      onChange={(e) => changeProdFilter("pet", e.target.value ? Number(e.target.value) : null)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="">All Pets</option>
+                      {(taxonomy?.pet_types || []).map((pt: any) => (
+                        <option key={pt.id} value={pt.id}>{pt.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={prodCatId ?? ""}
+                      onChange={(e) => changeProdFilter("cat", e.target.value ? Number(e.target.value) : null)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="">All Categories</option>
+                      {(taxonomy?.categories || [])
+                        .filter((c: any) => !prodPetId || c.pet_type_id === prodPetId)
+                        .map((c: any) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                    </select>
+                    <select
+                      value={prodBrandId ?? ""}
+                      onChange={(e) => changeProdFilter("brand", e.target.value ? Number(e.target.value) : null)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="">All Brands</option>
+                      {(taxonomy?.brands || []).map((b: any) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={prodStatus}
+                      onChange={(e) => changeProdFilter("status", e.target.value)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="active">Active</option>
+                      <option value="inactive">Inactive</option>
+                    </select>
+                    {(prodQ || prodPetId || prodCatId || prodBrandId || prodStatus !== "all") && (
+                      <button
+                        onClick={clearProdFilters}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Clear Filters
+                      </button>
+                    )}
                   </div>
                   <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                    {products.length === 0 && (
+                      <div className="p-10 text-center text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        No master products match the current filters.
+                      </div>
+                    )}
                     {products.map((p) => (
                       <div key={p.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
                         <div className="flex items-center gap-3">

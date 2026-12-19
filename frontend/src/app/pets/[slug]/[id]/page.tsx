@@ -378,7 +378,7 @@ export default function PetDetailPage() {
                 </a>
               )}
               <Link
-                href={`/products?q=${encodeURIComponent(pet.shop_name)}`}
+                href={`/products?shop_id=${pet.shop_id}&shop=${encodeURIComponent(pet.shop_name)}`}
                 className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-bold hover:bg-neutral-50"
                 style={{ borderColor: "var(--pb-border)" }}
               >

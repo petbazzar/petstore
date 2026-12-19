@@ -37,8 +37,8 @@ export default function CartPage() {
   } = useApp();
   const router = useRouter();
 
-  const [address, setAddress] = useState("No. 14, 2nd Cross Street, Anna Nagar");
-  const [phone, setPhone] = useState(user?.phone || "+91 98421 55100");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState(user?.phone || "");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -92,15 +92,24 @@ export default function CartPage() {
   }, [cart]);
 
   const [serviceability, setServiceability] = useState<Record<number, any>>({});
+  const [svcChecking, setSvcChecking] = useState(false);
+
+  // Prefill the contact phone once the session user loads; the delivery
+  // address is always entered deliberately for the selected locality.
+  useEffect(() => {
+    if (user?.phone) setPhone((p) => p || user.phone!);
+  }, [user]);
 
   // Re-check each shop's deliverability against the selected location — the
-  // backend revalidates again at order creation; this is display-only.
+  // backend revalidates again at order creation; this keeps quotes accurate
+  // after the delivery locality changes.
   useEffect(() => {
     if (!locality || groupedByShop.length === 0) {
       setServiceability({});
       return;
     }
     let cancelled = false;
+    setSvcChecking(true);
     Promise.all(
       groupedByShop.map((g) =>
         apiFetch(
@@ -114,6 +123,7 @@ export default function CartPage() {
       const map: Record<number, any> = {};
       for (const e of entries) if (e) map[e[0]] = e[1];
       setServiceability(map);
+      setSvcChecking(false);
     });
     return () => {
       cancelled = true;
@@ -123,9 +133,23 @@ export default function CartPage() {
   const blockedShop = groupedByShop.find(
     (g) => serviceability[g.shop_id] && (!serviceability[g.shop_id].deliverable || serviceability[g.shop_id].below_min_order)
   );
+  const unverifiedShop = groupedByShop.find(
+    (g) => !svcChecking && !serviceability[g.shop_id]
+  );
+
+  // Prefer the live serviceability quote over the snapshot stored at add-to-cart
+  const groupDeliveryFee = (g: (typeof groupedByShop)[number]) => {
+    const s = serviceability[g.shop_id];
+    if (s) return s.deliverable ? Number(s.delivery_fee_inr ?? 0) : 0;
+    return g.delivery_charge;
+  };
+  const groupDistance = (g: (typeof groupedByShop)[number]) =>
+    serviceability[g.shop_id]?.distance_km ?? g.distance_km;
+  const groupEta = (g: (typeof groupedByShop)[number]) =>
+    serviceability[g.shop_id]?.estimated_time ?? g.estimated_time;
 
   const grandSubtotal = groupedByShop.reduce((s, g) => s + g.subtotal, 0);
-  const grandDelivery = groupedByShop.reduce((s, g) => s + g.delivery_charge, 0);
+  const grandDelivery = groupedByShop.reduce((s, g) => s + groupDeliveryFee(g), 0);
   const grandTotal = grandSubtotal + grandDelivery;
 
   const handleCheckout = async (e: React.FormEvent) => {
@@ -241,15 +265,17 @@ export default function CartPage() {
                         <Store className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
                         {group.shop_name}
                         <span className="text-xs font-normal" style={{ color: "var(--pb-on-surface-muted)" }}>
-                          ({group.shop_locality} &middot; {group.distance_km} km)
+                          ({group.shop_locality} &middot; {groupDistance(group)} km)
                         </span>
                       </div>
                       <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: "var(--pb-primary)" }}>
                         <Truck className="h-3.5 w-3.5" />
-                        {group.delivery_charge === 0
+                        {serviceability[group.shop_id] && !serviceability[group.shop_id].deliverable
+                          ? "Not deliverable here"
+                          : groupDeliveryFee(group) === 0
                           ? "FREE Delivery"
-                          : `${formatINR(group.delivery_charge)} Delivery`}{" "}
-                        &middot; {group.estimated_time}
+                          : `${formatINR(groupDeliveryFee(group))} Delivery`}{" "}
+                        &middot; {groupEta(group)}
                       </span>
                       {serviceability[group.shop_id] && !serviceability[group.shop_id].deliverable && (
                         <div
@@ -466,15 +492,26 @@ export default function CartPage() {
                     </div>
                   )}
 
+                  {unverifiedShop && !blockedShop && (
+                    <div
+                      className="rounded-xl p-3 text-xs font-semibold"
+                      style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
+                    >
+                      Could not verify delivery availability for {unverifiedShop.shop_name} — it will be re-validated when you place the order.
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    disabled={submitting || Boolean(blockedShop)}
+                    disabled={submitting || svcChecking || Boolean(blockedShop)}
                     className="pb-btn-primary w-full rounded-xl py-3.5 text-sm font-bold shadow-md disabled:opacity-60"
                   >
                     {!user
                       ? "Sign In to Place COD Order"
                       : submitting
                       ? "Placing COD Order..."
+                      : svcChecking
+                      ? "Checking delivery..."
                       : `Place COD Order (${formatINR(grandTotal)})`}
                   </button>
                 </form>

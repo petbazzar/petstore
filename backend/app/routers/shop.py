@@ -60,10 +60,28 @@ def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
             }
 
 
+@router.get("/catalog-filters")
+def catalog_filters(user: dict = Depends(require_role("shop_owner", "admin"))):
+    """Filter options for the master catalog picker: pet types, categories, brands."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            _get_owner_shop(cur, user)
+            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            pet_types = cur.fetchall()
+            cur.execute("SELECT * FROM categories ORDER BY display_order")
+            categories = cur.fetchall()
+            cur.execute("SELECT * FROM brands ORDER BY name")
+            brands = cur.fetchall()
+            return {"pet_types": pet_types, "categories": categories, "brands": brands}
+
+
 @router.get("/master-catalog")
 def search_master_catalog(
     q: Optional[str] = None,
     pet_type_id: Optional[int] = None,
+    category_id: Optional[int] = None,
+    brand_id: Optional[int] = None,
+    listed: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: dict = Depends(require_role("shop_owner", "admin")),
@@ -80,7 +98,21 @@ def search_master_catalog(
             if pet_type_id:
                 where.append("mp.pet_type_id = %s")
                 params.append(pet_type_id)
+            if category_id:
+                where.append("mp.category_id = %s")
+                params.append(category_id)
+            if brand_id:
+                where.append("mp.brand_id = %s")
+                params.append(brand_id)
             where_sql = " AND ".join(where)
+
+            listed_sql = ""
+            if listed == "listed":
+                listed_sql = " AND sl.id IS NOT NULL"
+            elif listed == "not_listed":
+                listed_sql = " AND sl.id IS NULL"
+            elif listed == "paused":
+                listed_sql = " AND sl.id IS NOT NULL AND sl.is_active = FALSE"
 
             cur.execute(
                 f"""
@@ -88,9 +120,10 @@ def search_master_catalog(
                 FROM product_variants pv
                 JOIN master_products mp ON mp.id = pv.master_product_id
                 JOIN brands b ON b.id = mp.brand_id
-                WHERE {where_sql}
+                LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.shop_id = %s
+                WHERE {where_sql}{listed_sql}
                 """,
-                params,
+                [shop["id"], *params],
             )
             total = cur.fetchone()["cnt"]
 
@@ -107,7 +140,7 @@ def search_master_catalog(
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.shop_id = %s
-                WHERE {where_sql}
+                WHERE {where_sql}{listed_sql}
                 ORDER BY mp.name ASC, pv.weight_grams ASC
                 LIMIT %s OFFSET %s
                 """,

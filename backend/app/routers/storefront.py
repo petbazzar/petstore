@@ -122,11 +122,12 @@ def list_products(
     max_price: Optional[float] = None,
     in_stock: bool = False,
     q: Optional[str] = None,
+    shop_id: Optional[int] = None,
     sort: str = "featured",
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=60),
 ):
-    cache_key = f"storefront:products:{pet}:{category}:{brand}:{tag}:{min_price}:{max_price}:{in_stock}:{q}:{sort}:{page}:{page_size}"
+    cache_key = f"storefront:products:{pet}:{category}:{brand}:{tag}:{min_price}:{max_price}:{in_stock}:{q}:{shop_id}:{sort}:{page}:{page_size}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -171,6 +172,15 @@ def list_products(
                 like = f"%{q}%"
                 params.extend([like, like, like, like])
 
+            # Scoped to a single shop's live listings (seller storefront view):
+            # restrict the listing join so price/stock aggregates reflect that shop.
+            join_params: list = []
+            sl_join = "LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0"
+            if shop_id is not None:
+                sl_join += " AND sl.shop_id = %s"
+                join_params.append(shop_id)
+                where.append("sl.shop_id IS NOT NULL")
+
             having = []
             having_params: list = []
             if in_stock:
@@ -201,13 +211,13 @@ def list_products(
                     JOIN pet_types pt ON pt.id = mp.pet_type_id
                     JOIN categories c ON c.id = mp.category_id
                     JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
-                    LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
+                    {sl_join}
                     WHERE {' AND '.join(where)}
                     GROUP BY mp.id
                     {having_sql}
                 ) t
                 """,
-                params + having_params,
+                join_params + params + having_params,
             )
             total = cur.fetchone()["cnt"]
 
@@ -228,14 +238,14 @@ def list_products(
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
                 JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
-                LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
+                {sl_join}
                 WHERE {' AND '.join(where)}
                 GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug
                 {having_sql}
                 ORDER BY {order_sql}
                 LIMIT %s OFFSET %s
                 """,
-                [*params, *having_params, page_size, (page - 1) * page_size],
+                [*join_params, *params, *having_params, page_size, (page - 1) * page_size],
             )
             products = cur.fetchall()
 
