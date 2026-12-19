@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Send,
   Sparkles,
+  Heart,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -31,11 +32,15 @@ function VideoFeedCard({
   muted,
   onToggleMute,
   onEnquire,
+  favorited,
+  onToggleFavorite,
 }: {
   pet: any;
   muted: boolean;
   onToggleMute: () => void;
   onEnquire: (pet: any) => void;
+  favorited: boolean;
+  onToggleFavorite: (pet: any) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -146,6 +151,15 @@ function VideoFeedCard({
         </div>
         <div className="flex items-center gap-1.5">
           <button
+            onClick={() => onToggleFavorite(pet)}
+            className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition ${
+              favorited ? "bg-rose-500 text-white" : "bg-black/55 text-white hover:bg-black/75"
+            }`}
+            aria-label={favorited ? "Remove from shortlist" : "Shortlist this pet"}
+          >
+            <Heart className={`h-4 w-4 ${favorited ? "fill-white" : ""}`} />
+          </button>
+          <button
             onClick={togglePlay}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75"
             aria-label={playing ? "Pause video" : "Play video"}
@@ -223,7 +237,8 @@ function VideoFeedCard({
 
 export default function PetsDiscoveryPage() {
   const { user, showToast } = useApp();
-  const [mode, setMode] = useState<"feed" | "browse">("feed");
+  const [mode, setMode] = useState<"feed" | "browse" | "favorites">("feed");
+  const [favIds, setFavIds] = useState<Set<number>>(new Set());
   const [muted, setMuted] = useState(true);
   const [pets, setPets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -317,8 +332,36 @@ export default function PetsDiscoveryPage() {
     if (user) {
       setEnqName(user.full_name || "");
       setEnqPhone(user.phone || "");
+      apiFetch("/api/pets/favorites")
+        .then((res) => setFavIds(new Set(res.favorite_ids || [])))
+        .catch(() => {});
+    } else {
+      setFavIds(new Set());
+      if (mode === "favorites") setMode("feed");
     }
   }, [user]);
+
+  const toggleFavorite = async (pet: any) => {
+    if (!user) {
+      showToast("Sign in to shortlist pets you like");
+      return;
+    }
+    try {
+      const res = await apiFetch(`/api/pets/${pet.id}/favorite`, { method: "POST" });
+      setFavIds((prev) => {
+        const next = new Set(prev);
+        if (res.favorited) next.add(pet.id); else next.delete(pet.id);
+        return next;
+      });
+      setPets((prev) => prev.map((p) => (p.id === pet.id ? { ...p, favorites_count: res.favorites_count } : p)));
+      if (mode === "favorites" && !res.favorited) {
+        setPets((prev) => prev.filter((p) => p.id !== pet.id));
+      }
+      showToast(res.favorited ? `${pet.pet_name || pet.breed_name} added to your shortlist` : "Removed from shortlist");
+    } catch (err: any) {
+      showToast(err?.message || "Could not update shortlist");
+    }
+  };
 
   const buildParams = (limit: number, offset: number) => {
     const params = new URLSearchParams();
@@ -344,6 +387,22 @@ export default function PetsDiscoveryPage() {
   useEffect(() => {
     if (!hydrated) return;
     const seq = ++fetchSeq.current;
+    if (mode === "favorites") {
+      if (!user) {
+        setMode("feed");
+        return;
+      }
+      setLoading(true);
+      apiFetch("/api/pets/favorites")
+        .then((res) => {
+          if (seq !== fetchSeq.current) return;
+          setPets(res.pets || []);
+          setHasMore(false);
+        })
+        .catch(console.error)
+        .finally(() => { if (seq === fetchSeq.current) setLoading(false); });
+      return;
+    }
     const firstLimit = Math.max(PAGE_SIZE, restoredCount.current);
     restoredCount.current = 0;
     setLoading(true);
@@ -360,7 +419,7 @@ export default function PetsDiscoveryPage() {
       })
       .catch(console.error)
       .finally(() => { if (seq === fetchSeq.current) setLoading(false); });
-  }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
+  }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability, user]);
 
   const loadMore = () => {
     if (!hasMore || loadingMore || loading) return;
@@ -634,6 +693,17 @@ export default function PetsDiscoveryPage() {
               >
                 <LayoutGrid className="h-4 w-4" /> Browse Grid ({pets.length})
               </button>
+              {user && (
+                <button
+                  onClick={() => setMode("favorites")}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                    mode === "favorites" ? "text-white shadow-xs" : "hover:bg-neutral-50"
+                  }`}
+                  style={mode === "favorites" ? { backgroundColor: "var(--pb-primary)" } : {}}
+                >
+                  <Heart className={`h-4 w-4 ${mode === "favorites" ? "fill-white" : ""}`} /> Shortlist ({favIds.size})
+                </button>
+              )}
             </div>
 
             <button
@@ -689,10 +759,18 @@ export default function PetsDiscoveryPage() {
               <div className="h-[65vh] animate-pulse rounded-3xl bg-neutral-200/70" />
             ) : pets.length === 0 ? (
               <div className="pb-card p-12 text-center">
-                <PlayCircle className="mx-auto h-10 w-10 opacity-30" />
-                <h2 className="mt-3 text-lg font-bold">No available pets match your filters</h2>
+                {mode === "favorites" ? (
+                  <Heart className="mx-auto h-10 w-10 opacity-30" />
+                ) : (
+                  <PlayCircle className="mx-auto h-10 w-10 opacity-30" />
+                )}
+                <h2 className="mt-3 text-lg font-bold">
+                  {mode === "favorites" ? "Your shortlist is empty" : "No available pets match your filters"}
+                </h2>
                 <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                  Try clearing some filters or exploring another species.
+                  {mode === "favorites"
+                    ? "Tap the heart on any pet in the feed or grid to save it here for comparison."
+                    : "Try clearing some filters or exploring another species."}
                 </p>
                 {hasActiveFilters && (
                   <button onClick={clearFilters} className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-xs font-bold">
@@ -713,6 +791,8 @@ export default function PetsDiscoveryPage() {
                       muted={muted}
                       onToggleMute={() => setMuted((m) => !m)}
                       onEnquire={(p) => setEnquiryPet(p)}
+                      favorited={favIds.has(pet.id)}
+                      onToggleFavorite={toggleFavorite}
                     />
                   ))}
                 </div>
@@ -745,11 +825,22 @@ export default function PetsDiscoveryPage() {
                           loading="lazy"
                           className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                         />
-                        {pet.main_video && (
-                          <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md">
-                            <Play className="h-4 w-4 fill-white" />
-                          </div>
-                        )}
+                        <div className="absolute right-3 top-3 flex items-center gap-1.5">
+                          {pet.main_video && (
+                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md">
+                              <Play className="h-4 w-4 fill-white" />
+                            </div>
+                          )}
+                          <button
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(pet); }}
+                            className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md transition ${
+                              favIds.has(pet.id) ? "bg-rose-500 text-white" : "bg-black/60 text-white hover:bg-black/80"
+                            }`}
+                            aria-label={favIds.has(pet.id) ? "Remove from shortlist" : "Shortlist this pet"}
+                          >
+                            <Heart className={`h-4 w-4 ${favIds.has(pet.id) ? "fill-white" : ""}`} />
+                          </button>
+                        </div>
                         <div className="absolute left-3 top-3 flex items-center gap-1.5">
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${

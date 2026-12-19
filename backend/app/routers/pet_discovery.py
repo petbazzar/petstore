@@ -227,6 +227,7 @@ def discover_pets(
                        pt.name AS species_name, pt.slug AS species_slug, pt.image_url AS default_pet_image,
                        s.name AS shop_name, s.locality AS shop_locality, s.city AS shop_city,
                        s.phone AS shop_phone, s.rating AS shop_rating, s.status AS shop_status,
+                       (SELECT COUNT(*) FROM pet_favorites pf WHERE pf.listing_id = pl.id) AS favorites_count,
                        (SELECT COALESCE(json_agg(m ORDER BY m.is_primary DESC, m.display_order ASC, m.id ASC), '[]'::json)
                         FROM pet_listing_media m
                         WHERE m.listing_id = pl.id) AS media_json
@@ -367,6 +368,77 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate):
 
 
 # =============================================================================
+# CUSTOMER FAVORITES / SHORTLIST
+# =============================================================================
+def _ensure_favorites_table(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pet_favorites (
+            id SERIAL PRIMARY KEY,
+            user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            listing_id INT NOT NULL REFERENCES pet_listings(id) ON DELETE CASCADE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (user_id, listing_id)
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS pet_favorites_listing ON pet_favorites (listing_id)")
+
+
+@router.get("/pets/favorites")
+def list_my_favorite_pets(user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            _ensure_favorites_table(cur)
+            cur.execute(
+                """
+                SELECT pl.*, b.name AS breed_name, b.slug AS breed_slug,
+                       pt.name AS species_name, pt.slug AS species_slug, pt.image_url AS default_pet_image,
+                       s.name AS shop_name, s.locality AS shop_locality, s.city AS shop_city,
+                       s.phone AS shop_phone, pf.created_at AS favorited_at,
+                       (SELECT COUNT(*) FROM pet_favorites pfc WHERE pfc.listing_id = pl.id) AS favorites_count,
+                       (SELECT COALESCE(json_agg(m ORDER BY m.is_primary DESC, m.display_order ASC, m.id ASC), '[]'::json)
+                        FROM pet_listing_media m
+                        WHERE m.listing_id = pl.id) AS media_json
+                FROM pet_favorites pf
+                JOIN pet_listings pl ON pl.id = pf.listing_id
+                JOIN breeds b ON b.id = pl.breed_id
+                JOIN pet_types pt ON pt.id = pl.pet_type_id
+                JOIN shops s ON s.id = pl.shop_id
+                WHERE pf.user_id = %s
+                ORDER BY pf.created_at DESC
+                """,
+                (user["id"],),
+            )
+            rows = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
+            return {"pets": rows, "favorite_ids": [r["id"] for r in rows]}
+
+
+@router.post("/pets/{listing_id}/favorite")
+def toggle_pet_favorite(listing_id: int, user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            _ensure_favorites_table(cur)
+            cur.execute("SELECT id FROM pet_listings WHERE id = %s", (listing_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+            cur.execute(
+                "DELETE FROM pet_favorites WHERE user_id = %s AND listing_id = %s RETURNING id",
+                (user["id"], listing_id),
+            )
+            removed = cur.fetchone() is not None
+            if not removed:
+                cur.execute(
+                    "INSERT INTO pet_favorites (user_id, listing_id) VALUES (%s, %s) ON CONFLICT (user_id, listing_id) DO NOTHING",
+                    (user["id"], listing_id),
+                )
+            cur.execute("SELECT COUNT(*) AS c FROM pet_favorites WHERE listing_id = %s", (listing_id,))
+            count = cur.fetchone()["c"]
+            conn.commit()
+            return {"favorited": not removed, "favorites_count": count}
+
+
+# =============================================================================
 # SHOP PORTAL: MY PETS LISTINGS, SUPABASE STORAGE MEDIA UPLOAD & BREED REQUESTS
 # =============================================================================
 def _get_owner_shop(cur, user_id: int) -> dict:
@@ -439,7 +511,9 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
             cur.execute(
                 """
                 SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
-                       pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                       pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone,
+                       (SELECT COUNT(*) FROM pet_favorites pf WHERE pf.listing_id = pl.id) AS favorites_count,
+                       (SELECT COUNT(*) FROM pet_enquiries pe WHERE pe.listing_id = pl.id) AS enquiries_count
                 FROM pet_listings pl
                 JOIN breeds b ON b.id = pl.breed_id
                 JOIN pet_types pt ON pt.id = pl.pet_type_id
@@ -458,6 +532,8 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
                 "sold": sum(1 for x in listings if x["availability_status"] == "sold"),
                 "pending_approval": sum(1 for x in listings if x["approval_status"] == "pending_approval"),
                 "rejected": sum(1 for x in listings if x["approval_status"] in ("rejected", "modifications_requested")),
+                "total_favorites": sum(int(x.get("favorites_count") or 0) for x in listings),
+                "total_views": sum(int(x.get("views_count") or 0) for x in listings),
             }
 
             cur.execute(

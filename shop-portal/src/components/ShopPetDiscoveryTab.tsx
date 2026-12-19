@@ -317,12 +317,14 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
           { label: "Total Listings", val: st.total || 0 },
           { label: "Available Live", val: st.available || 0, cls: "text-emerald-700" },
           { label: "Reserved", val: st.reserved || 0, cls: "text-amber-700" },
           { label: "Sold (History)", val: st.sold || 0, cls: "text-neutral-600" },
+          { label: "Profile Views", val: st.total_views || 0, cls: "text-blue-700" },
+          { label: "Shortlisted ❤", val: st.total_favorites || 0, cls: "text-rose-600" },
         ].map((k) => (
           <div key={k.label} className="pb-card p-3.5">
             <div className="text-[11px] font-bold opacity-65">{k.label}</div>
@@ -398,6 +400,11 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                       : `₹${Number(pet.price_inr).toLocaleString("en-IN")}`}
                     {" · "}
                     {(pet.media || []).length} media item(s)
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-semibold opacity-75">
+                    <span>{pet.views_count || 0} views</span>
+                    <span className="text-rose-600">{pet.favorites_count || 0} customer{pet.favorites_count === 1 ? "" : "s"} shortlisted</span>
+                    <span>{pet.enquiries_count || 0} enquiries</span>
                   </div>
                   {pet.admin_review_notes && (
                     <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">

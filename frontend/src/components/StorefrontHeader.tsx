@@ -10,7 +10,6 @@ import {
   User as UserIcon,
   Menu,
   X,
-  Store,
   ShieldCheck,
   Heart,
   Sparkles,
@@ -52,7 +51,7 @@ export function StorefrontHeader() {
   const navItems = [
     { href: "/", label: "Home" },
     { href: "/products", label: "Shop All" },
-    { href: "/pets", label: "Pets", icon: PlayCircle },
+    { href: "/pets", label: "Pet World", icon: PlayCircle },
     { href: "/products?pet=dogs", label: "Dogs" },
     { href: "/products?pet=cats", label: "Cats" },
     { href: "/services", label: "Services", icon: Sparkles },
@@ -72,16 +71,6 @@ export function StorefrontHeader() {
             <span className="font-medium">
               Madurai Multi-Vendor Pet Marketplace &middot; Cash on Delivery Available
             </span>
-          </div>
-          <div className="hidden items-center gap-4 md:flex">
-            <a
-              href={process.env.NEXT_PUBLIC_SHOP_PORTAL_URL || "http://localhost:3001"}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1 hover:underline"
-            >
-              <Store className="h-3.5 w-3.5" /> Sell on PawBazaar
-            </a>
           </div>
         </div>
       </div>
@@ -356,18 +345,6 @@ export function StorefrontHeader() {
             ))}
           </div>
 
-          <div className="mt-3 flex gap-2 border-t pt-3" style={{ borderColor: "var(--pb-border)" }}>
-            <a
-              href={process.env.NEXT_PUBLIC_SHOP_PORTAL_URL || "http://localhost:3001"}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => setMobileOpen(false)}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold"
-              style={{ borderColor: "var(--pb-border)" }}
-            >
-              <Store className="h-3.5 w-3.5" /> Sell on PawBazaar
-            </a>
-          </div>
         </div>
       )}
     </header>
