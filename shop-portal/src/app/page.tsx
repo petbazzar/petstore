@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Package,
@@ -36,6 +36,56 @@ import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { MobileLogin } from "@/components/MobileLogin";
 
 type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
+
+const PAGE_SIZES = { listings: 15, master: 20, movements: 15, orders: 10 } as const;
+
+function Pager({
+  page,
+  pageSize,
+  total,
+  onPage,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (p: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (total <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(total, page * pageSize);
+  return (
+    <div
+      className="flex items-center justify-between border-t px-5 py-3 text-xs"
+      style={{ borderColor: "var(--pb-border)" }}
+    >
+      <span style={{ color: "var(--pb-on-surface-muted)" }}>
+        Showing {start}&ndash;{end} of {total}
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+          className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          Prev
+        </button>
+        <span className="px-1 font-semibold">
+          Page {page} of {pages}
+        </span>
+        <button
+          disabled={page >= pages}
+          onClick={() => onPage(page + 1)}
+          className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
 
 interface ListingModalTarget {
   mode: "create" | "edit";
@@ -106,12 +156,27 @@ export default function ShopPortalPage() {
   const [movements, setMovements] = useState<any[]>([]);
   const [masterVariants, setMasterVariants] = useState<any[]>([]);
   const [masterQ, setMasterQ] = useState("");
+  const [masterPetId, setMasterPetId] = useState<number | null>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [orderFilter, setOrderFilter] = useState<string>("all");
   const [orderSearch, setOrderSearch] = useState<string>("");
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [customData, setCustomData] = useState<any>({ requests: [], pet_types: [], categories: [] });
   const [loading, setLoading] = useState(true);
+
+  // Server-side pagination state (per list)
+  const [listingsPage, setListingsPage] = useState(1);
+  const [listingsTotal, setListingsTotal] = useState(0);
+  const [masterPage, setMasterPage] = useState(1);
+  const [masterTotal, setMasterTotal] = useState(0);
+  const [movePage, setMovePage] = useState(1);
+  const [moveTotal, setMoveTotal] = useState(0);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersTotal, setOrdersTotal] = useState(0);
+  const [orderCounts, setOrderCounts] = useState<Record<string, number>>({});
+  const [tabLoading, setTabLoading] = useState(false);
+  const coreLoaded = useRef(false);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Add / Update Listing Modal (Store-Only Pricing!)
   const [modalTarget, setModalTarget] = useState<ListingModalTarget | null>(null);
@@ -145,57 +210,122 @@ export default function ShopPortalPage() {
 
   const isAllowed = user && !user.needs_shop_onboarding && (user.role === "shop_owner" || user.role === "admin");
 
-  const loadAll = async () => {
-    if (!isAllowed) {
-      setLoading(false);
-      return;
+  // Core config always loaded once (sidebar badges, delivery/services settings)
+  const loadCore = async () => {
+    const [d, sv, dc] = await Promise.all([
+      apiFetch("/api/shop/dashboard"),
+      apiFetch("/api/shop/service-settings"),
+      apiFetch("/api/shop/delivery-config").catch(() => null),
+    ]);
+    setDashboard(d);
+    setMaxKm(Number(d.shop.max_delivery_km));
+    setFreeAbove(Number(d.shop.free_delivery_above_inr));
+    setSlabs(d.delivery_slabs || []);
+    if (sv?.settings) {
+      setSvcSettings({
+        ...sv.settings,
+        pickup_drop_per_km_inr: String(sv.settings.pickup_drop_per_km_inr ?? 0),
+      });
     }
-    setLoading(true);
+    setSvcPackages(sv?.packages || []);
+    if (dc) {
+      setDelEnabled(Boolean(dc.delivery_enabled));
+      setDelMode(dc.delivery_mode || "radius");
+      setDelMinOrder(Number(dc.min_order_inr || 0));
+      setDelEta(dc.default_eta_label || "Same Day");
+      setDelPincodes((dc.serviceable_pincodes || []).join(", "));
+      setDelExcluded((dc.excluded_pincodes || []).join(", "));
+    }
+  };
+
+  const fetchListings = async (page = listingsPage, size: number = PAGE_SIZES.listings) => {
+    const res = await apiFetch(`/api/shop/listings?page=${page}&page_size=${size}`);
+    setListings(res.listings || []);
+    setListingsTotal(res.total || 0);
+  };
+
+  const fetchMaster = async (q = masterQ, petId = masterPetId, page = masterPage) => {
+    const res = await apiFetch(
+      `/api/shop/master-catalog?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}&page=${page}&page_size=${PAGE_SIZES.master}`
+    );
+    setMasterVariants(res.variants || []);
+    setMasterTotal(res.total || 0);
+  };
+
+  const fetchMovements = async (page = movePage) => {
+    const res = await apiFetch(`/api/shop/stock-movements?page=${page}&page_size=${PAGE_SIZES.movements}`);
+    setMovements(res.movements || []);
+    setMoveTotal(res.total || 0);
+  };
+
+  const fetchOrders = async (page = ordersPage, status = orderFilter, q = orderSearch) => {
+    const res = await apiFetch(
+      `/api/shop/orders?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}&page=${page}&page_size=${PAGE_SIZES.orders}`
+    );
+    setOrders(res.orders || []);
+    setOrdersTotal(res.total || 0);
+    setOrderCounts(res.counts || {});
+  };
+
+  const fetchCustom = async () => {
+    setCustomData(await apiFetch("/api/shop/custom-requests"));
+  };
+
+  // Lazy per-tab data: each tab fetches only what it renders, on demand.
+  const loadTabData = async (t: ShopTab) => {
+    setTabLoading(true);
     try {
-      const [d, l, m, o, cr, mc, sv, dc] = await Promise.all([
-        apiFetch("/api/shop/dashboard"),
-        apiFetch("/api/shop/listings"),
-        apiFetch("/api/shop/stock-movements"),
-        apiFetch("/api/shop/orders"),
-        apiFetch("/api/shop/custom-requests"),
-        apiFetch(`/api/shop/master-catalog?q=${encodeURIComponent(masterQ)}`),
-        apiFetch("/api/shop/service-settings"),
-        apiFetch("/api/shop/delivery-config").catch(() => null),
-      ]);
-      setDashboard(d);
-      setMaxKm(Number(d.shop.max_delivery_km));
-      setFreeAbove(Number(d.shop.free_delivery_above_inr));
-      setSlabs(d.delivery_slabs || []);
-      setListings(l.listings || []);
-      setMovements(m.movements || []);
-      setOrders(o.orders || []);
-      setCustomData(cr);
-      setMasterVariants(mc.variants || []);
-      if (sv?.settings) {
-        setSvcSettings({
-          ...sv.settings,
-          pickup_drop_per_km_inr: String(sv.settings.pickup_drop_per_km_inr ?? 0),
-        });
-      }
-      setSvcPackages(sv?.packages || []);
-      if (dc) {
-        setDelEnabled(Boolean(dc.delivery_enabled));
-        setDelMode(dc.delivery_mode || "radius");
-        setDelMinOrder(Number(dc.min_order_inr || 0));
-        setDelEta(dc.default_eta_label || "Same Day");
-        setDelPincodes((dc.serviceable_pincodes || []).join(", "));
-        setDelExcluded((dc.excluded_pincodes || []).join(", "));
+      switch (t) {
+        case "overview":
+          await fetchListings(1, 6); // low-stock rows sort first server-side
+          break;
+        case "catalog":
+          await Promise.all([fetchMaster(), fetchCustom()]); // custom gives pet_types for filter chips
+          break;
+        case "inventory":
+          await Promise.all([fetchListings(), fetchMovements()]);
+          break;
+        case "orders":
+          await fetchOrders();
+          break;
+        case "custom":
+          await fetchCustom();
+          break;
+        default:
+          break;
       }
     } catch (e) {
       console.error(e);
     } finally {
-      setLoading(false);
+      setTabLoading(false);
     }
   };
 
+  const refreshAll = async () => {
+    await Promise.all([loadCore(), loadTabData(tab)]);
+  };
+
   useEffect(() => {
-    loadAll();
+    if (!isAllowed) {
+      setLoading(false);
+      return;
+    }
+    (async () => {
+      setLoading(true);
+      try {
+        await Promise.all([loadCore(), loadTabData(tab)]);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        coreLoaded.current = true;
+        setLoading(false);
+      }
+    })();
   }, [user]);
+
+  useEffect(() => {
+    if (isAllowed && coreLoaded.current) loadTabData(tab);
+  }, [tab]);
 
   const handleOnboardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -241,7 +371,7 @@ export default function ShopPortalPage() {
         }),
       });
       showToast("Shop capabilities & pickup/drop settings saved!");
-      await loadAll();
+      await refreshAll();
     } finally {
       setSavingSvcSettings(false);
     }
@@ -259,7 +389,7 @@ export default function ShopPortalPage() {
     });
     setNewPkg({ ...newPkg, variant_name: "", description: "", price_inr: "" });
     showToast("Service variant published to storefront!");
-    await loadAll();
+    await refreshAll();
   };
 
   const toggleServicePackage = async (pkg: any) => {
@@ -268,19 +398,60 @@ export default function ShopPortalPage() {
       body: JSON.stringify({ is_active: !pkg.is_active }),
     });
     showToast(pkg.is_active ? "Variant paused" : "Variant activated");
-    await loadAll();
+    await refreshAll();
   };
 
   const deleteServicePackage = async (pkgId: number) => {
     await apiFetch(`/api/shop/service-packages/${pkgId}`, { method: "DELETE" });
     showToast("Service variant removed");
-    await loadAll();
+    await refreshAll();
   };
 
-  const searchMaster = async (q: string) => {
+  const searchMaster = (q: string) => {
     setMasterQ(q);
-    const res = await apiFetch(`/api/shop/master-catalog?q=${encodeURIComponent(q)}`);
-    setMasterVariants(res.variants || []);
+    setMasterPage(1);
+    fetchMaster(q, masterPetId, 1);
+  };
+
+  const selectMasterPet = (petId: number | null) => {
+    setMasterPetId(petId);
+    setMasterPage(1);
+    fetchMaster(masterQ, petId, 1);
+  };
+
+  const goMasterPage = (p: number) => {
+    setMasterPage(p);
+    fetchMaster(masterQ, masterPetId, p);
+  };
+
+  const goListingsPage = (p: number) => {
+    setListingsPage(p);
+    fetchListings(p);
+  };
+
+  const goMovePage = (p: number) => {
+    setMovePage(p);
+    fetchMovements(p);
+  };
+
+  const goOrdersPage = (p: number) => {
+    setOrdersPage(p);
+    fetchOrders(p);
+  };
+
+  const changeOrderFilter = (status: string) => {
+    setOrderFilter(status);
+    setOrdersPage(1);
+    fetchOrders(1, status, orderSearch);
+  };
+
+  const changeOrderSearch = (q: string) => {
+    setOrderSearch(q);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setOrdersPage(1);
+      fetchOrders(1, orderFilter, q);
+    }, 300);
   };
 
   const openModalFromMaster = (v: any) => {
@@ -360,7 +531,7 @@ export default function ShopPortalPage() {
         showToast(`Listed ${modalTarget.productName} at ${formatINR(priceNum)} (${stockNum} in stock)`);
       }
       setModalTarget(null);
-      await loadAll();
+      await refreshAll();
     } catch (err: any) {
       setModalError(err.message || "Failed to save listing");
     } finally {
@@ -378,7 +549,7 @@ export default function ShopPortalPage() {
       }),
     });
     showToast("Stock updated & logged");
-    loadAll();
+    refreshAll();
   };
 
   const updateOrderStatus = async (orderId: number, status: string) => {
@@ -388,11 +559,14 @@ export default function ShopPortalPage() {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      if (orderFilter !== "all" && status !== "cancelled") {
-        setOrderFilter(status);
+      const nextFilter = orderFilter !== "all" && status !== "cancelled" ? status : orderFilter;
+      if (nextFilter !== orderFilter) {
+        setOrderFilter(nextFilter);
+        setOrdersPage(1);
       }
       showToast(`Order moved to ${status.replace(/_/g, " ")}`);
-      await loadAll();
+      await loadCore();
+      await fetchOrders(1, nextFilter, orderSearch);
     } finally {
       setUpdatingOrderId(null);
     }
@@ -418,7 +592,7 @@ export default function ShopPortalPage() {
     setCpBrand("");
     setCpDesc("");
     showToast("Submitted for Platform Admin approval");
-    loadAll();
+    refreshAll();
   };
 
   const saveDeliverySlabs = async (e: React.FormEvent) => {
@@ -437,7 +611,7 @@ export default function ShopPortalPage() {
       }),
     });
     showToast("Distance-based delivery charges saved!");
-    loadAll();
+    refreshAll();
   };
 
   const parsePincodes = (raw: string) =>
@@ -459,7 +633,7 @@ export default function ShopPortalPage() {
         }),
       });
       showToast("Delivery coverage settings saved!");
-      loadAll();
+      refreshAll();
     } catch (err: any) {
       showToast(err?.message || "Could not save delivery settings");
     } finally {
@@ -674,6 +848,9 @@ export default function ShopPortalPage() {
           <div className="h-64 animate-pulse rounded-2xl bg-neutral-200/70" />
         ) : (
           <>
+            {tabLoading && (
+              <div className="mb-4 h-1.5 w-full animate-pulse rounded-full" style={{ backgroundColor: "var(--pb-primary-soft)" }} />
+            )}
             {/* OVERVIEW TAB */}
             {tab === "overview" && (
               <div className="space-y-6">
@@ -756,7 +933,7 @@ export default function ShopPortalPage() {
               <div className="pb-card overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5" style={{ borderColor: "var(--pb-border)" }}>
                   <div>
-                    <h2 className="font-bold">Centrally Managed Master Catalog ({masterVariants.length} variants)</h2>
+                    <h2 className="font-bold">Centrally Managed Master Catalog ({masterTotal} variants)</h2>
                     <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                       Selling prices are set exclusively by your store. Click <strong>Add to Shop</strong> or <strong>Update Listing</strong> to set your price &amp; stock.
                     </p>
@@ -770,6 +947,36 @@ export default function ShopPortalPage() {
                       className="text-sm outline-none"
                     />
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
+                  <span className="mr-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+                    Pet:
+                  </span>
+                  <button
+                    onClick={() => selectMasterPet(null)}
+                    className="rounded-full border px-3 py-1 text-xs font-bold transition"
+                    style={
+                      masterPetId === null
+                        ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                        : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                    }
+                  >
+                    All Pets
+                  </button>
+                  {(customData.pet_types || []).map((pt: any) => (
+                    <button
+                      key={pt.id}
+                      onClick={() => selectMasterPet(pt.id)}
+                      className="rounded-full border px-3 py-1 text-xs font-bold transition"
+                      style={
+                        masterPetId === pt.id
+                          ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                          : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                      }
+                    >
+                      {pt.name}
+                    </button>
+                  ))}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -839,6 +1046,7 @@ export default function ShopPortalPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pager page={masterPage} pageSize={PAGE_SIZES.master} total={masterTotal} onPage={goMasterPage} />
               </div>
             )}
 
@@ -847,7 +1055,7 @@ export default function ShopPortalPage() {
               <div className="space-y-6">
                 <div className="pb-card overflow-hidden">
                   <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                    Your Store Listings ({listings.length})
+                    Your Store Listings ({listingsTotal})
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -929,12 +1137,13 @@ export default function ShopPortalPage() {
                       </tbody>
                     </table>
                   </div>
+                  <Pager page={listingsPage} pageSize={PAGE_SIZES.listings} total={listingsTotal} onPage={goListingsPage} />
                 </div>
 
                 <div className="pb-card overflow-hidden">
                   <div className="flex items-center gap-2 border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
                     <History className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
-                    Stock Movement History
+                    Stock Movement History{moveTotal > 0 ? ` (${moveTotal})` : ""}
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
@@ -948,7 +1157,7 @@ export default function ShopPortalPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
-                        {movements.slice(0, 15).map((m) => (
+                        {movements.map((m) => (
                           <tr key={m.id}>
                             <td className="px-5 py-3 font-semibold">{m.product_name} ({m.variant_label})</td>
                             <td className={`px-5 py-3 font-bold ${m.change_qty >= 0 ? "text-green-700" : "text-red-600"}`}>
@@ -962,6 +1171,7 @@ export default function ShopPortalPage() {
                       </tbody>
                     </table>
                   </div>
+                  <Pager page={movePage} pageSize={PAGE_SIZES.movements} total={moveTotal} onPage={goMovePage} />
                 </div>
               </div>
             )}
@@ -981,10 +1191,10 @@ export default function ShopPortalPage() {
                 packed: { next: "out_for_delivery", label: "Dispatch (Out for Delivery)" },
                 out_for_delivery: { next: "delivered", label: "Mark Delivered & COD Collected" },
               };
-              const counts: Record<string, number> = { all: orders.length };
-              for (const o of orders) {
-                counts[o.status] = (counts[o.status] || 0) + 1;
-              }
+              const counts: Record<string, number> = {
+                ...orderCounts,
+                all: Object.values(orderCounts).reduce((a, b) => a + b, 0),
+              };
               const filterTabs = [
                 { key: "all", label: "All Orders" },
                 { key: "placed", label: "New / Placed" },
@@ -994,19 +1204,7 @@ export default function ShopPortalPage() {
                 { key: "delivered", label: "Delivered" },
                 { key: "cancelled", label: "Cancelled" },
               ];
-              const filteredOrders = orders.filter((o) => {
-                if (orderFilter !== "all" && o.status !== orderFilter) return false;
-                if (orderSearch.trim()) {
-                  const needle = orderSearch.toLowerCase();
-                  const hit =
-                    String(o.order_number || "").toLowerCase().includes(needle) ||
-                    String(o.customer_name || "").toLowerCase().includes(needle) ||
-                    String(o.customer_phone || "").toLowerCase().includes(needle) ||
-                    String(o.delivery_locality || "").toLowerCase().includes(needle);
-                  if (!hit) return false;
-                }
-                return true;
-              });
+              const filteredOrders = orders;
 
               return (
                 <div className="space-y-5">
@@ -1023,7 +1221,7 @@ export default function ShopPortalPage() {
                         </span>
                       </div>
                       <button
-                        onClick={() => setOrderFilter("placed")}
+                        onClick={() => changeOrderFilter("placed")}
                         className="rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
                       >
                         View New Orders
@@ -1041,7 +1239,7 @@ export default function ShopPortalPage() {
                           return (
                             <button
                               key={ft.key}
-                              onClick={() => setOrderFilter(ft.key)}
+                              onClick={() => changeOrderFilter(ft.key)}
                               className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition"
                               style={
                                 active
@@ -1072,13 +1270,13 @@ export default function ShopPortalPage() {
                           <Search className="mr-2 h-3.5 w-3.5 opacity-50" />
                           <input
                             value={orderSearch}
-                            onChange={(e) => setOrderSearch(e.target.value)}
+                            onChange={(e) => changeOrderSearch(e.target.value)}
                             placeholder="Order #, customer, phone..."
                             className="w-44 text-xs outline-none"
                           />
                         </div>
                         <button
-                          onClick={loadAll}
+                          onClick={refreshAll}
                           className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
                           style={{ borderColor: "var(--pb-border)" }}
                         >
@@ -1238,6 +1436,12 @@ export default function ShopPortalPage() {
                         </div>
                       );
                     })
+                  )}
+
+                  {ordersTotal > PAGE_SIZES.orders && (
+                    <div className="pb-card overflow-hidden">
+                      <Pager page={ordersPage} pageSize={PAGE_SIZES.orders} total={ordersTotal} onPage={goOrdersPage} />
+                    </div>
                   )}
                 </div>
               );

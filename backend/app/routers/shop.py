@@ -1,6 +1,6 @@
 import re
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from app.db import get_db
 from app.cache import cache
@@ -61,16 +61,38 @@ def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
 
 
 @router.get("/master-catalog")
-def search_master_catalog(q: Optional[str] = None, user: dict = Depends(require_role("shop_owner", "admin"))):
+def search_master_catalog(
+    q: Optional[str] = None,
+    pet_type_id: Optional[int] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             where = ["mp.is_active = TRUE", "pv.is_active = TRUE"]
-            params = [shop["id"]]
+            params: list = []
             if q:
                 where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR pv.sku ILIKE %s)")
                 like = f"%{q}%"
                 params.extend([like, like, like])
+            if pet_type_id:
+                where.append("mp.pet_type_id = %s")
+                params.append(pet_type_id)
+            where_sql = " AND ".join(where)
+
+            cur.execute(
+                f"""
+                SELECT COUNT(*) AS cnt
+                FROM product_variants pv
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                JOIN brands b ON b.id = mp.brand_id
+                WHERE {where_sql}
+                """,
+                params,
+            )
+            total = cur.fetchone()["cnt"]
 
             cur.execute(
                 f"""
@@ -85,19 +107,26 @@ def search_master_catalog(q: Optional[str] = None, user: dict = Depends(require_
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.shop_id = %s
-                WHERE {' AND '.join(where)}
+                WHERE {where_sql}
                 ORDER BY mp.name ASC, pv.weight_grams ASC
+                LIMIT %s OFFSET %s
                 """,
-                params,
+                [shop["id"], *params, page_size, (page - 1) * page_size],
             )
-            return {"variants": cur.fetchall()}
+            return {"variants": cur.fetchall(), "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/listings")
-def get_shop_listings(user: dict = Depends(require_role("shop_owner", "admin"))):
+def get_shop_listings(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(15, ge=1, le=100),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s", (shop["id"],))
+            total = cur.fetchone()["cnt"]
             cur.execute(
                 """
                 SELECT sl.*, pv.sku, pv.label AS variant_label, pv.mrp_inr,
@@ -110,10 +139,11 @@ def get_shop_listings(user: dict = Depends(require_role("shop_owner", "admin")))
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 WHERE sl.shop_id = %s
                 ORDER BY (sl.stock_qty <= sl.low_stock_threshold) DESC, sl.updated_at DESC
+                LIMIT %s OFFSET %s
                 """,
-                (shop["id"],),
+                (shop["id"], page_size, (page - 1) * page_size),
             )
-            return {"listings": cur.fetchall()}
+            return {"listings": cur.fetchall(), "total": total, "page": page, "page_size": page_size}
 
 
 class CreateListingRequest(BaseModel):
@@ -246,10 +276,16 @@ def adjust_stock(listing_id: int, body: AdjustStockRequest, user: dict = Depends
 
 
 @router.get("/stock-movements")
-def list_stock_movements(user: dict = Depends(require_role("shop_owner", "admin"))):
+def list_stock_movements(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(15, ge=1, le=100),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            cur.execute("SELECT COUNT(*) AS cnt FROM stock_movements WHERE shop_id = %s", (shop["id"],))
+            total = cur.fetchone()["cnt"]
             cur.execute(
                 """
                 SELECT sm.*, mp.name AS product_name, pv.label AS variant_label, pv.sku
@@ -259,33 +295,70 @@ def list_stock_movements(user: dict = Depends(require_role("shop_owner", "admin"
                 JOIN master_products mp ON mp.id = pv.master_product_id
                 WHERE sm.shop_id = %s
                 ORDER BY sm.created_at DESC
-                LIMIT 50
+                LIMIT %s OFFSET %s
                 """,
-                (shop["id"],),
+                (shop["id"], page_size, (page - 1) * page_size),
             )
-            return {"movements": cur.fetchall()}
+            return {"movements": cur.fetchall(), "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/orders")
-def shop_orders(user: dict = Depends(require_role("shop_owner", "admin"))):
+def shop_orders(
+    status: Optional[str] = None,
+    q: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+
             cur.execute(
-                """
+                "SELECT status, COUNT(*) AS cnt FROM orders WHERE shop_id = %s GROUP BY status",
+                (shop["id"],),
+            )
+            counts = {r["status"]: r["cnt"] for r in cur.fetchall()}
+
+            where = ["o.shop_id = %s"]
+            params: list = [shop["id"]]
+            if status and status != "all":
+                where.append("o.status = %s")
+                params.append(status)
+            if q:
+                where.append(
+                    "(o.order_number ILIKE %s OR u.full_name ILIKE %s OR o.customer_phone ILIKE %s OR o.delivery_locality ILIKE %s)"
+                )
+                like = f"%{q}%"
+                params.extend([like, like, like, like])
+            where_sql = " AND ".join(where)
+
+            cur.execute(
+                f"""
+                SELECT COUNT(*) AS cnt
+                FROM orders o JOIN users u ON u.id = o.customer_id
+                WHERE {where_sql}
+                """,
+                params,
+            )
+            total = cur.fetchone()["cnt"]
+
+            cur.execute(
+                f"""
                 SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
                 FROM orders o
                 JOIN users u ON u.id = o.customer_id
-                WHERE o.shop_id = %s
+                WHERE {where_sql}
                 ORDER BY o.created_at DESC
+                LIMIT %s OFFSET %s
                 """,
-                (shop["id"],),
+                [*params, page_size, (page - 1) * page_size],
             )
             orders = cur.fetchall()
             for o in orders:
                 cur.execute("SELECT * FROM order_items WHERE order_id = %s", (o["id"],))
                 o["items"] = cur.fetchall()
-            return {"orders": orders}
+            return {"orders": orders, "total": total, "counts": counts, "page": page, "page_size": page_size}
 
 
 class OrderStatusUpdate(BaseModel):

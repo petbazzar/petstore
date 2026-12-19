@@ -1,7 +1,7 @@
 import json
 import re
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from app.db import get_db
 from app.auth import require_role
@@ -93,9 +93,15 @@ def admin_taxonomy(user: dict = Depends(require_role("admin"))):
 
 
 @router.get("/products")
-def admin_products(user: dict = Depends(require_role("admin"))):
+def admin_products(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(15, ge=1, le=100),
+    user: dict = Depends(require_role("admin")),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS cnt FROM master_products")
+            total = cur.fetchone()["cnt"]
             cur.execute(
                 """
                 SELECT mp.*, b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name
@@ -104,7 +110,9 @@ def admin_products(user: dict = Depends(require_role("admin"))):
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
                 ORDER BY mp.created_at DESC
-                """
+                LIMIT %s OFFSET %s
+                """,
+                (page_size, (page - 1) * page_size),
             )
             products = cur.fetchall()
             for p in products:
@@ -120,7 +128,7 @@ def admin_products(user: dict = Depends(require_role("admin"))):
                     (p["id"],),
                 )
                 p["variants"] = cur.fetchall()
-            return {"products": products}
+            return {"products": products, "total": total, "page": page, "page_size": page_size}
 
 
 class CreateMasterProductRequest(BaseModel):
@@ -428,9 +436,15 @@ def reject_custom_request(req_id: int, body: RejectRequest, user: dict = Depends
 
 
 @router.get("/orders")
-def admin_orders(user: dict = Depends(require_role("admin"))):
+def admin_orders(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: dict = Depends(require_role("admin")),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS cnt FROM orders")
+            total = cur.fetchone()["cnt"]
             cur.execute(
                 """
                 SELECT o.*, s.name AS shop_name, u.full_name AS customer_name
@@ -438,10 +452,11 @@ def admin_orders(user: dict = Depends(require_role("admin"))):
                 JOIN shops s ON s.id = o.shop_id
                 JOIN users u ON u.id = o.customer_id
                 ORDER BY o.created_at DESC
-                LIMIT 50
-                """
+                LIMIT %s OFFSET %s
+                """,
+                (page_size, (page - 1) * page_size),
             )
-            return {"orders": cur.fetchall()}
+            return {"orders": cur.fetchall(), "total": total, "page": page, "page_size": page_size}
 
 
 # ---------------------------------------------------------------------------

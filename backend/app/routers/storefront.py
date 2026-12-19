@@ -123,8 +123,10 @@ def list_products(
     in_stock: bool = False,
     q: Optional[str] = None,
     sort: str = "featured",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(24, ge=1, le=60),
 ):
-    cache_key = f"storefront:products:{pet}:{category}:{brand}:{tag}:{min_price}:{max_price}:{in_stock}:{q}:{sort}"
+    cache_key = f"storefront:products:{pet}:{category}:{brand}:{tag}:{min_price}:{max_price}:{in_stock}:{q}:{sort}:{page}:{page_size}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -192,6 +194,25 @@ def list_products(
 
             cur.execute(
                 f"""
+                SELECT COUNT(*) AS cnt FROM (
+                    SELECT mp.id
+                    FROM master_products mp
+                    JOIN brands b ON b.id = mp.brand_id
+                    JOIN pet_types pt ON pt.id = mp.pet_type_id
+                    JOIN categories c ON c.id = mp.category_id
+                    JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
+                    LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
+                    WHERE {' AND '.join(where)}
+                    GROUP BY mp.id
+                    {having_sql}
+                ) t
+                """,
+                params + having_params,
+            )
+            total = cur.fetchone()["cnt"]
+
+            cur.execute(
+                f"""
                 SELECT
                     mp.id, mp.name, mp.slug, mp.description, mp.image_url, mp.tags, mp.is_featured,
                     b.name AS brand_name, b.slug AS brand_slug,
@@ -212,8 +233,9 @@ def list_products(
                 GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug
                 {having_sql}
                 ORDER BY {order_sql}
+                LIMIT %s OFFSET %s
                 """,
-                params + having_params,
+                [*params, *having_params, page_size, (page - 1) * page_size],
             )
             products = cur.fetchall()
 
@@ -302,6 +324,9 @@ def list_products(
 
             payload = {
                 "products": products,
+                "total": total,
+                "page": page,
+                "page_size": page_size,
                 "effective_pet": effective_pet,
                 "filters": {
                     "pet_types": pet_types,
@@ -761,9 +786,15 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
 
 
 @router.get("/orders/my")
-def my_orders(user: dict = Depends(get_current_user)):
+def my_orders(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(8, ge=1, le=50),
+    user: dict = Depends(get_current_user),
+):
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS cnt FROM orders WHERE customer_id = %s", (user["id"],))
+            total = cur.fetchone()["cnt"]
             cur.execute(
                 """
                 SELECT o.*, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
@@ -771,14 +802,15 @@ def my_orders(user: dict = Depends(get_current_user)):
                 JOIN shops s ON s.id = o.shop_id
                 WHERE o.customer_id = %s
                 ORDER BY o.created_at DESC
+                LIMIT %s OFFSET %s
                 """,
-                (user["id"],),
+                (user["id"], page_size, (page - 1) * page_size),
             )
             orders = cur.fetchall()
             for o in orders:
                 cur.execute("SELECT * FROM order_items WHERE order_id = %s", (o["id"],))
                 o["items"] = cur.fetchall()
-            return {"orders": orders}
+            return {"orders": orders, "total": total, "page": page, "page_size": page_size}
 
 
 # =============================================================================

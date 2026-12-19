@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -24,6 +24,56 @@ import { AdminPetDiscoveryTab } from "@/components/AdminPetDiscoveryTab";
 
 type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders";
 
+const PAGE_SIZES = { products: 15, orders: 20 } as const;
+
+function Pager({
+  page,
+  pageSize,
+  total,
+  onPage,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (p: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (total <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(total, page * pageSize);
+  return (
+    <div
+      className="flex items-center justify-between border-t px-5 py-3 text-xs"
+      style={{ borderColor: "var(--pb-border)" }}
+    >
+      <span style={{ color: "var(--pb-on-surface-muted)" }}>
+        Showing {start}&ndash;{end} of {total}
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+          className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          Prev
+        </button>
+        <span className="px-1 font-semibold">
+          Page {page} of {pages}
+        </span>
+        <button
+          disabled={page >= pages}
+          onClick={() => onPage(page + 1)}
+          className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
+          style={{ borderColor: "var(--pb-border)" }}
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminPortalPage() {
   const { user, login, logout, showToast } = useApp();
   const [tab, setTab] = useState<AdminTab>("approvals");
@@ -43,6 +93,13 @@ export default function AdminPortalPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [prodPage, setProdPage] = useState(1);
+  const [prodTotal, setProdTotal] = useState(0);
+  const [ordPage, setOrdPage] = useState(1);
+  const [ordTotal, setOrdTotal] = useState(0);
+  const [tabLoading, setTabLoading] = useState(false);
+  const coreLoaded = useRef(false);
+
   const [linkChoice, setLinkChoice] = useState<Record<number, number>>({});
 
   // Create Master Product form (Store-Only Pricing: Ref MRP is optional)
@@ -57,37 +114,91 @@ export default function AdminPortalPage() {
 
   const isAdmin = user && user.role === "admin";
 
-  const loadAll = async () => {
+  // Core always loaded once (sidebar badges); tab data fetched on demand.
+  const loadCore = async () => {
+    setDashboard(await apiFetch("/api/admin/dashboard"));
+  };
+
+  const fetchProducts = async (page = prodPage) => {
+    const res = await apiFetch(`/api/admin/products?page=${page}&page_size=${PAGE_SIZES.products}`);
+    setProducts(res.products || []);
+    setProdTotal(res.total || 0);
+  };
+
+  const fetchOrders = async (page = ordPage) => {
+    const res = await apiFetch(`/api/admin/orders?page=${page}&page_size=${PAGE_SIZES.orders}`);
+    setOrders(res.orders || []);
+    setOrdTotal(res.total || 0);
+  };
+
+  const fetchTaxonomy = async () => {
+    if (!taxonomy) setTaxonomy(await apiFetch("/api/admin/taxonomy"));
+  };
+
+  const loadTabData = async (t: AdminTab) => {
+    setTabLoading(true);
+    try {
+      switch (t) {
+        case "approvals":
+          setCprData(await apiFetch("/api/admin/custom-requests"));
+          break;
+        case "products":
+          await Promise.all([fetchProducts(), fetchTaxonomy()]);
+          break;
+        case "taxonomy":
+          await fetchTaxonomy();
+          break;
+        case "shops":
+          setShops((await apiFetch("/api/admin/shops")).shops || []);
+          break;
+        case "orders":
+          await fetchOrders();
+          break;
+        default:
+          break;
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setTabLoading(false);
+    }
+  };
+
+  const refreshAll = async () => {
+    await Promise.all([loadCore(), loadTabData(tab)]);
+  };
+
+  const goProdPage = (p: number) => {
+    setProdPage(p);
+    fetchProducts(p);
+  };
+
+  const goOrdPage = (p: number) => {
+    setOrdPage(p);
+    fetchOrders(p);
+  };
+
+  useEffect(() => {
     if (!isAdmin) {
       setLoading(false);
       return;
     }
-    setLoading(true);
-    try {
-      const [d, cr, p, t, s, o] = await Promise.all([
-        apiFetch("/api/admin/dashboard"),
-        apiFetch("/api/admin/custom-requests"),
-        apiFetch("/api/admin/products"),
-        apiFetch("/api/admin/taxonomy"),
-        apiFetch("/api/admin/shops"),
-        apiFetch("/api/admin/orders"),
-      ]);
-      setDashboard(d);
-      setCprData(cr);
-      setProducts(p.products || []);
-      setTaxonomy(t);
-      setShops(s.shops || []);
-      setOrders(o.orders || []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
+    (async () => {
+      setLoading(true);
+      try {
+        await Promise.all([loadCore(), loadTabData(tab)]);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        coreLoaded.current = true;
+        setLoading(false);
+      }
+    })();
+  }, [user]);
 
   useEffect(() => {
-    loadAll();
-  }, [user]);
+    if (isAdmin && coreLoaded.current) loadTabData(tab);
+  }, [tab]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,7 +227,7 @@ export default function AdminPortalPage() {
       }),
     });
     showToast("Outcome 1 complete: Linked to Master Variant & published shop offer!");
-    loadAll();
+    refreshAll();
   };
 
   const handleApproveCreate = async (reqId: number) => {
@@ -127,7 +238,7 @@ export default function AdminPortalPage() {
       }),
     });
     showToast("Outcome 2 complete: New Master Product & Variant created & published!");
-    loadAll();
+    refreshAll();
   };
 
   const handleReject = async (reqId: number) => {
@@ -136,7 +247,7 @@ export default function AdminPortalPage() {
       body: JSON.stringify({ admin_notes: "Please verify brand packaging details" }),
     });
     showToast("Custom request rejected");
-    loadAll();
+    refreshAll();
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
@@ -159,7 +270,7 @@ export default function AdminPortalPage() {
     setNewSku("");
     setNewMrp("0");
     showToast("Master product created! Shops can now list it with their own prices.");
-    loadAll();
+    refreshAll();
   };
 
   const updateShopStatus = async (shopId: number, status: string) => {
@@ -168,7 +279,7 @@ export default function AdminPortalPage() {
       body: JSON.stringify({ status }),
     });
     showToast(`Shop status changed to ${status}`);
-    loadAll();
+    refreshAll();
   };
 
   if (!isAdmin) {
@@ -310,6 +421,9 @@ export default function AdminPortalPage() {
           <div className="h-64 animate-pulse rounded-2xl bg-neutral-200/70" />
         ) : (
           <>
+            {tabLoading && (
+              <div className="mb-4 h-1.5 w-full animate-pulse rounded-full" style={{ backgroundColor: "var(--pb-primary-soft)" }} />
+            )}
             {tab === "dashboard" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -481,7 +595,7 @@ export default function AdminPortalPage() {
 
                 <div className="pb-card overflow-hidden">
                   <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                    Master Products ({products.length})
+                    Master Products ({prodTotal})
                   </div>
                   <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
                     {products.map((p) => (
@@ -505,6 +619,7 @@ export default function AdminPortalPage() {
                       </div>
                     ))}
                   </div>
+                  <Pager page={prodPage} pageSize={PAGE_SIZES.products} total={prodTotal} onPage={goProdPage} />
                 </div>
               </div>
             )}
@@ -619,6 +734,7 @@ export default function AdminPortalPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pager page={ordPage} pageSize={PAGE_SIZES.orders} total={ordTotal} onPage={goOrdPage} />
               </div>
             )}
           </>
