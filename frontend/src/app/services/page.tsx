@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { LocationGate } from "@/components/LocationModal";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
@@ -81,6 +82,7 @@ export default function ServicesPage() {
       setAuthModalOpen(true);
       return;
     }
+    if (!locality) return;
     setConfirmedBooking(null);
     setCustomerPhone(user.phone || "");
     setCustomerAddress(locality.name);
@@ -89,7 +91,7 @@ export default function ServicesPage() {
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingDraft) return;
+    if (!bookingDraft || !locality) return;
     if (!customerPhone.trim()) {
       showToast("Please enter your contact phone number");
       return;
@@ -130,6 +132,10 @@ export default function ServicesPage() {
   };
 
   useEffect(() => {
+    if (!locality) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const params = new URLSearchParams({
       pet: selectedPet,
@@ -153,6 +159,18 @@ export default function ServicesPage() {
   }, [selectedPet, serviceType, locality]);
 
   const activePetObj = petTypes.find((p) => p.slug === selectedPet);
+
+  if (!locality) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <StorefrontHeader />
+        <main className="flex-1 px-4 py-12">
+          <LocationGate message="Set your location to see nearby grooming, hostel, and vet services with exact pickup distance." />
+        </main>
+        <StorefrontFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col">

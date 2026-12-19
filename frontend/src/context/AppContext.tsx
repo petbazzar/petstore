@@ -49,11 +49,13 @@ interface AppContextValue {
   requestOtp: (phone: string) => Promise<{ challenge_id: string; resend_after: number }>;
   verifyOtp: (challengeId: string, otp: string, fullName?: string) => Promise<User>;
   logout: () => void;
-  locality: Locality;
+  locality: Locality | null;
   localities: Locality[];
   setLocality: (loc: Locality) => void;
   detectCurrentLocation: () => Promise<Locality | null>;
   locatingGps: boolean;
+  locationModalOpen: boolean;
+  setLocationModalOpen: (open: boolean) => void;
   cart: CartItem[];
   addToCart: (item: Omit<CartItem, "quantity">, qty?: number) => void;
   updateCartQty: (listingId: number, qty: number) => void;
@@ -66,22 +68,16 @@ interface AppContextValue {
   showToast: (msg: string) => void;
 }
 
-const DEFAULT_LOCALITY: Locality = {
-  name: "Anna Nagar, Madurai",
-  pincode: "625020",
-  lat: 9.9252,
-  lng: 78.149,
-};
-
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [localities, setLocalities] = useState<Locality[]>([DEFAULT_LOCALITY]);
-  const [locality, setLocalityState] = useState<Locality>(DEFAULT_LOCALITY);
+  const [localities, setLocalities] = useState<Locality[]>([]);
+  const [locality, setLocalityState] = useState<Locality | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -92,11 +88,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    let hasLocation = false;
     const savedLoc = localStorage.getItem("pb_locality");
     if (savedLoc) {
       try {
         setLocalityState(JSON.parse(savedLoc));
+        hasLocation = true;
       } catch {}
+    }
+    if (!hasLocation) {
+      setLocationModalOpen(true);
+      void detectCurrentLocation();
     }
     const savedCart = localStorage.getItem("pb_cart");
     if (savedCart) {
@@ -132,6 +134,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setLocality = (loc: Locality) => {
     setLocalityState(loc);
     localStorage.setItem("pb_locality", JSON.stringify(loc));
+    setLocationModalOpen(false);
     showToast(`Delivery location set to ${loc.name}`);
   };
 
@@ -180,6 +183,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const gpsLoc: Locality = { name: label, pincode, lat, lng, isGps: true };
       setLocalityState(gpsLoc);
       localStorage.setItem("pb_locality", JSON.stringify(gpsLoc));
+      setLocationModalOpen(false);
       showToast(`Using current GPS location: ${label}`);
       return gpsLoc;
     } catch (err: any) {
@@ -270,6 +274,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLocality,
         detectCurrentLocation,
         locatingGps,
+        locationModalOpen,
+        setLocationModalOpen,
         cart,
         addToCart,
         updateCartQty,

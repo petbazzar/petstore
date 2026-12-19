@@ -31,6 +31,7 @@ export default function CartPage() {
     locality,
     detectCurrentLocation,
     locatingGps,
+    setLocationModalOpen,
     setAuthModalOpen,
     showToast,
   } = useApp();
@@ -98,6 +99,10 @@ export default function CartPage() {
     e.preventDefault();
     if (!user) {
       setAuthModalOpen(true);
+      return;
+    }
+    if (!locality) {
+      setLocationModalOpen(true);
       return;
     }
     setError("");
@@ -301,11 +306,24 @@ export default function CartPage() {
                         className="rounded-xl border px-3.5 py-2.5 text-sm font-semibold"
                         style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
                       >
-                        <div>{locality.name}</div>
-                        <div className="mt-0.5 text-[11px] font-medium opacity-70">
-                          {locality.isGps ? "Exact GPS coordinates: " : "Coordinates: "}
-                          {locality.lat.toFixed(4)}, {locality.lng.toFixed(4)}
-                        </div>
+                        {locality ? (
+                          <>
+                            <div>{locality.name}</div>
+                            <div className="mt-0.5 text-[11px] font-medium opacity-70">
+                              {locality.isGps ? "Exact GPS coordinates: " : "Coordinates: "}
+                              {locality.lat.toFixed(4)}, {locality.lng.toFixed(4)}
+                            </div>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setLocationModalOpen(true)}
+                            className="w-full text-left font-bold hover:underline"
+                            style={{ color: "var(--pb-primary)" }}
+                          >
+                            Set your delivery location to continue
+                          </button>
+                        )}
                       </div>
                     </div>
 

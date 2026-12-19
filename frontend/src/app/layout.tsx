@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
 import { AuthModal } from "@/components/AuthModal";
+import { LocationModal } from "@/components/LocationModal";
 import { ThemeDrawer } from "@/components/ThemeDrawer";
 
 export const metadata: Metadata = {
@@ -29,6 +30,7 @@ export default function RootLayout({
         <AppProvider>
           {children}
           <AuthModal />
+          <LocationModal />
           <ThemeDrawer />
         </AppProvider>
       </body>

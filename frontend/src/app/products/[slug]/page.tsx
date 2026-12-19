@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { LocationGate } from "@/components/LocationModal";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
@@ -33,6 +34,7 @@ export default function ProductDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!locality) return;
     setLoading(true);
     apiFetch(`/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}`)
       .then((res) => {
@@ -46,6 +48,18 @@ export default function ProductDetailPage() {
   const product = data?.product;
   const variants = data?.variants || [];
   const activeVariant = variants[selectedVariantIdx];
+
+  if (!locality) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <StorefrontHeader />
+        <main className="flex-1 px-4 py-12">
+          <LocationGate message="Set your delivery location to see distance-based delivery options for this product." />
+        </main>
+        <StorefrontFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col">

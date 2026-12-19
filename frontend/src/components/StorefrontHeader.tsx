@@ -32,6 +32,7 @@ export function StorefrontHeader() {
     setLocality,
     detectCurrentLocation,
     locatingGps,
+    setLocationModalOpen,
     cartCount,
     setAuthModalOpen,
   } = useApp();
@@ -96,20 +97,20 @@ export function StorefrontHeader() {
         {/* Location Selector */}
         <div className="relative hidden md:block">
           <button
-            onClick={() => setLocOpen(!locOpen)}
+            onClick={() => (locality ? setLocOpen(!locOpen) : setLocationModalOpen(true))}
             className="flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition hover:border-[var(--pb-primary)]"
             style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
           >
             <MapPin className="h-4 w-4 shrink-0" style={{ color: "var(--pb-secondary)" }} />
             <div className="leading-tight">
               <div className="flex items-center gap-1 text-[10px] font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>
-                <span>{locality.isGps ? "GPS Location" : "Delivering to"}</span>
-                {locality.isGps && (
+                <span>{locality ? (locality.isGps ? "GPS Location" : "Delivering to") : "Location needed"}</span>
+                {locality?.isGps && (
                   <span className="rounded bg-green-100 px-1 text-[9px] font-bold text-green-800">EXACT KM</span>
                 )}
               </div>
               <div className="flex items-center gap-1 font-semibold">
-                <span className="max-w-[150px] truncate">{locality.name}</span>
+                <span className="max-w-[150px] truncate">{locality ? locality.name : "Set Location"}</span>
                 <ChevronDown className="h-3.5 w-3.5" />
               </div>
             </div>
@@ -150,10 +151,10 @@ export function StorefrontHeader() {
                     setLocOpen(false);
                   }}
                   className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
-                    loc.name === locality.name && !locality.isGps ? "font-bold" : "hover:bg-neutral-50"
+                    loc.name === locality?.name && !locality?.isGps ? "font-bold" : "hover:bg-neutral-50"
                   }`}
                   style={
-                    loc.name === locality.name && !locality.isGps
+                    loc.name === locality?.name && !locality?.isGps
                       ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
                       : {}
                   }
@@ -302,7 +303,7 @@ export function StorefrontHeader() {
               )}
             </button>
             <select
-              value={locality.isGps ? "__gps__" : locality.name}
+              value={locality ? (locality.isGps ? "__gps__" : locality.name) : ""}
               onChange={(e) => {
                 const found = localities.find((l) => l.name === e.target.value);
                 if (found) setLocality(found);
@@ -310,7 +311,12 @@ export function StorefrontHeader() {
               className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
               style={{ borderColor: "var(--pb-border)" }}
             >
-              {locality.isGps && <option value="__gps__">GPS: {locality.name}</option>}
+              {!locality && (
+                <option value="" disabled>
+                  Select delivery area
+                </option>
+              )}
+              {locality?.isGps && <option value="__gps__">GPS: {locality.name}</option>}
               {localities.map((l) => (
                 <option key={l.name} value={l.name}>
                   {l.name}
