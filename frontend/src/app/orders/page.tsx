@@ -5,8 +5,11 @@ import Link from "next/link";
 import { Package, Store, MapPin, Banknote, CheckCircle2, Clock } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { Pager } from "@/components/Pager";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+
+const PAGE_SIZE = 8;
 
 const STEPS = [
   { key: "placed", label: "Order Placed" },
@@ -19,6 +22,8 @@ const STEPS = [
 export default function OrdersPage() {
   const { user, setAuthModalOpen } = useApp();
   const [orders, setOrders] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -27,11 +32,14 @@ export default function OrdersPage() {
       return;
     }
     setLoading(true);
-    apiFetch("/api/orders/my")
-      .then((res) => setOrders(res.orders || []))
+    apiFetch(`/api/orders/my?page=${page}&page_size=${PAGE_SIZE}`)
+      .then((res) => {
+        setOrders(res.orders || []);
+        setTotal(res.total || 0);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [user]);
+  }, [user, page]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -162,6 +170,7 @@ export default function OrdersPage() {
                 </div>
               );
             })}
+            <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
           </div>
         )}
       </main>

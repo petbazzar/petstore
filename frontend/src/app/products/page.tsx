@@ -15,7 +15,10 @@ import {
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { Pager } from "@/components/Pager";
 import { apiFetch, formatINR } from "@/lib/api";
+
+const PAGE_SIZE = 24;
 
 const PRICE_PRESETS = [
   { label: "Any Price", min: "", max: "" },
@@ -45,6 +48,7 @@ function ProductsContent() {
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
 
   // Sync URL query params into state when navigating from Header links
   useEffect(() => {
@@ -56,6 +60,11 @@ function ProductsContent() {
     setTag(searchParams.get("tag") || "");
     setQ(searchParams.get("q") || "");
   }, [searchParams]);
+
+  // Any filter/sort change goes back to the first page
+  useEffect(() => {
+    setPage(1);
+  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, sort]);
 
   useEffect(() => {
     setLoading(true);
@@ -69,6 +78,8 @@ function ProductsContent() {
     if (inStockOnly) qs.set("in_stock", "true");
     if (q) qs.set("q", q);
     qs.set("sort", sort);
+    qs.set("page", String(page));
+    qs.set("page_size", String(PAGE_SIZE));
 
     apiFetch(`/api/storefront/products?${qs.toString()}`)
       .then((res) => {
@@ -80,7 +91,7 @@ function ProductsContent() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, sort]);
+  }, [pet, category, selectedBrands, tag, minPrice, maxPrice, inStockOnly, q, sort, page]);
 
   const selectPet = (newPet: string) => {
     setPet(newPet);
@@ -326,7 +337,7 @@ function ProductsContent() {
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
               {loading
                 ? "Loading catalog..."
-                : `${data?.products?.length || 0} products · Prices set independently by verified Madurai shops`}
+                : `${data?.total ?? data?.products?.length ?? 0} products · Prices set independently by verified Madurai shops`}
             </p>
           </div>
 
@@ -518,6 +529,9 @@ function ProductsContent() {
                 ))}
               </div>
             )}
+            {!loading && (
+              <Pager page={page} pageSize={PAGE_SIZE} total={data?.total || 0} onPage={setPage} />
+            )}
           </div>
         </div>
       </main>
@@ -539,7 +553,7 @@ function ProductsContent() {
                 Clear All
               </button>
               <button onClick={() => setMobileFilterOpen(false)} className="pb-btn-primary flex-1 rounded-xl py-2.5 text-xs font-bold">
-                Show {data?.products?.length || 0} Results
+                Show {data?.total ?? data?.products?.length ?? 0} Results
               </button>
             </div>
           </div>
