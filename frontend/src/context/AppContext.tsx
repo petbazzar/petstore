@@ -23,6 +23,32 @@ export interface Locality {
   isGps?: boolean;
 }
 
+function getClientKey(): string {
+  let key = localStorage.getItem("pb_client_key");
+  if (!key) {
+    key = `g_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    localStorage.setItem("pb_client_key", key);
+  }
+  return key;
+}
+
+function recordRecentLocation(loc: Locality) {
+  // Best-effort history for the location modal; logged-in users are tied to
+  // their account, guests to an opaque client key. Never overrides selection.
+  const token = localStorage.getItem("pb_token");
+  apiFetch("/api/locations/recent", {
+    method: "POST",
+    body: JSON.stringify({
+      name: loc.name,
+      pincode: loc.pincode || "",
+      lat: loc.lat,
+      lng: loc.lng,
+      is_gps: !!loc.isGps,
+      client_key: token ? undefined : getClientKey(),
+    }),
+  }).catch(() => {});
+}
+
 export interface CartItem {
   listing_id: number;
   variant_id: number;
@@ -135,6 +161,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLocalityState(loc);
     localStorage.setItem("pb_locality", JSON.stringify(loc));
     setLocationModalOpen(false);
+    recordRecentLocation(loc);
     showToast(`Delivery location set to ${loc.name}`);
   };
 
@@ -184,6 +211,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLocalityState(gpsLoc);
       localStorage.setItem("pb_locality", JSON.stringify(gpsLoc));
       setLocationModalOpen(false);
+      recordRecentLocation(gpsLoc);
       showToast(`Using current GPS location: ${label}`);
       return gpsLoc;
     } catch (err: any) {

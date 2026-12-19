@@ -442,3 +442,61 @@ CREATE TABLE IF NOT EXISTS pet_enquiries (
 CREATE INDEX IF NOT EXISTS idx_pet_listings_discovery ON pet_listings(approval_status, availability_status, pet_type_id, breed_id);
 CREATE INDEX IF NOT EXISTS idx_pet_listings_shop ON pet_listings(shop_id);
 CREATE INDEX IF NOT EXISTS idx_pet_listing_media_listing ON pet_listing_media(listing_id);
+
+-- ============================================================================
+-- Location discovery & delivery serviceability (see database/migrations/001)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS shop_delivery_settings (
+    shop_id INT PRIMARY KEY REFERENCES shops(id) ON DELETE CASCADE,
+    delivery_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    delivery_mode VARCHAR(10) NOT NULL DEFAULT 'radius'
+        CHECK (delivery_mode IN ('radius', 'pincode', 'both')),
+    min_order_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    default_eta_label VARCHAR(80) NOT NULL DEFAULT 'Same Day',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by_user_id INT REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS shop_serviceable_pincodes (
+    id SERIAL PRIMARY KEY,
+    shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    pincode VARCHAR(10) NOT NULL,
+    is_excluded BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (shop_id, pincode)
+);
+CREATE INDEX IF NOT EXISTS idx_serviceable_pincodes_shop ON shop_serviceable_pincodes(shop_id);
+CREATE INDEX IF NOT EXISTS idx_serviceable_pincodes_pin ON shop_serviceable_pincodes(pincode);
+
+CREATE TABLE IF NOT EXISTS customer_addresses (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label VARCHAR(60) NOT NULL DEFAULT 'Home',
+    address_line TEXT NOT NULL DEFAULT '',
+    locality VARCHAR(120) NOT NULL DEFAULT '',
+    city VARCHAR(80) NOT NULL DEFAULT 'Madurai',
+    pincode VARCHAR(10) NOT NULL DEFAULT '',
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_customer_addresses_user ON customer_addresses(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_addresses_default
+    ON customer_addresses(user_id) WHERE is_default;
+
+CREATE TABLE IF NOT EXISTS customer_recent_locations (
+    id SERIAL PRIMARY KEY,
+    user_id INT REFERENCES users(id) ON DELETE CASCADE,
+    client_key VARCHAR(80),
+    name VARCHAR(160) NOT NULL,
+    pincode VARCHAR(10) NOT NULL DEFAULT '',
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    is_gps BOOLEAN NOT NULL DEFAULT FALSE,
+    last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (user_id IS NOT NULL OR client_key IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_recent_locations_user ON customer_recent_locations(user_id, last_used_at DESC);
+CREATE INDEX IF NOT EXISTS idx_recent_locations_client ON customer_recent_locations(client_key, last_used_at DESC);

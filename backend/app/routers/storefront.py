@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from app.config import MADURAI_LOCALITIES
 from app.db import get_db, calc_distance_km, compute_delivery_quote
+from app.services.serviceability import serviceability_by_id, check_serviceability
 from app.cache import cache
 from app.auth import get_current_user
 
@@ -20,8 +21,9 @@ def list_localities():
 def storefront_home(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
+    pincode: str = Query(""),
 ):
-    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}"
+    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}:{pincode}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -74,16 +76,25 @@ def storefront_home(
 
             enriched_shops = []
             for s in shops:
-                dist = calc_distance_km(lat, lng, float(s["latitude"]), float(s["longitude"]))
-                quote = compute_delivery_quote(
-                    dist, float(s["max_delivery_km"]), float(s["free_delivery_above_inr"]), slabs_by_shop.get(s["id"], [])
-                )
+                res = check_serviceability(cur, s, lat, lng, pincode)
                 s_copy = dict(s)
-                s_copy["distance_km"] = dist
-                s_copy["delivery"] = quote
+                s_copy["distance_km"] = res["distance_km"]
+                s_copy["delivery"] = {
+                    "can_deliver": res["deliverable"],
+                    "distance_km": res["distance_km"],
+                    "delivery_charge_inr": res["delivery_fee_inr"],
+                    "estimated_time": res["estimated_time"],
+                    "reason": res["reason"],
+                    "min_order_inr": res.get("min_order_inr", 0),
+                    "delivery_mode": res.get("delivery_mode"),
+                    "max_delivery_km": float(s["max_delivery_km"]),
+                    "free_delivery_above_inr": float(s["free_delivery_above_inr"]),
+                }
+                s_copy["deliverable"] = res["deliverable"]
                 s_copy["slabs"] = slabs_by_shop.get(s["id"], [])
                 enriched_shops.append(s_copy)
-            enriched_shops.sort(key=lambda x: x["distance_km"])
+            # Deliverable shops first, then nearest — browsing never restricted
+            enriched_shops.sort(key=lambda x: (not x["deliverable"], x["distance_km"]))
 
             cur.execute("SELECT * FROM services ORDER BY rating DESC LIMIT 4")
             services = cur.fetchall()
@@ -308,8 +319,9 @@ def product_detail(
     slug: str,
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
+    pincode: str = Query(""),
 ):
-    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}"
+    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}:{pincode}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -337,11 +349,6 @@ def product_detail(
             )
             variants = cur.fetchall()
 
-            cur.execute("SELECT * FROM shop_delivery_slabs ORDER BY min_km ASC")
-            slabs_by_shop = {}
-            for sl in cur.fetchall():
-                slabs_by_shop.setdefault(sl["shop_id"], []).append(sl)
-
             enriched_variants = []
             for v in variants:
                 cur.execute(
@@ -359,17 +366,27 @@ def product_detail(
                 )
                 offers = []
                 for row in cur.fetchall():
-                    dist = calc_distance_km(lat, lng, float(row["latitude"]), float(row["longitude"]))
-                    quote = compute_delivery_quote(
-                        dist,
-                        float(row["max_delivery_km"]),
-                        float(row["free_delivery_above_inr"]),
-                        slabs_by_shop.get(row["shop_id"], []),
-                        order_subtotal=float(row["price_inr"]),
+                    shop_row = {"id": row["shop_id"], "name": row["shop_name"], "status": "approved",
+                                "latitude": row["latitude"], "longitude": row["longitude"],
+                                "max_delivery_km": row["max_delivery_km"],
+                                "free_delivery_above_inr": row["free_delivery_above_inr"]}
+                    res = check_serviceability(
+                        cur, shop_row, lat, lng, pincode, order_subtotal=float(row["price_inr"])
                     )
+                    dist = res["distance_km"]
                     offer = dict(row)
                     offer["distance_km"] = dist
-                    offer["delivery"] = quote
+                    offer["delivery"] = {
+                        "can_deliver": res["deliverable"],
+                        "distance_km": dist,
+                        "delivery_charge_inr": res["delivery_fee_inr"],
+                        "estimated_time": res["estimated_time"],
+                        "reason": res["reason"],
+                        "below_min_order": res.get("below_min_order", False),
+                        "min_order_inr": res.get("min_order_inr", 0),
+                        "max_delivery_km": float(row["max_delivery_km"]),
+                        "free_delivery_above_inr": float(row["free_delivery_above_inr"]),
+                    }
                     offer["stock_status"] = (
                         "out_of_stock"
                         if row["stock_qty"] <= 0
@@ -682,24 +699,22 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
             created_orders = []
             for shop_id, entries in by_shop.items():
                 shop_info = entries[0]["listing"]
-                cur.execute("SELECT * FROM shop_delivery_slabs WHERE shop_id = %s ORDER BY min_km", (shop_id,))
-                slabs = cur.fetchall()
-                dist = calc_distance_km(body.lat, body.lng, float(shop_info["latitude"]), float(shop_info["longitude"]))
                 subtotal = sum(float(e["listing"]["price_inr"]) * e["qty"] for e in entries)
-                quote = compute_delivery_quote(
-                    dist,
-                    float(shop_info["max_delivery_km"]),
-                    float(shop_info["free_delivery_above_inr"]),
-                    slabs,
-                    order_subtotal=subtotal,
+                # Server-side serviceability re-validation: never trust the
+                # frontend quote — checks enabled flag, mode, excluded and
+                # serviceable pincodes, radius, and min order.
+                res = serviceability_by_id(
+                    cur, shop_id, body.lat, body.lng, body.delivery_pincode, order_subtotal=subtotal
                 )
-                if not quote["can_deliver"]:
+                if not res["deliverable"]:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"{shop_info['shop_name']} is {dist} km away and does not deliver beyond {shop_info['max_delivery_km']} km.",
+                        detail=f"{shop_info['shop_name']}: {res['reason'] or 'does not deliver to this address'}",
                     )
-
-                delivery_charge = float(quote["delivery_charge_inr"])
+                if res.get("below_min_order"):
+                    raise HTTPException(status_code=400, detail=f"{shop_info['shop_name']}: {res['reason']}")
+                dist = res["distance_km"]
+                delivery_charge = float(res["delivery_fee_inr"] or 0)
                 total = subtotal + delivery_charge
                 order_num = f"PB-2026-{random.randint(1100, 9999)}"
 

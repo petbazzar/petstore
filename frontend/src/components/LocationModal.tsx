@@ -1,11 +1,138 @@
 "use client";
 
-import React from "react";
-import { LocateFixed, Loader2, MapPin, X } from "lucide-react";
-import { useApp } from "@/context/AppContext";
+import React, { useEffect, useRef, useState } from "react";
+import { LocateFixed, Loader2, MapPin, Search, X, Bookmark, Clock3, Map } from "lucide-react";
+import { useApp, Locality } from "@/context/AppContext";
+import { apiFetch } from "@/lib/api";
+
+declare global {
+  interface Window {
+    L?: any;
+  }
+}
+
+let leafletPromise: Promise<void> | null = null;
+function loadLeaflet(): Promise<void> {
+  if (window.L) return Promise.resolve();
+  if (leafletPromise) return leafletPromise;
+  leafletPromise = new Promise((resolve, reject) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(link);
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    s.onload = () => resolve();
+    s.onerror = () => {
+      leafletPromise = null;
+      reject(new Error("map load failed"));
+    };
+    document.body.appendChild(s);
+  });
+  return leafletPromise;
+}
+
+async function reverseGeocode(lat: number, lng: number): Promise<{ name: string; pincode: string }> {
+  let name = `Pinned Location (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+  let pincode = "";
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+      { headers: { Accept: "application/json" } }
+    );
+    if (res.ok) {
+      const geo = await res.json();
+      const addr = geo.address || {};
+      const area =
+        addr.suburb || addr.neighbourhood || addr.city_district || addr.town || addr.village || addr.road;
+      const city = addr.city || addr.state_district || "Madurai";
+      if (area) name = `${area}, ${city}`;
+      if (addr.postcode) pincode = String(addr.postcode);
+    }
+  } catch {
+    // fall back to coordinate label
+  }
+  return { name, pincode };
+}
+
+function MapPicker({ onSelect }: { onSelect: (loc: Locality) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<any>(null);
+  const markerRef = useRef<any>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    loadLeaflet()
+      .then(() => setReady(true))
+      .catch(() => setFailed(true));
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !ref.current || mapRef.current) return;
+    const L = window.L;
+    const map = L.map(ref.current).setView([9.9252, 78.1198], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    }).addTo(map);
+    map.on("click", (e: any) => {
+      if (markerRef.current) markerRef.current.setLatLng(e.latlng);
+      else markerRef.current = L.marker(e.latlng, { draggable: true }).addTo(map);
+      setPicked({ lat: e.latlng.lat, lng: e.latlng.lng });
+    });
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      markerRef.current = null;
+    };
+  }, [ready]);
+
+  const confirm = async () => {
+    if (!picked) return;
+    setConfirming(true);
+    const { name, pincode } = await reverseGeocode(picked.lat, picked.lng);
+    onSelect({ name, pincode, lat: picked.lat, lng: picked.lng });
+    setConfirming(false);
+  };
+
+  if (failed) {
+    return (
+      <div className="rounded-xl border p-4 text-center text-xs" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
+        Map could not be loaded. Use GPS or pick an area instead.
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div ref={ref} className="h-52 w-full rounded-xl border" style={{ borderColor: "var(--pb-border)" }} />
+      <button
+        type="button"
+        disabled={!picked || confirming}
+        onClick={confirm}
+        className="pb-btn-primary mt-2 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold disabled:opacity-50"
+      >
+        {confirming ? (
+          <>
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Locating address...
+          </>
+        ) : picked ? (
+          `Use pinned point (${picked.lat.toFixed(4)}, ${picked.lng.toFixed(4)})`
+        ) : (
+          "Tap the map to drop a pin"
+        )}
+      </button>
+    </div>
+  );
+}
 
 export function LocationModal() {
   const {
+    user,
     locationModalOpen,
     setLocationModalOpen,
     locality,
@@ -13,10 +140,70 @@ export function LocationModal() {
     setLocality,
     detectCurrentLocation,
     locatingGps,
+    showToast,
   } = useApp();
+
+  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<"areas" | "map">("areas");
+  const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
+  const [recents, setRecents] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!locationModalOpen) return;
+    if (user) {
+      apiFetch<{ addresses: any[] }>("/api/addresses")
+        .then((r) => setSavedAddresses(r.addresses || []))
+        .catch(() => {});
+    } else {
+      setSavedAddresses([]);
+    }
+    const clientKey = user ? undefined : localStorage.getItem("pb_client_key");
+    apiFetch<{ recent: any[] }>(
+      `/api/locations/recent${clientKey ? `?client_key=${encodeURIComponent(clientKey)}` : ""}`
+    )
+      .then((r) => setRecents(r.recent || []))
+      .catch(() => {});
+  }, [locationModalOpen, user]);
 
   if (!locationModalOpen) return null;
   const canClose = Boolean(locality);
+  const ql = q.trim().toLowerCase();
+  const filtered = ql
+    ? localities.filter((l) => l.name.toLowerCase().includes(ql) || l.pincode.includes(ql))
+    : localities;
+
+  const pickRecent = (r: any) =>
+    setLocality({ name: r.name, pincode: r.pincode || "", lat: r.lat, lng: r.lng, isGps: r.is_gps });
+
+  const pickAddress = (a: any) =>
+    setLocality({
+      name: `${a.locality || a.label}, ${a.city}`,
+      pincode: a.pincode || "",
+      lat: a.lat,
+      lng: a.lng,
+    });
+
+  const saveCurrentAsAddress = async () => {
+    if (!locality) return;
+    try {
+      await apiFetch("/api/addresses", {
+        method: "POST",
+        body: JSON.stringify({
+          label: "Saved",
+          locality: locality.name.split(",")[0],
+          city: locality.name.split(",")[1]?.trim() || "Madurai",
+          pincode: locality.pincode || "",
+          lat: locality.lat,
+          lng: locality.lng,
+        }),
+      });
+      const r = await apiFetch<{ addresses: any[] }>("/api/addresses");
+      setSavedAddresses(r.addresses || []);
+      showToast("Location saved to your addresses");
+    } catch {
+      showToast("Could not save address");
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
@@ -59,36 +246,120 @@ export function LocationModal() {
           )}
         </button>
 
-        <div
-          className="mt-4 px-1 text-[10px] font-bold uppercase tracking-wider"
-          style={{ color: "var(--pb-on-surface-muted)" }}
-        >
-          Or pick a Madurai area
-        </div>
-        <div className="mt-1 max-h-56 overflow-y-auto">
-          {localities.map((loc) => (
-            <button
-              key={loc.name}
-              onClick={() => setLocality(loc)}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                loc.name === locality?.name && !locality?.isGps ? "font-bold" : "hover:bg-neutral-50"
-              }`}
-              style={
-                loc.name === locality?.name && !locality?.isGps
-                  ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
-                  : {}
-              }
-            >
-              <span>{loc.name}</span>
-              <MapPin className="h-3.5 w-3.5 opacity-40" />
-            </button>
-          ))}
-          {localities.length === 0 && (
-            <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Loading delivery areas...
+        {savedAddresses.length > 0 && (
+          <div className="mt-4">
+            <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+              <Bookmark className="h-3 w-3" /> Saved Addresses
             </div>
-          )}
+            <div className="mt-1">
+              {savedAddresses.map((a) => (
+                <button
+                  key={a.id}
+                  onClick={() => pickAddress(a)}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-50"
+                >
+                  <span>
+                    <span className="font-bold">{a.label}</span> — {a.locality || a.address_line}, {a.city} {a.pincode}
+                  </span>
+                  <MapPin className="h-3.5 w-3.5 opacity-40" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {recents.length > 0 && (
+          <div className="mt-3">
+            <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+              <Clock3 className="h-3 w-3" /> Recent Locations
+            </div>
+            <div className="mt-1">
+              {recents.map((r, i) => (
+                <button
+                  key={i}
+                  onClick={() => pickRecent(r)}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-50"
+                >
+                  <span>{r.name}{r.pincode ? ` · ${r.pincode}` : ""}</span>
+                  <MapPin className="h-3.5 w-3.5 opacity-40" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 flex rounded-xl border p-1 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+          <button
+            type="button"
+            onClick={() => setTab("areas")}
+            className={`flex-1 rounded-lg py-1.5 ${tab === "areas" ? "bg-neutral-100" : ""}`}
+          >
+            Search area / pincode
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("map")}
+            className={`flex-1 rounded-lg py-1.5 ${tab === "map" ? "bg-neutral-100" : ""}`}
+          >
+            <span className="inline-flex items-center gap-1"><Map className="h-3 w-3" /> Pick on map</span>
+          </button>
         </div>
+
+        {tab === "areas" ? (
+          <>
+            <div className="mt-3 flex items-center gap-2 rounded-xl border bg-white px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+              <Search className="h-4 w-4 shrink-0" style={{ color: "var(--pb-on-surface-muted)" }} />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search locality or pincode..."
+                className="w-full text-sm outline-none"
+              />
+            </div>
+            <div className="mt-1 max-h-52 overflow-y-auto">
+              {filtered.map((loc) => (
+                <button
+                  key={loc.name}
+                  onClick={() => setLocality(loc)}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
+                    loc.name === locality?.name && !locality?.isGps ? "font-bold" : "hover:bg-neutral-50"
+                  }`}
+                  style={
+                    loc.name === locality?.name && !locality?.isGps
+                      ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                      : {}
+                  }
+                >
+                  <span>
+                    {loc.name}
+                    {loc.pincode && <span className="opacity-60"> · {loc.pincode}</span>}
+                  </span>
+                  <MapPin className="h-3.5 w-3.5 opacity-40" />
+                </button>
+              ))}
+              {filtered.length === 0 && (
+                <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  No matching areas — try a different name or pincode, or drop a pin on the map.
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="mt-3">
+            <MapPicker onSelect={(loc) => setLocality(loc)} />
+          </div>
+        )}
+
+        {user && locality && (
+          <button
+            type="button"
+            onClick={saveCurrentAsAddress}
+            className="mt-4 w-full rounded-xl border px-4 py-2.5 text-xs font-bold hover:bg-neutral-50"
+            style={{ borderColor: "var(--pb-border)" }}
+          >
+            Save &ldquo;{locality.name}&rdquo; to my addresses
+          </button>
+        )}
       </div>
     </div>
   );

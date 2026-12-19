@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from app.config import CORS_ORIGINS
 from app.cache import cache
-from app.routers import auth, storefront, shop, admin, pet_discovery
+from app.routers import auth, storefront, shop, admin, pet_discovery, locations
 
 app = FastAPI(
     title="Uyimo Pet Care Marketplace API",
@@ -25,6 +25,7 @@ app.include_router(storefront.router)
 app.include_router(shop.router)
 app.include_router(admin.router)
 app.include_router(pet_discovery.router)
+app.include_router(locations.router)
 
 
 @app.get("/api/health")

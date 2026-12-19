@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
+from app.services import delivery_config as dc
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
 
@@ -401,6 +402,55 @@ def update_delivery_slabs(body: DeliverySettingsUpdate, user: dict = Depends(req
                 )
             conn.commit()
             return {"message": "Distance-based delivery charges updated"}
+
+
+# ---------------------------------------------------------------------------
+# Delivery coverage configuration (enable/disable, mode, pincodes, min order)
+# ---------------------------------------------------------------------------
+class DeliveryConfigUpdate(BaseModel):
+    delivery_enabled: Optional[bool] = None
+    delivery_mode: Optional[str] = None  # radius | pincode | both
+    min_order_inr: Optional[float] = None
+    default_eta_label: Optional[str] = None
+    serviceable_pincodes: Optional[list[str]] = None
+    excluded_pincodes: Optional[list[str]] = None
+
+
+@router.get("/delivery-config")
+def get_delivery_config(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            return dc.get_delivery_config(cur, shop["id"])
+
+
+@router.put("/delivery-config")
+def put_delivery_config(body: DeliveryConfigUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            try:
+                dc.update_delivery_config(
+                    cur, shop["id"],
+                    delivery_enabled=body.delivery_enabled,
+                    delivery_mode=body.delivery_mode,
+                    min_order_inr=body.min_order_inr,
+                    default_eta_label=body.default_eta_label,
+                    updated_by_user_id=user["id"],
+                )
+                if body.serviceable_pincodes is not None or body.excluded_pincodes is not None:
+                    cfg = dc.get_delivery_config(cur, shop["id"])
+                    dc.set_pincodes(
+                        cur, shop["id"],
+                        body.serviceable_pincodes if body.serviceable_pincodes is not None else cfg["serviceable_pincodes"],
+                        body.excluded_pincodes if body.excluded_pincodes is not None else cfg["excluded_pincodes"],
+                    )
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            conn.commit()
+            cache.invalidate_prefix("discover:")
+            cache.invalidate_prefix("storefront:")
+            return dc.get_delivery_config(cur, shop["id"])
 
 
 # =============================================================================

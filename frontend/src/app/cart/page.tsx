@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -90,6 +90,39 @@ export default function CartPage() {
 
     return Array.from(map.values());
   }, [cart]);
+
+  const [serviceability, setServiceability] = useState<Record<number, any>>({});
+
+  // Re-check each shop's deliverability against the selected location — the
+  // backend revalidates again at order creation; this is display-only.
+  useEffect(() => {
+    if (!locality || groupedByShop.length === 0) {
+      setServiceability({});
+      return;
+    }
+    let cancelled = false;
+    Promise.all(
+      groupedByShop.map((g) =>
+        apiFetch(
+          `/api/storefront/serviceability?shop_id=${g.shop_id}&lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(
+            locality.pincode || ""
+          )}&subtotal=${g.subtotal}`
+        ).then((res) => [g.shop_id, res] as const).catch(() => null)
+      )
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<number, any> = {};
+      for (const e of entries) if (e) map[e[0]] = e[1];
+      setServiceability(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locality, groupedByShop]);
+
+  const blockedShop = groupedByShop.find(
+    (g) => serviceability[g.shop_id] && (!serviceability[g.shop_id].deliverable || serviceability[g.shop_id].below_min_order)
+  );
 
   const grandSubtotal = groupedByShop.reduce((s, g) => s + g.subtotal, 0);
   const grandDelivery = groupedByShop.reduce((s, g) => s + g.delivery_charge, 0);
@@ -218,6 +251,22 @@ export default function CartPage() {
                           : `${formatINR(group.delivery_charge)} Delivery`}{" "}
                         &middot; {group.estimated_time}
                       </span>
+                      {serviceability[group.shop_id] && !serviceability[group.shop_id].deliverable && (
+                        <div
+                          className="mt-2 w-full rounded-lg px-3 py-1.5 text-xs font-semibold"
+                          style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}
+                        >
+                          Cannot deliver to this location: {serviceability[group.shop_id].reason}
+                        </div>
+                      )}
+                      {serviceability[group.shop_id]?.below_min_order && (
+                        <div
+                          className="mt-2 w-full rounded-lg px-3 py-1.5 text-xs font-semibold"
+                          style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}
+                        >
+                          {serviceability[group.shop_id].reason}
+                        </div>
+                      )}
                     </div>
 
                     <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
@@ -406,10 +455,21 @@ export default function CartPage() {
                     </div>
                   )}
 
+                  {blockedShop && (
+                    <div
+                      className="rounded-xl p-3 text-xs font-semibold"
+                      style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}
+                    >
+                      {blockedShop.shop_name}: {serviceability[blockedShop.shop_id].reason}
+                      {!serviceability[blockedShop.shop_id].deliverable &&
+                        " — change your delivery location or remove these items."}
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="pb-btn-primary w-full rounded-xl py-3.5 text-sm font-bold shadow-md"
+                    disabled={submitting || Boolean(blockedShop)}
+                    className="pb-btn-primary w-full rounded-xl py-3.5 text-sm font-bold shadow-md disabled:opacity-60"
                   >
                     {!user
                       ? "Sign In to Place COD Order"

@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from app.db import get_db
 from app.auth import require_role
+from app.services import delivery_config as dc
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -441,3 +442,67 @@ def admin_orders(user: dict = Depends(require_role("admin"))):
                 """
             )
             return {"orders": cur.fetchall()}
+
+
+# ---------------------------------------------------------------------------
+# Delivery coverage administration
+# ---------------------------------------------------------------------------
+@router.get("/delivery-overview")
+def admin_delivery_overview(user: dict = Depends(require_role("admin"))):
+    """All shops with delivery configuration; flags shops missing coverage."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            rows = dc.admin_delivery_overview(cur)
+    return {
+        "shops": rows,
+        "unconfigured": [r for r in rows if not r["coverage_configured"]],
+    }
+
+
+class AdminDeliveryConfigUpdate(BaseModel):
+    delivery_enabled: Optional[bool] = None
+    delivery_mode: Optional[str] = None
+    min_order_inr: Optional[float] = None
+    default_eta_label: Optional[str] = None
+    serviceable_pincodes: Optional[list[str]] = None
+    excluded_pincodes: Optional[list[str]] = None
+
+
+@router.get("/shops/{shop_id}/delivery-config")
+def admin_get_shop_delivery(shop_id: int, user: dict = Depends(require_role("admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM shops WHERE id = %s", (shop_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Shop not found")
+            return dc.get_delivery_config(cur, shop_id)
+
+
+@router.patch("/shops/{shop_id}/delivery-config")
+def admin_override_shop_delivery(shop_id: int, body: AdminDeliveryConfigUpdate, user: dict = Depends(require_role("admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM shops WHERE id = %s", (shop_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Shop not found")
+            try:
+                dc.update_delivery_config(
+                    cur, shop_id,
+                    delivery_enabled=body.delivery_enabled,
+                    delivery_mode=body.delivery_mode,
+                    min_order_inr=body.min_order_inr,
+                    default_eta_label=body.default_eta_label,
+                    updated_by_user_id=user["id"],
+                )
+                if body.serviceable_pincodes is not None or body.excluded_pincodes is not None:
+                    cfg = dc.get_delivery_config(cur, shop_id)
+                    dc.set_pincodes(
+                        cur, shop_id,
+                        body.serviceable_pincodes if body.serviceable_pincodes is not None else cfg["serviceable_pincodes"],
+                        body.excluded_pincodes if body.excluded_pincodes is not None else cfg["excluded_pincodes"],
+                    )
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            dc.audit(cur, user, "delivery_config_overridden", shop_id, body.model_dump(exclude_none=True))
+            conn.commit()
+            return dc.get_delivery_config(cur, shop_id)

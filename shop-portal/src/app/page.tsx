@@ -123,6 +123,15 @@ export default function ShopPortalPage() {
   const [freeAbove, setFreeAbove] = useState(1499);
   const [slabs, setSlabs] = useState<any[]>([]);
 
+  // Delivery coverage configuration (enable/disable, mode, pincodes, min order)
+  const [delEnabled, setDelEnabled] = useState(true);
+  const [delMode, setDelMode] = useState<"radius" | "pincode" | "both">("radius");
+  const [delMinOrder, setDelMinOrder] = useState(0);
+  const [delEta, setDelEta] = useState("Same Day");
+  const [delPincodes, setDelPincodes] = useState("");
+  const [delExcluded, setDelExcluded] = useState("");
+  const [savingDelConfig, setSavingDelConfig] = useState(false);
+
   // Custom product submission form
   const [cpName, setCpName] = useState("");
   const [cpBrand, setCpBrand] = useState("");
@@ -143,7 +152,7 @@ export default function ShopPortalPage() {
     }
     setLoading(true);
     try {
-      const [d, l, m, o, cr, mc, sv] = await Promise.all([
+      const [d, l, m, o, cr, mc, sv, dc] = await Promise.all([
         apiFetch("/api/shop/dashboard"),
         apiFetch("/api/shop/listings"),
         apiFetch("/api/shop/stock-movements"),
@@ -151,6 +160,7 @@ export default function ShopPortalPage() {
         apiFetch("/api/shop/custom-requests"),
         apiFetch(`/api/shop/master-catalog?q=${encodeURIComponent(masterQ)}`),
         apiFetch("/api/shop/service-settings"),
+        apiFetch("/api/shop/delivery-config").catch(() => null),
       ]);
       setDashboard(d);
       setMaxKm(Number(d.shop.max_delivery_km));
@@ -168,6 +178,14 @@ export default function ShopPortalPage() {
         });
       }
       setSvcPackages(sv?.packages || []);
+      if (dc) {
+        setDelEnabled(Boolean(dc.delivery_enabled));
+        setDelMode(dc.delivery_mode || "radius");
+        setDelMinOrder(Number(dc.min_order_inr || 0));
+        setDelEta(dc.default_eta_label || "Same Day");
+        setDelPincodes((dc.serviceable_pincodes || []).join(", "));
+        setDelExcluded((dc.excluded_pincodes || []).join(", "));
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -420,6 +438,33 @@ export default function ShopPortalPage() {
     });
     showToast("Distance-based delivery charges saved!");
     loadAll();
+  };
+
+  const parsePincodes = (raw: string) =>
+    raw.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
+
+  const saveDeliveryConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDelConfig(true);
+    try {
+      await apiFetch("/api/shop/delivery-config", {
+        method: "PUT",
+        body: JSON.stringify({
+          delivery_enabled: delEnabled,
+          delivery_mode: delMode,
+          min_order_inr: Number(delMinOrder),
+          default_eta_label: delEta,
+          serviceable_pincodes: parsePincodes(delPincodes),
+          excluded_pincodes: parsePincodes(delExcluded),
+        }),
+      });
+      showToast("Delivery coverage settings saved!");
+      loadAll();
+    } catch (err: any) {
+      showToast(err?.message || "Could not save delivery settings");
+    } finally {
+      setSavingDelConfig(false);
+    }
   };
 
   if (!isAllowed) {
@@ -1263,7 +1308,95 @@ export default function ShopPortalPage() {
 
             {/* DISTANCE-BASED DELIVERY CHARGES SETTINGS */}
             {tab === "delivery" && (
-              <form onSubmit={saveDeliverySlabs} className="pb-card max-w-3xl space-y-5 p-6">
+              <div className="max-w-3xl space-y-6">
+              <form onSubmit={saveDeliveryConfig} className="pb-card space-y-5 p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-extrabold">Delivery Coverage</h2>
+                    <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Control whether you deliver, how coverage is decided (radius, pincode, or both), minimum order, and excluded areas.
+                    </p>
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                    <input
+                      type="checkbox"
+                      checked={delEnabled}
+                      onChange={(e) => setDelEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#1B4D3E]"
+                    />
+                    Delivery {delEnabled ? "Enabled" : "Disabled"}
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Coverage Method</label>
+                    <select
+                      value={delMode}
+                      onChange={(e) => setDelMode(e.target.value as any)}
+                      className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="radius">Radius only (km)</option>
+                      <option value="pincode">Pincode only</option>
+                      <option value="both">Radius OR Pincode</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Minimum Order (INR, 0 = none)</label>
+                    <input type="number" min={0} value={delMinOrder} onChange={(e) => setDelMinOrder(Number(e.target.value))} className="w-full rounded-xl border px-3.5 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Default ETA Label</label>
+                    <input value={delEta} onChange={(e) => setDelEta(e.target.value)} className="w-full rounded-xl border px-3.5 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+                  </div>
+                </div>
+
+                {(delMode === "pincode" || delMode === "both") && (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Serviceable Pincodes (comma separated)</label>
+                      <textarea
+                        rows={2}
+                        value={delPincodes}
+                        onChange={(e) => setDelPincodes(e.target.value)}
+                        placeholder="625020, 625002, 625001"
+                        className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Excluded Pincodes (never deliver)</label>
+                      <textarea
+                        rows={2}
+                        value={delExcluded}
+                        onChange={(e) => setDelExcluded(e.target.value)}
+                        placeholder="625999"
+                        className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {delMode === "radius" && (
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Excluded Pincodes (optional)</label>
+                    <input
+                      value={delExcluded}
+                      onChange={(e) => setDelExcluded(e.target.value)}
+                      placeholder="Pincodes to block even inside radius"
+                      className="w-full rounded-xl border bg-white px-3.5 py-2 text-sm"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    />
+                  </div>
+                )}
+
+                <button type="submit" disabled={savingDelConfig} className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
+                  {savingDelConfig ? "Saving..." : "Save Coverage Settings"}
+                </button>
+              </form>
+
+              <form onSubmit={saveDeliverySlabs} className="pb-card space-y-5 p-6">
                 <div>
                   <h2 className="text-lg font-extrabold">Distance-Based Delivery Charges</h2>
                   <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -1311,6 +1444,7 @@ export default function ShopPortalPage() {
                   Save Delivery Rules
                 </button>
               </form>
+              </div>
             )}
 
             {/* SERVICES, CAPABILITIES, VARIANTS & PICKUP/DROP SETTINGS */}

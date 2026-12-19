@@ -28,7 +28,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!locality) return;
     setLoading(true);
-    apiFetch(`/api/storefront/home?lat=${locality.lat}&lng=${locality.lng}`)
+    apiFetch(`/api/storefront/home?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`)
       .then((res) => setData(res))
       .catch(console.error)
       .finally(() => setLoading(false));

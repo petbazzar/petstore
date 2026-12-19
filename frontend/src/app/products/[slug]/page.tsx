@@ -36,7 +36,7 @@ export default function ProductDetailPage() {
   useEffect(() => {
     if (!locality) return;
     setLoading(true);
-    apiFetch(`/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}`)
+    apiFetch(`/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`)
       .then((res) => {
         setData(res);
         setSelectedVariantIdx(0);
