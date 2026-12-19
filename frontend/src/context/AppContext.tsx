@@ -8,7 +8,6 @@ export interface User {
   email: string;
   full_name: string;
   phone?: string;
-  is_demo?: boolean;
   role: "customer" | "shop_owner" | "admin";
   default_locality?: string;
   default_pincode?: string;
@@ -47,8 +46,8 @@ interface AppContextValue {
   user: User | null;
   token: string | null;
   authLoading: boolean;
-  requestOtp: (phone: string, teamAccessCode?: string) => Promise<{ challenge_id: string; resend_after: number }>;
-  verifyOtp: (challengeId: string, otp: string, fullName?: string, teamAccessCode?: string) => Promise<User>;
+  requestOtp: (phone: string) => Promise<{ challenge_id: string; resend_after: number }>;
+  verifyOtp: (challengeId: string, otp: string, fullName?: string) => Promise<User>;
   logout: () => void;
   locality: Locality;
   localities: Locality[];
@@ -195,14 +194,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const requestOtp = (phone: string, teamAccessCode = "") => apiFetch<{ challenge_id: string; resend_after: number }>(
-    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, role: "customer", team_access_code: teamAccessCode }) }
+  const requestOtp = (phone: string) => apiFetch<{ challenge_id: string; resend_after: number }>(
+    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, role: "customer" }) }
   );
 
-  const verifyOtp = async (challengeId: string, otp: string, fullName = "", teamAccessCode = "") => {
+  const verifyOtp = async (challengeId: string, otp: string, fullName = "") => {
     const res = await apiFetch<{ access_token: string; user: User }>(
       "/api/auth/otp/verify",
-      { method: "POST", body: JSON.stringify({ challenge_id: challengeId, otp, full_name: fullName, role: "customer", team_access_code: teamAccessCode }) }
+      { method: "POST", body: JSON.stringify({ challenge_id: challengeId, otp, full_name: fullName, role: "customer" }) }
     );
     localStorage.setItem("pb_token", res.access_token);
     setToken(res.access_token);
@@ -284,7 +283,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-      {user?.is_demo && <div role="status" className="fixed bottom-0 left-0 right-0 z-50 bg-amber-100 px-4 py-2 text-center text-xs font-semibold text-amber-950">Team demo · Read-only · Orders, bookings, enquiries and changes are disabled.</div>}
       {toast && (
         <div
           className="fixed bottom-6 right-6 z-50 rounded-xl px-5 py-3 text-sm font-medium text-white shadow-xl transition-all"

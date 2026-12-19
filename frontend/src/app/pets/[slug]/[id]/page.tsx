@@ -264,7 +264,7 @@ export default function PetDetailPage() {
                 </h2>
                 {pet.health_verified_by_platform ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-800">
-                    <ShieldCheck className="h-3.5 w-3.5" /> Independently Verified by PawBazaar
+                    <ShieldCheck className="h-3.5 w-3.5" /> Independently Verified by Uyimo
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800">
@@ -369,7 +369,7 @@ export default function PetDetailPage() {
               )}
               {pet.whatsapp_number && !isSold && (
                 <a
-                  href={`https://wa.me/${pet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${pet.shop_name}, I am enquiring about ${pet.pet_name || pet.breed_name} (${pet.breed_name}) on PawBazaar.`)}`}
+                  href={`https://wa.me/${pet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${pet.shop_name}, I am enquiring about ${pet.pet_name || pet.breed_name} (${pet.breed_name}) on Uyimo.`)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-700"

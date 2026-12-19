@@ -78,13 +78,13 @@ function downloadIcsReminder(petName: string, rec: any) {
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//PawBazaar//Pet Health Hub//EN",
+    "PRODID:-//Uyimo//Pet Health Hub//EN",
     "BEGIN:VEVENT",
-    `UID:pawbazaar-pet-rec-${rec.id}@pawbazaar.in`,
+    `UID:uyimo-pet-rec-${rec.id}@uyimo.in`,
     `DTSTART;VALUE=DATE:${dt}`,
     `DTEND;VALUE=DATE:${dtEnd}`,
     `SUMMARY:${petName}: ${rec.title}`,
-    `DESCRIPTION:${(rec.notes || "Scheduled via PawBazaar My Pets & Health Hub").replace(/\n/g, " ")}`,
+    `DESCRIPTION:${(rec.notes || "Scheduled via Uyimo My Pets & Health Hub").replace(/\n/g, " ")}`,
     "BEGIN:VALARM",
     `TRIGGER:-P${notifyDays}D`,
     "ACTION:DISPLAY",
@@ -338,12 +338,12 @@ export default function MyPetsPage() {
       return;
     }
     if (actionReminders.length === 0) {
-      new Notification("PawBazaar Pet Health Hub", {
+      new Notification("Uyimo Pet Health Hub", {
         body: "All your pets are up to date! No overdue or due-soon reminders right now.",
       });
     } else {
       const top = actionReminders[0];
-      new Notification(`PawBazaar Reminder: ${top.pet_name}`, {
+      new Notification(`Uyimo Reminder: ${top.pet_name}`, {
         body: `${top.title} (${top.reminder_status === "overdue" ? `Overdue by ${Math.abs(top.days_until_due)}d` : top.days_until_due === 0 ? "Due Today" : `Due in ${top.days_until_due}d`})`,
       });
     }

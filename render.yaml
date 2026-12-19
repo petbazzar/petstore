@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: pawbazaar-api
+    name: uyimo-api
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend

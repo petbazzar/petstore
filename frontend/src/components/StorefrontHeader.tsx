@@ -21,6 +21,7 @@ import {
   PlayCircle,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { UyimoLogo } from "@/components/Logo";
 
 export function StorefrontHeader() {
   const {
@@ -87,21 +88,8 @@ export function StorefrontHeader() {
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
 
-          <Link href="/" className="flex items-center gap-2.5">
-            <div
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-base font-extrabold text-white shadow-sm"
-              style={{ backgroundColor: "var(--pb-primary)" }}
-            >
-              PB
-            </div>
-            <div className="leading-tight">
-              <div className="text-lg font-extrabold tracking-tight" style={{ color: "var(--pb-primary)" }}>
-                PawBazaar
-              </div>
-              <div className="hidden text-[11px] font-medium sm:block" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Madurai Pet Care
-              </div>
-            </div>
+          <Link href="/" className="flex items-center">
+            <UyimoLogo />
           </Link>
         </div>
 

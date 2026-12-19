@@ -859,7 +859,7 @@ def _recommended_schedule_for(pet_slug: str, age_months: int) -> list[dict]:
             {"record_type": "vaccination", "title": "DHPPi + L (9-in-1) Core Booster", "due_date": today + timedelta(days=21), "recurrence_days": 365, "notify_before_days": 14, "notes": "Protects against Distemper, Parvo, Hepatitis, Parainfluenza & Leptospirosis."},
             {"record_type": "medication", "title": "Broad-Spectrum Deworming Dose", "due_date": today + timedelta(days=5), "recurrence_days": 90, "notify_before_days": 5, "notes": "Every 3 months for adult dogs (or monthly under 6 months)."},
             {"record_type": "medication", "title": "Tick & Flea Spot-On / Chewable", "due_date": today + timedelta(days=3), "recurrence_days": 30, "notify_before_days": 3, "notes": "Monthly protection against ticks, fleas, and tick fever."},
-            {"record_type": "grooming", "title": "Full Bath, Nail Trim & Ear Cleaning", "due_date": today + timedelta(days=10), "recurrence_days": 30, "notify_before_days": 3, "notes": "Book with a registered PawBazaar grooming salon."},
+            {"record_type": "grooming", "title": "Full Bath, Nail Trim & Ear Cleaning", "due_date": today + timedelta(days=10), "recurrence_days": 30, "notify_before_days": 3, "notes": "Book with a registered Uyimo grooming salon."},
             {"record_type": "appointment", "title": "Annual Vet Wellness & Dental Checkup", "due_date": today + timedelta(days=60), "recurrence_days": 365, "notify_before_days": 14, "notes": "Full physical, weight, teeth, and heart check."},
         ]
         if age_months < 6:

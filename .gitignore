@@ -9,3 +9,7 @@ venv/
 dist/
 build/
 *.log
+.venv312/
+*.tsbuildinfo
+.env.*
+!.env.example

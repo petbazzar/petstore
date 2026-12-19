@@ -8,16 +8,15 @@ export function MobileLogin() {
   const { requestOtp, verifyOtp } = useApp();
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
-  const [teamAccessCode, setTeamAccessCode] = useState("");
   const [challenge, setChallenge] = useState("");
   const [retryAt, setRetryAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [testInfo, setTestInfo] = useState<{ enabled: boolean; otp?: string; accounts: string[]; requires_team_code?: boolean } | null>(null);
+  const [testInfo, setTestInfo] = useState<{ enabled: boolean; otp?: string; accounts: string[] } | null>(null);
 
   useEffect(() => {
-    apiFetch<{ enabled: boolean; otp?: string; accounts: string[]; requires_team_code?: boolean }>("/api/auth/otp/test-accounts").then(setTestInfo).catch(() => {});
+    apiFetch<{ enabled: boolean; otp?: string; accounts: string[] }>("/api/auth/otp/test-accounts").then(setTestInfo).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -27,13 +26,11 @@ export function MobileLogin() {
     return () => clearInterval(timer);
   }, [retryAt]);
 
-  const needsTeamCode = !!testInfo?.requires_team_code && testInfo.accounts.some(number => number === `+91${phone.replace(/[\s()+-]/g, "").replace(/^91(?=[0-9]{10}$)/, "")}`);
-
   const send = async () => {
     setBusy(true);
     setError("");
     try {
-      const res = await requestOtp(phone, needsTeamCode ? teamAccessCode : "");
+      const res = await requestOtp(phone);
       setChallenge(res.challenge_id);
       setOtp("");
       setRetryAt(Date.now() + res.resend_after * 1000);
@@ -50,7 +47,7 @@ export function MobileLogin() {
     setBusy(true);
     setError("");
     try {
-      await verifyOtp(challenge, otp, needsTeamCode ? teamAccessCode : "");
+      await verifyOtp(challenge, otp);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not verify OTP");
     } finally {
@@ -66,9 +63,6 @@ export function MobileLogin() {
         <label className="block text-xs font-semibold">Mobile number (+91)
           <input type="tel" autoComplete="tel-national" required value={phone} disabled={!!challenge || busy} onChange={event => setPhone(event.target.value)} placeholder="10-digit mobile number" className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm" />
         </label>
-        {needsTeamCode && <label className="block text-xs font-semibold">Team access code
-          <input type="password" autoComplete="off" required maxLength={256} value={teamAccessCode} onChange={event => setTeamAccessCode(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm" />
-        </label>}
         {challenge && <label className="block text-xs font-semibold">6-digit OTP (valid for 5 minutes)
           <input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={event => setOtp(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm" />
         </label>}
@@ -81,7 +75,7 @@ export function MobileLogin() {
         </div>}
       </form>
       {testInfo?.enabled && <div className="mt-4 rounded-xl border p-3 text-xs">
-        <p className="font-semibold">{testInfo.requires_team_code ? "Team demo · Team access code required · Read-only" : `Development only · OTP: ${testInfo.otp}`}</p>
+        <p className="font-semibold">{`Development only · OTP: ${testInfo.otp}`}</p>
         {testInfo.accounts.map(number => <button type="button" key={number} disabled={busy} onClick={() => { setPhone(number.slice(3)); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{number}</button>)}
       </div>}
     </div>

@@ -4,7 +4,7 @@ import { AppProvider } from "@/context/AppContext";
 import { ThemeDrawer } from "@/components/ThemeDrawer";
 
 export const metadata: Metadata = {
-  title: "PawBazaar Platform Admin Portal",
+  title: "Uyimo Platform Admin Portal",
   description: "Central master catalog, duplicate detection, custom product approvals, and shop management.",
 };
 

@@ -227,9 +227,9 @@ def main():
 
     # 2. Generate 3 additional breed showcase vertical videos from local pet photos & upload to Supabase Storage
     extra_breeds = [
-        ("golden", r"C:\Users\Administrator\repos\pawbazaar\frontend\public\images\pet-dog.jpg"),
-        ("cockatiel", r"C:\Users\Administrator\repos\pawbazaar\frontend\public\images\pet-bird.jpg"),
-        ("rabbit", r"C:\Users\Administrator\repos\pawbazaar\frontend\public\images\pet-small.jpg"),
+        ("golden", r"C:\Users\Administrator\repos\uyimo\frontend\public\images\pet-dog.jpg"),
+        ("cockatiel", r"C:\Users\Administrator\repos\uyimo\frontend\public\images\pet-bird.jpg"),
+        ("rabbit", r"C:\Users\Administrator\repos\uyimo\frontend\public\images\pet-small.jpg"),
     ]
     for key, img_path in extra_breeds:
         out_mp4 = os.path.join(r"C:\Users\Administrator\tmp_vid_frames", f"{key}-showcase.mp4")
@@ -242,7 +242,7 @@ def main():
     # 3. Apply DDL + Seed Breeds + Seed Pet Listings on Supabase AND Local Postgres
     dsns = [
         ("Supabase", os.environ["DATABASE_URL"]),
-        ("Local", "postgresql://pawbazaar:pawbazaar_dev_password@localhost:5432/pawbazaar"),
+        ("Local", "postgresql://uyimo:uyimo_dev_password@localhost:5432/uyimo"),
     ]
 
     for label, dsn in dsns:

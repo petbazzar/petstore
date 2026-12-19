@@ -11,8 +11,9 @@ from urllib.request import Request, urlopen
 from fastapi import HTTPException
 from app.config import JWT_SECRET, OTP_TEST_ENABLED, TWO_FACTOR_API_KEY, TWO_FACTOR_TEMPLATE_NAME
 from app.db import get_db
-from app import demo
-from app.demo import TEST_NUMBERS, TEST_OTP
+
+TEST_NUMBERS = {"+910000000001", "+910000000002", "+910000000003"}
+TEST_OTP = "482619"
 
 
 def normalize_phone(value: str) -> str:
@@ -22,7 +23,7 @@ def normalize_phone(value: str) -> str:
     elif len(phone) == 12 and phone.startswith("91"):
         phone = phone[2:]
     normalized = "+91" + phone
-    if (OTP_TEST_ENABLED or demo.enabled()) and normalized in TEST_NUMBERS:
+    if OTP_TEST_ENABLED and normalized in TEST_NUMBERS:
         return normalized
     if not re.fullmatch(r"[6-9][0-9]{9}", phone):
         raise HTTPException(422, "Enter a valid 10-digit Indian mobile number")
@@ -62,16 +63,10 @@ def send_sms(phone: str, code: str):
         raise HTTPException(502, "Unable to send OTP. Please try again later") from None
 
 
-def request_otp(phone: str, role: str, source_ip: str, team_access_code: str = "") -> dict:
+def request_otp(phone: str, role: str, source_ip: str) -> dict:
     phone = normalize_phone(phone)
-    production_demo = phone in TEST_NUMBERS and not OTP_TEST_ENABLED
-    if production_demo:
-        with get_db() as conn:
-            with conn.cursor() as cur:
-                demo.authorize_team(cur, conn, source_ip, team_access_code)
     challenge = secrets.token_urlsafe(32)
     code = TEST_OTP if phone in TEST_NUMBERS else f"{secrets.randbelow(1000000):06d}"
-    stored_code = f"{code}:{demo.session_version()}" if production_demo else code
     now = datetime.now(timezone.utc)
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -88,7 +83,7 @@ def request_otp(phone: str, role: str, source_ip: str, team_access_code: str = "
             if len(recent) >= 5:
                 raise HTTPException(429, "Too many OTP requests for this number. Try again in an hour")
             cur.execute("UPDATE auth_otp_challenges SET consumed = TRUE WHERE phone = %s AND role = %s", (phone, role))
-            cur.execute("INSERT INTO auth_otp_challenges (id, phone, role, code_hash, expires_at, source_ip) VALUES (%s, %s, %s, %s, %s, %s)", (challenge, phone, role, otp_digest(challenge, stored_code), now + timedelta(minutes=5), source_ip))
+            cur.execute("INSERT INTO auth_otp_challenges (id, phone, role, code_hash, expires_at, source_ip) VALUES (%s, %s, %s, %s, %s, %s)", (challenge, phone, role, otp_digest(challenge, code), now + timedelta(minutes=5), source_ip))
             conn.commit()
     if phone not in TEST_NUMBERS:
         try:
@@ -101,19 +96,15 @@ def request_otp(phone: str, role: str, source_ip: str, team_access_code: str = "
     return {"challenge_id": challenge, "expires_in": 300, "resend_after": 60}
 
 
-def consume_otp(challenge: str, code: str, role: str, team_access_code: str = "") -> str:
+def consume_otp(challenge: str, code: str, role: str) -> str:
     with get_db() as conn:
         with conn.cursor() as cur:
             ensure_otp_tables(cur)
             cur.execute("SELECT * FROM auth_otp_challenges WHERE id = %s FOR UPDATE", (challenge,))
             row = cur.fetchone()
-            if not row or row["role"] != role or row["consumed"] or row["attempts"] >= 5 or row["expires_at"] <= datetime.now(timezone.utc) or (row["phone"] in TEST_NUMBERS and not (OTP_TEST_ENABLED or demo.enabled())):
+            if not row or row["role"] != role or row["consumed"] or row["attempts"] >= 5 or row["expires_at"] <= datetime.now(timezone.utc) or (row["phone"] in TEST_NUMBERS and not OTP_TEST_ENABLED):
                 raise HTTPException(400, "OTP expired or unavailable. Request a new OTP")
-            production_demo = row["phone"] in TEST_NUMBERS and not OTP_TEST_ENABLED
-            submitted_code = f"{code}:{demo.session_version()}" if production_demo else code
-            valid = hmac.compare_digest(row["code_hash"], otp_digest(challenge, submitted_code))
-            if production_demo:
-                valid = demo.team_code_valid(team_access_code) and valid
+            valid = hmac.compare_digest(row["code_hash"], otp_digest(challenge, code))
             cur.execute("UPDATE auth_otp_challenges SET attempts = attempts + 1, consumed = %s WHERE id = %s", (valid or row["attempts"] >= 4, challenge))
             conn.commit()
             if not valid:

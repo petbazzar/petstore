@@ -8,7 +8,6 @@ export interface User {
   email: string;
   full_name: string;
   phone?: string;
-  is_demo?: boolean;
   needs_shop_onboarding?: boolean;
   role: "customer" | "shop_owner" | "admin";
   default_locality?: string;
@@ -47,8 +46,8 @@ interface AppContextValue {
   user: User | null;
   token: string | null;
   authLoading: boolean;
-  requestOtp: (phone: string, teamAccessCode?: string) => Promise<{ challenge_id: string; resend_after: number }>;
-  verifyOtp: (challengeId: string, otp: string, teamAccessCode?: string) => Promise<User>;
+  requestOtp: (phone: string) => Promise<{ challenge_id: string; resend_after: number }>;
+  verifyOtp: (challengeId: string, otp: string) => Promise<User>;
   logout: () => void;
   locality: Locality;
   localities: Locality[];
@@ -133,14 +132,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Delivery location set to ${loc.name}`);
   };
 
-  const requestOtp = (phone: string, teamAccessCode = "") => apiFetch<{ challenge_id: string; resend_after: number }>(
-    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, role: "shop_owner", team_access_code: teamAccessCode }) }
+  const requestOtp = (phone: string) => apiFetch<{ challenge_id: string; resend_after: number }>(
+    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, role: "shop_owner" }) }
   );
 
-  const verifyOtp = async (challengeId: string, otp: string, teamAccessCode = "") => {
+  const verifyOtp = async (challengeId: string, otp: string) => {
     const res = await apiFetch<{ access_token: string; user: User }>(
       "/api/auth/otp/verify",
-      { method: "POST", body: JSON.stringify({ challenge_id: challengeId, otp, role: "shop_owner", team_access_code: teamAccessCode }) }
+      { method: "POST", body: JSON.stringify({ challenge_id: challengeId, otp, role: "shop_owner" }) }
     );
     localStorage.setItem("pb_token", res.access_token);
     setToken(res.access_token);
@@ -220,7 +219,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-      {user?.is_demo && <div role="status" className="fixed bottom-0 left-0 right-0 z-50 bg-amber-100 px-4 py-2 text-center text-xs font-semibold text-amber-950">Team demo · Read-only · Orders, listings, uploads and other changes are disabled.</div>}
       {toast && (
         <div
           className="fixed bottom-6 right-6 z-50 rounded-xl px-5 py-3 text-sm font-medium text-white shadow-xl transition-all"

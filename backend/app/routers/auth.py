@@ -3,7 +3,6 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Depends, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from app.config import OTP_TEST_ENABLED
-from app import demo
 from app.otp import request_otp, consume_otp, TEST_NUMBERS, TEST_OTP
 from app.db import get_db
 from app.auth import hash_password, verify_password, create_access_token, get_current_user
@@ -51,7 +50,6 @@ def me(user: dict = Depends(get_current_user)):
 class OtpRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=30)
     role: Literal["customer", "shop_owner"]
-    team_access_code: str = Field(default="", max_length=256, repr=False, exclude=True)
 
 
 class OtpVerifyRequest(BaseModel):
@@ -59,11 +57,9 @@ class OtpVerifyRequest(BaseModel):
     otp: str = Field(pattern=r"^[0-9]{6}$")
     role: Literal["customer", "shop_owner"]
     full_name: str = Field(default="", max_length=150)
-    team_access_code: str = Field(default="", max_length=256, repr=False, exclude=True)
 
 
 def with_shop_status(user: dict) -> dict:
-    user = {**user, "is_demo": demo.is_demo_user(user)}
     if user["role"] == "shop_owner":
         with get_db() as conn:
             with conn.cursor() as cur:
@@ -74,21 +70,17 @@ def with_shop_status(user: dict) -> dict:
 
 @router.post("/otp/request")
 def send_otp(body: OtpRequest, request: Request):
-    return request_otp(body.phone, body.role, request.client.host if request.client else "unknown", body.team_access_code)
+    return request_otp(body.phone, body.role, request.client.host if request.client else "unknown")
 
 
 @router.post("/otp/verify")
 def verify_otp(body: OtpVerifyRequest):
-    phone = consume_otp(body.challenge_id, body.otp, body.role, body.team_access_code)
-    production_demo = phone in TEST_NUMBERS and not OTP_TEST_ENABLED
-    identity = demo.account_email(phone, body.role) if production_demo else f"{phone[1:]}.{body.role}@mobile.invalid"
+    phone = consume_otp(body.challenge_id, body.otp, body.role)
+    identity = f"{phone[1:]}.{body.role}@mobile.invalid"
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (identity,))
-            if production_demo:
-                cur.execute("SELECT * FROM users WHERE email = %s AND phone = %s AND role = %s", (identity, phone, body.role))
-            else:
-                cur.execute("SELECT * FROM users WHERE phone = %s AND role = %s AND email NOT LIKE 'production-demo.%%' ORDER BY id LIMIT 1", (phone, body.role))
+            cur.execute("SELECT * FROM users WHERE phone = %s AND role = %s AND email NOT LIKE 'production-demo.%%' ORDER BY id LIMIT 1", (phone, body.role))
             user = cur.fetchone()
             if not user:
                 cur.execute(
@@ -98,8 +90,6 @@ def verify_otp(body: OtpVerifyRequest):
                 user = cur.fetchone()
             if not user:
                 raise HTTPException(409, "Account identity conflict. Contact support")
-            if production_demo:
-                demo.ensure_shop(cur, user)
             conn.commit()
     safe_user = with_shop_status({k: v for k, v in user.items() if k != "password_hash"})
     return {"access_token": create_access_token(user), "token_type": "bearer", "user": safe_user}
@@ -108,20 +98,5 @@ def verify_otp(body: OtpVerifyRequest):
 @router.get("/otp/test-accounts")
 def otp_test_accounts():
     if OTP_TEST_ENABLED:
-        return {"enabled": True, "otp": TEST_OTP, "accounts": sorted(TEST_NUMBERS), "requires_team_code": False}
-    if demo.enabled():
-        return {"enabled": True, "accounts": sorted(TEST_NUMBERS), "requires_team_code": True}
-    return {"enabled": False, "accounts": [], "requires_team_code": False}
-
-
-@router.get("/demo-accounts")
-def demo_accounts():
-    return {
-        "password": "password123",
-        "accounts": [
-            {"role": "customer", "label": "Customer (Santhosh)", "email": "customer@pawbazaar.in"},
-            {"role": "shop_owner", "label": "Shop Owner (Meenakshi Pet Mart)", "email": "shop@pawbazaar.in"},
-            {"role": "shop_owner", "label": "Shop Owner (Koodal Paws)", "email": "koodal@pawbazaar.in"},
-            {"role": "admin", "label": "Platform Admin", "email": "admin@pawbazaar.in"},
-        ],
-    }
+        return {"enabled": True, "otp": TEST_OTP, "accounts": sorted(TEST_NUMBERS)}
+    return {"enabled": False, "accounts": []}

@@ -5,17 +5,15 @@ load_dotenv()
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://pawbazaar:pawbazaar_dev_password@localhost:5432/pawbazaar",
+    "postgresql://uyimo:uyimo_dev_password@localhost:5432/uyimo",
 )
-JWT_SECRET = os.getenv("JWT_SECRET", "pawbazaar-dev-super-secret-jwt-key-change-in-prod")
+JWT_SECRET = os.getenv("JWT_SECRET", "uyimo-dev-super-secret-jwt-key-change-in-prod")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_HOURS = int(os.getenv("JWT_EXPIRE_HOURS", "72"))
 APP_ENV = os.getenv("APP_ENV", "production").lower()
 TWO_FACTOR_API_KEY = os.getenv("TWO_FACTOR_API_KEY", "")
 TWO_FACTOR_TEMPLATE_NAME = os.getenv("TWO_FACTOR_TEMPLATE_NAME", "")
 OTP_TEST_ENABLED = APP_ENV in ("development", "test") and os.getenv("OTP_TEST_ENABLED", "false").lower() == "true"
-PRODUCTION_DEMO_TEAM_CODE = os.getenv("PRODUCTION_DEMO_TEAM_CODE", "")
-PRODUCTION_DEMO_ENABLED = os.getenv("PRODUCTION_DEMO_ENABLED", "false").lower() == "true" and len(PRODUCTION_DEMO_TEAM_CODE) >= 32
 REDIS_URL = os.getenv("REDIS_URL", "")
 CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "120"))
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")

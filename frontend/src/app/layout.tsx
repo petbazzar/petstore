@@ -5,7 +5,7 @@ import { AuthModal } from "@/components/AuthModal";
 import { ThemeDrawer } from "@/components/ThemeDrawer";
 
 export const metadata: Metadata = {
-  title: "PawBazaar — Madurai Multi-Vendor Pet Care Marketplace",
+  title: "Uyimo — Madurai Multi-Vendor Pet Care Marketplace",
   description:
     "Compare genuine pet food, treats, grooming & local vet services across verified Madurai pet shops with distance-based COD delivery.",
 };

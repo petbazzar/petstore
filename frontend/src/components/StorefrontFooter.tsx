@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { UyimoMark } from "@/components/Logo";
 
 export function StorefrontFooter() {
   return (
@@ -6,14 +7,9 @@ export function StorefrontFooter() {
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-extrabold text-white"
-              style={{ backgroundColor: "var(--pb-primary)" }}
-            >
-              PB
-            </div>
+            <UyimoMark size={36} />
             <span className="text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
-              PawBazaar
+              Uyimo
             </span>
           </div>
           <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -71,7 +67,7 @@ export function StorefrontFooter() {
         className="border-t py-4 text-center text-xs"
         style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}
       >
-        &copy; {new Date().getFullYear()} PawBazaar Pet Care Marketplace. Built for Madurai pet families.
+        &copy; {new Date().getFullYear()} Uyimo Pet Care Marketplace. Built for Madurai pet families.
       </div>
     </footer>
   );

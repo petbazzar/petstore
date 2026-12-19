@@ -1,4 +1,4 @@
--- PawBazaar Multi-Vendor Pet Care Marketplace Schema
+-- Uyimo Multi-Vendor Pet Care Marketplace Schema
 -- PostgreSQL 16 / Supabase-compatible
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";

@@ -428,7 +428,7 @@ export default function ShopPortalPage() {
         <div className="pb-card w-full max-w-md p-8">
           <div className="text-center">
             <Store className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
-            <h1 className="mt-3 text-2xl font-extrabold">PawBazaar Shop Portal</h1>
+            <h1 className="mt-3 text-2xl font-extrabold">Uyimo Shop Portal</h1>
             <p className="mt-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
               Standalone Seller Web App &middot; Set your own store prices, manage stock, fulfill COD orders &amp; distance slabs.
             </p>

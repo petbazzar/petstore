@@ -7,7 +7,7 @@ import psycopg
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://pawbazaar:pawbazaar_dev_password@localhost:5432/pawbazaar",
+    "postgresql://uyimo:uyimo_dev_password@localhost:5432/uyimo",
 )
 
 
@@ -34,11 +34,11 @@ def run_seed():
 
             # 1. Users
             users_data = [
-                ("customer@pawbazaar.in", pw_hash, "Santhosh Kumar", "+91 98421 55100", "customer", "Anna Nagar, Madurai", "625020", 9.9252, 78.1490),
-                ("shop@pawbazaar.in", pw_hash, "Karthik Sundaram", "+91 98421 34811", "shop_owner", "Anna Nagar, Madurai", "625020", 9.9234, 78.1468),
-                ("koodal@pawbazaar.in", pw_hash, "Priya Natarajan", "+91 93610 80788", "shop_owner", "KK Nagar, Madurai", "625020", 9.9329, 78.1430),
-                ("vaigai@pawbazaar.in", pw_hash, "Ramesh Pandian", "+91 99405 16550", "shop_owner", "Bypass Road, Madurai", "625016", 9.9188, 78.0965),
-                ("admin@pawbazaar.in", pw_hash, "Ananya Krishnan", "+91 94430 11223", "admin", "KK Nagar, Madurai", "625020", 9.9320, 78.1410),
+                ("customer@uyimo.in", pw_hash, "Santhosh Kumar", "+91 98421 55100", "customer", "Anna Nagar, Madurai", "625020", 9.9252, 78.1490),
+                ("shop@uyimo.in", pw_hash, "Karthik Sundaram", "+91 98421 34811", "shop_owner", "Anna Nagar, Madurai", "625020", 9.9234, 78.1468),
+                ("koodal@uyimo.in", pw_hash, "Priya Natarajan", "+91 93610 80788", "shop_owner", "KK Nagar, Madurai", "625020", 9.9329, 78.1430),
+                ("vaigai@uyimo.in", pw_hash, "Ramesh Pandian", "+91 99405 16550", "shop_owner", "Bypass Road, Madurai", "625016", 9.9188, 78.0965),
+                ("admin@uyimo.in", pw_hash, "Ananya Krishnan", "+91 94430 11223", "admin", "KK Nagar, Madurai", "625020", 9.9320, 78.1410),
             ]
             user_ids = {}
             for u in users_data:
@@ -506,7 +506,7 @@ def run_seed():
             # 6. Shops in Madurai with real coordinates & distance-based delivery slabs
             shops_spec = [
                 {
-                    "owner": "shop@pawbazaar.in",
+                    "owner": "shop@uyimo.in",
                     "name": "Meenakshi Pet Mart",
                     "slug": "meenakshi-pet-mart",
                     "desc": "Anna Nagar's trusted neighborhood pet supermarket stocking 100% genuine sealed nutrition packs, harnesses, and grooming essentials.",
@@ -516,7 +516,7 @@ def run_seed():
                     "lat": 9.9234,
                     "lng": 78.1468,
                     "phone": "+91 98421 34811",
-                    "email": "shop@pawbazaar.in",
+                    "email": "shop@uyimo.in",
                     "image": "/images/shop-interior.jpg",
                     "rating": 4.8,
                     "reviews": 284,
@@ -529,7 +529,7 @@ def run_seed():
                     ],
                 },
                 {
-                    "owner": "koodal@pawbazaar.in",
+                    "owner": "koodal@uyimo.in",
                     "name": "Koodal Paws & Care",
                     "slug": "koodal-paws-and-care",
                     "desc": "Vet-curated pet boutique in KK Nagar specializing in premium grain-free diets, feline nutrition, and natural supplements.",
@@ -539,7 +539,7 @@ def run_seed():
                     "lat": 9.9329,
                     "lng": 78.1430,
                     "phone": "+91 93610 80788",
-                    "email": "koodal@pawbazaar.in",
+                    "email": "koodal@uyimo.in",
                     "image": "/images/shop-interior.jpg",
                     "rating": 4.7,
                     "reviews": 196,
@@ -552,7 +552,7 @@ def run_seed():
                     ],
                 },
                 {
-                    "owner": "vaigai@pawbazaar.in",
+                    "owner": "vaigai@uyimo.in",
                     "name": "Vaigai Pet Emporium",
                     "slug": "vaigai-pet-emporium",
                     "desc": "Large-format pet supply store on Bypass Road offering bulk dog food sacks, aquarium supplies, and bird nutrition at competitive prices.",
@@ -562,7 +562,7 @@ def run_seed():
                     "lat": 9.9188,
                     "lng": 78.0965,
                     "phone": "+91 99405 16550",
-                    "email": "vaigai@pawbazaar.in",
+                    "email": "vaigai@uyimo.in",
                     "image": "/images/shop-interior.jpg",
                     "rating": 4.6,
                     "reviews": 152,
@@ -575,7 +575,7 @@ def run_seed():
                     ],
                 },
                 {
-                    "owner": "vaigai@pawbazaar.in",
+                    "owner": "vaigai@uyimo.in",
                     "name": "Thirumangalam Pet World",
                     "slug": "thirumangalam-pet-world",
                     "desc": "Serving Thirumangalam and Madurai South pet families with wholesale kibble pricing and local doorstep COD.",
@@ -585,7 +585,7 @@ def run_seed():
                     "lat": 9.8235,
                     "lng": 77.9868,
                     "phone": "+91 94421 77890",
-                    "email": "thirumangalam@pawbazaar.in",
+                    "email": "thirumangalam@uyimo.in",
                     "image": "/images/shop-interior.jpg",
                     "rating": 4.5,
                     "reviews": 78,
@@ -666,7 +666,7 @@ def run_seed():
                         INSERT INTO stock_movements (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
                         VALUES (%s, %s, %s, 0, %s, 'initial_stock', 'Opening inventory synced', %s)
                         """,
-                        (lid, shop_ids[s_slug], stock, stock, user_ids["shop@pawbazaar.in"]),
+                        (lid, shop_ids[s_slug], stock, stock, user_ids["shop@uyimo.in"]),
                     )
 
             # 8. Custom Product Requests (including 1 duplicate candidate for Admin Link-vs-Create demo)
@@ -680,9 +680,9 @@ def run_seed():
                     (%s, %s, 'Orijen Six Fish Grain-Free Dry Cat Food', 'Orijen', %s, %s, '1.8 kg Pack', 3250, 3490, 6, 'Wholeprey wild-caught fish diet for indoor and active cats', '/images/prod-cat-dry-food.jpg', 'pending')
                 """,
                 (
-                    shop_ids["meenakshi-pet-mart"], user_ids["shop@pawbazaar.in"], pet_ids["dogs"], cat_ids["dog-food"],
-                    shop_ids["koodal-paws-and-care"], user_ids["koodal@pawbazaar.in"], pet_ids["dogs"], cat_ids["dog-food"],
-                    shop_ids["meenakshi-pet-mart"], user_ids["shop@pawbazaar.in"], pet_ids["cats"], cat_ids["cat-food"],
+                    shop_ids["meenakshi-pet-mart"], user_ids["shop@uyimo.in"], pet_ids["dogs"], cat_ids["dog-food"],
+                    shop_ids["koodal-paws-and-care"], user_ids["koodal@uyimo.in"], pet_ids["dogs"], cat_ids["dog-food"],
+                    shop_ids["meenakshi-pet-mart"], user_ids["shop@uyimo.in"], pet_ids["cats"], cat_ids["cat-food"],
                 ),
             )
 
@@ -694,7 +694,7 @@ def run_seed():
                 VALUES ('PB-2026-1001', %s, %s, 'out_for_delivery', 'COD', %s, 0, %s, 0.4, 'No. 14, 2nd Cross Street, Anna Nagar', 'Anna Nagar, Madurai', '625020', '+91 98421 55100', 'Call on arrival at gate')
                 RETURNING id
                 """,
-                (user_ids["customer@pawbazaar.in"], shop_ids["meenakshi-pet-mart"], rc_price, rc_price),
+                (user_ids["customer@uyimo.in"], shop_ids["meenakshi-pet-mart"], rc_price, rc_price),
             )
             o1_id = cur.fetchone()[0]
             cur.execute(
@@ -712,7 +712,7 @@ def run_seed():
                 VALUES ('PB-2026-1002', %s, %s, 'delivered', 'COD', %s, 20, %s, 1.1, 'No. 14, 2nd Cross Street, Anna Nagar', 'Anna Nagar, Madurai', '625020', '+91 98421 55100', 'Leave with security if away')
                 RETURNING id
                 """,
-                (user_ids["customer@pawbazaar.in"], shop_ids["koodal-paws-and-care"], wh_price * 2, wh_price * 2 + 20),
+                (user_ids["customer@uyimo.in"], shop_ids["koodal-paws-and-care"], wh_price * 2, wh_price * 2 + 20),
             )
             o2_id = cur.fetchone()[0]
             cur.execute(
@@ -897,10 +897,10 @@ def run_seed():
                     (%s, 'Milo', %s, 'British Shorthair', 15, 4.3, 'Male', '/images/pet-cat.jpg', 'Indoor cat; prefers Ocean Fish dry food and Tuna in Jelly.')
                 RETURNING id
                 """,
-                (user_ids["customer@pawbazaar.in"], pet_ids["dogs"], user_ids["customer@pawbazaar.in"], pet_ids["cats"]),
+                (user_ids["customer@uyimo.in"], pet_ids["dogs"], user_ids["customer@uyimo.in"], pet_ids["cats"]),
             )
             bruno_id = cur.fetchone()[0]
-            cur.execute("SELECT id FROM user_pets WHERE name = 'Milo' AND user_id = %s", (user_ids["customer@pawbazaar.in"],))
+            cur.execute("SELECT id FROM user_pets WHERE name = 'Milo' AND user_id = %s", (user_ids["customer@uyimo.in"],))
             milo_id = cur.fetchone()[0]
 
             today = date.today()
@@ -930,8 +930,8 @@ def run_seed():
                     (%s, 'admin', 'catalog_seeded', 'master_product', %s, '{"total_products": 18, "region": "Madurai"}')
                 """,
                 (
-                    user_ids["admin@pawbazaar.in"], shop_ids["meenakshi-pet-mart"],
-                    user_ids["admin@pawbazaar.in"], product_ids["royal-canin-maxi-adult-dry-dog-food"],
+                    user_ids["admin@uyimo.in"], shop_ids["meenakshi-pet-mart"],
+                    user_ids["admin@uyimo.in"], product_ids["royal-canin-maxi-adult-dry-dog-food"],
                 ),
             )
 

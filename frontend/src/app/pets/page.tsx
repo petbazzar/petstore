@@ -972,7 +972,7 @@ export default function PetsDiscoveryPage() {
               )}
               {enquiryPet.whatsapp_number && (
                 <a
-                  href={`https://wa.me/${enquiryPet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${enquiryPet.shop_name}, I saw ${enquiryPet.pet_name || enquiryPet.breed_name} (${enquiryPet.breed_name}) on PawBazaar Pet Discovery. Is it available?`)}`}
+                  href={`https://wa.me/${enquiryPet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${enquiryPet.shop_name}, I saw ${enquiryPet.pet_name || enquiryPet.breed_name} (${enquiryPet.breed_name}) on Uyimo Pet Discovery. Is it available?`)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"

@@ -5,7 +5,7 @@ import psycopg
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://pawbazaar:pawbazaar_dev_password@localhost:5432/pawbazaar",
+    "postgresql://uyimo:uyimo_dev_password@localhost:5432/uyimo",
 )
 
 EXTRA_CATEGORIES = [

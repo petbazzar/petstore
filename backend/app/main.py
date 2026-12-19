@@ -1,5 +1,4 @@
-from fastapi import Depends, FastAPI
-from app.auth import enforce_demo_read_only
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from app.config import CORS_ORIGINS
@@ -7,8 +6,7 @@ from app.cache import cache
 from app.routers import auth, storefront, shop, admin, pet_discovery
 
 app = FastAPI(
-    title="PawBazaar Pet Care Marketplace API",
-    dependencies=[Depends(enforce_demo_read_only)],
+    title="Uyimo Pet Care Marketplace API",
     version="1.0.0",
     description="Multi-vendor pet care marketplace API with distance-based delivery, COD checkout, Shop Portal, and Platform Admin.",
 )
@@ -31,4 +29,4 @@ app.include_router(pet_discovery.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "pawbazaar-api", "cache": cache.backend}
+    return {"status": "ok", "service": "uyimo-api", "cache": cache.backend}

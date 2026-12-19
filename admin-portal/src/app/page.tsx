@@ -30,7 +30,7 @@ export default function AdminPortalPage() {
   const [mobileNav, setMobileNav] = useState(false);
 
   // Login form state
-  const [email, setEmail] = useState("admin@pawbazaar.in");
+  const [email, setEmail] = useState("admin@uyimo.in");
   const [password, setPassword] = useState("password123");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
@@ -177,7 +177,7 @@ export default function AdminPortalPage() {
         <div className="pb-card w-full max-w-md p-8">
           <div className="text-center">
             <ShieldCheck className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
-            <h1 className="mt-3 text-2xl font-extrabold">PawBazaar Admin Portal</h1>
+            <h1 className="mt-3 text-2xl font-extrabold">Uyimo Admin Portal</h1>
             <p className="mt-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
               Standalone Control Plane &middot; Manage the master catalog, duplicate detection, custom product approvals &amp; shops.
             </p>
@@ -211,7 +211,7 @@ export default function AdminPortalPage() {
           </form>
 
           <button
-            onClick={() => login("admin@pawbazaar.in", "password123")}
+            onClick={() => login("admin@uyimo.in", "password123")}
             className="mt-4 w-full rounded-xl border bg-white py-2.5 text-xs font-bold hover:bg-neutral-50"
             style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
           >
@@ -239,7 +239,7 @@ export default function AdminPortalPage() {
           <div>
             <div className="flex items-center gap-2 font-extrabold" style={{ color: "var(--pb-primary)" }}>
               <ShieldCheck className="h-5 w-5" />
-              PawBazaar Admin
+              Uyimo Admin
             </div>
             <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
               Control Plane

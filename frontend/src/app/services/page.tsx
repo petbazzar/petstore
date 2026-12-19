@@ -166,13 +166,13 @@ export default function ServicesPage() {
               className="inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
               style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
             >
-              <ShieldCheck className="h-3.5 w-3.5" /> 100% Registered PawBazaar Madurai Shops
+              <ShieldCheck className="h-3.5 w-3.5" /> 100% Registered Uyimo Madurai Shops
             </span>
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
               Choose your pet, compare verified care &amp; exact prices.
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Every Grooming studio, Pet Hostel, and Vet Specialist listed here is an onboarded PawBazaar shop with live shop-set variants (Normal, Premium, AC Hostel) and exact per-km Pickup &amp; Drop pricing from <strong>{locality.name}</strong>.
+              Every Grooming studio, Pet Hostel, and Vet Specialist listed here is an onboarded Uyimo shop with live shop-set variants (Normal, Premium, AC Hostel) and exact per-km Pickup &amp; Drop pricing from <strong>{locality.name}</strong>.
             </p>
           </div>
           <div className="h-56 lg:col-span-5 lg:h-auto">
@@ -309,7 +309,7 @@ export default function ServicesPage() {
               No registered {serviceType === "all" ? "service" : serviceType} shops for {activePetObj?.name || selectedPet} yet
             </h3>
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-              We only display verified, registered PawBazaar shops — no dummy listings. Try switching the service tab or pet type.
+              We only display verified, registered Uyimo shops — no dummy listings. Try switching the service tab or pet type.
             </p>
             <button
               onClick={() => setServiceType("all")}
