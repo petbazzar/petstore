@@ -130,6 +130,21 @@ function MapPicker({ onSelect }: { onSelect: (loc: Locality) => void }) {
   );
 }
 
+const MADURAI_CENTER = { lat: 9.9252, lng: 78.1198 };
+const SERVICE_AREA_KM = 75;
+
+function kmFromMadurai(lat: number, lng: number): number {
+  const r = 6371;
+  const dphi = ((lat - MADURAI_CENTER.lat) * Math.PI) / 180;
+  const dlambda = ((lng - MADURAI_CENTER.lng) * Math.PI) / 180;
+  const a =
+    Math.sin(dphi / 2) ** 2 +
+    Math.cos((MADURAI_CENTER.lat * Math.PI) / 180) *
+      Math.cos((lat * Math.PI) / 180) *
+      Math.sin(dlambda / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export function LocationModal() {
   const {
     user,
@@ -167,6 +182,9 @@ export function LocationModal() {
 
   if (!locationModalOpen) return null;
   const canClose = Boolean(locality);
+  const outsideServiceArea = Boolean(
+    locality && kmFromMadurai(locality.lat, locality.lng) > SERVICE_AREA_KM
+  );
   const ql = q.trim().toLowerCase();
   const filtered = ql
     ? localities.filter((l) => l.name.toLowerCase().includes(ql) || l.pincode.includes(ql))
@@ -228,6 +246,17 @@ export function LocationModal() {
         <p className="mt-1 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
           Location is required to show nearby Madurai shops and exact distance-based delivery.
         </p>
+
+        {outsideServiceArea && (
+          <div
+            className="mt-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold"
+            style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}
+          >
+            We don't deliver to {locality!.name} yet — we currently serve Madurai only.
+            You can still browse shops, but checkout won't be available. Pick a Madurai
+            area below to shop normally.
+          </div>
+        )}
 
         <button
           type="button"
