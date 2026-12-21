@@ -471,6 +471,7 @@ def list_services(
         "boarding": "offers_hostel",
         "vet": "offers_vet",
         "training": "offers_training",
+        "mating": "offers_mating",
     }
     norm_type = "hostel" if service_type == "boarding" else service_type
     pet_label = pet_slug_to_label.get(pet or "", None)
@@ -479,7 +480,7 @@ def list_services(
         with conn.cursor() as cur:
             where = [
                 "s.status = 'approved'",
-                "(s.offers_grooming = TRUE OR s.offers_hostel = TRUE OR s.offers_vet = TRUE OR s.offers_training = TRUE)",
+                "(s.offers_grooming = TRUE OR s.offers_hostel = TRUE OR s.offers_vet = TRUE OR s.offers_training = TRUE OR s.offers_mating = TRUE)",
             ]
             params: list = []
             if norm_type and norm_type != "all" and norm_type in type_flag_col:
@@ -551,6 +552,7 @@ def list_services(
                     "offers_hostel": bool(s.get("offers_hostel", False)),
                     "offers_vet": bool(s.get("offers_vet", False)),
                     "offers_training": bool(s.get("offers_training", False)),
+                    "offers_mating": bool(s.get("offers_mating", False)),
                     "grooming_pickup_drop": bool(s.get("grooming_pickup_drop", False)),
                     "hostel_pickup_drop": bool(s.get("hostel_pickup_drop", False)),
                     "pickup_drop_available": pickup_available,
@@ -561,7 +563,10 @@ def list_services(
                     "latitude": float(s["latitude"]),
                     "longitude": float(s["longitude"]),
                     "image_url": s.get("image_url") or "/images/service-grooming.jpg",
-                    "starting_price_inr": float(min(p["price_inr"] for p in packages)),
+                    "starting_price_inr": (
+                        float(min(p["price_inr"] for p in packages if not p.get("price_on_request")))
+                        if any(not p.get("price_on_request") for p in packages) else None
+                    ),
                     "packages": packages,
                 })
 

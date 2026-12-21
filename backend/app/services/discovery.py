@@ -31,6 +31,8 @@ def discover_shops(
         capability = "AND s.offers_vet"
     elif service_type == "training":
         capability = "AND s.offers_training"
+    elif service_type == "mating":
+        capability = "AND s.offers_mating"
 
     if postgis_enabled(cur.connection):
         dist_sql = "ROUND((ST_Distance(s.geog, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) / 1000.0 * 1.22)::numeric, 2) AS pg_dist"
@@ -42,7 +44,7 @@ def discover_shops(
         SELECT s.id, s.name, s.slug, s.locality, s.city, s.address, s.pincode,
                s.phone, s.image_url, s.rating, s.review_count, s.status,
                s.latitude, s.longitude, s.max_delivery_km, s.free_delivery_above_inr,
-               s.offers_products, s.offers_grooming, s.offers_hostel, s.offers_vet, s.offers_training,
+               s.offers_products, s.offers_grooming, s.offers_hostel, s.offers_vet, s.offers_training, s.offers_mating,
                {dist_sql}
         FROM shops s
         WHERE s.status = 'approved' {capability}

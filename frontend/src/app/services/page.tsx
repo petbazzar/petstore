@@ -19,6 +19,7 @@ import {
   Calendar,
   X,
   LogIn,
+  Heart,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -31,6 +32,7 @@ const SERVICE_TABS = [
   { key: "hostel", label: "Pet Hostel", icon: Home },
   { key: "vet", label: "Vet Specialist", icon: Stethoscope },
   { key: "training", label: "Training", icon: Award },
+  { key: "mating", label: "Mating", icon: Heart },
   { key: "all", label: "All Services", icon: CheckCircle2 },
 ];
 
@@ -383,13 +385,13 @@ export default function ServicesPage() {
                       </div>
                     </div>
                     <span className="text-xs font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                      From {formatINR(s.starting_price_inr)}
+                      {s.starting_price_inr != null ? `From ${formatINR(s.starting_price_inr)}` : "Price on request"}
                     </span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {s.packages.map((p: any) => (
                       <span key={p.id} className="rounded-lg bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold">
-                        {p.variant_name} · {formatINR(p.price_inr)}
+                        {p.variant_name} · {p.price_on_request ? "On request" : formatINR(p.price_inr)}
                       </span>
                     ))}
                   </div>
@@ -437,10 +439,10 @@ export default function ServicesPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
-                          Starting from
+                          {s.starting_price_inr != null ? "Starting from" : "Pricing"}
                         </div>
                         <div className="text-xl font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                          {formatINR(s.starting_price_inr)}
+                          {s.starting_price_inr != null ? formatINR(s.starting_price_inr) : "On Request"}
                         </div>
                       </div>
                     </div>
@@ -501,7 +503,7 @@ export default function ServicesPage() {
                               </div>
                               <div className="shrink-0 text-right">
                                 <div className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                                  {formatINR(pkg.price_inr)}
+                                  {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
                                 </div>
                               </div>
                             </button>
@@ -551,7 +553,7 @@ export default function ServicesPage() {
                         Estimated Total {wantPickup ? "(incl. Pickup & Drop)" : "(Walk-In)"}
                       </div>
                       <div className="text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                        {formatINR(estimatedTotal)}
+                        {activePkg?.price_on_request ? "On Request" : formatINR(estimatedTotal)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -662,7 +664,9 @@ export default function ServicesPage() {
                   </div>
                   <div className="flex justify-between border-t pt-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
                     <span className="font-bold">Total (Pay at Shop / COD)</span>
-                    <strong style={{ color: "var(--pb-primary)" }}>{formatINR(confirmedBooking.total_inr)}</strong>
+                    <strong style={{ color: "var(--pb-primary)" }}>
+                      {Number(confirmedBooking.total_inr) > 0 ? formatINR(confirmedBooking.total_inr) : "On Request — Pay at Shop"}
+                    </strong>
                   </div>
                 </div>
 
@@ -783,7 +787,7 @@ export default function ServicesPage() {
                 >
                   <div className="flex justify-between">
                     <span>Package ({bookingDraft.pkg.variant_name})</span>
-                    <strong>{formatINR(bookingDraft.pkg.price_inr)}</strong>
+                    <strong>{bookingDraft.pkg.price_on_request ? "On Request" : formatINR(bookingDraft.pkg.price_inr)}</strong>
                   </div>
                   {bookingDraft.wantPickup && (
                     <div className="flex justify-between">
@@ -793,7 +797,11 @@ export default function ServicesPage() {
                   )}
                   <div className="flex justify-between border-t pt-1.5 text-sm font-extrabold" style={{ borderColor: "var(--pb-border)" }}>
                     <span>Estimated Total (Pay at Shop / COD)</span>
-                    <span style={{ color: "var(--pb-primary)" }}>{formatINR(bookingDraft.estimatedTotal)}</span>
+                    <span style={{ color: "var(--pb-primary)" }}>
+                      {bookingDraft.pkg.price_on_request && !bookingDraft.wantPickup
+                        ? "On Request — shop will confirm price"
+                        : formatINR(bookingDraft.estimatedTotal)}
+                    </span>
                   </div>
                 </div>
 

@@ -562,12 +562,16 @@ def put_delivery_config(body: DeliveryConfigUpdate, user: dict = Depends(require
 # =============================================================================
 # SHOP ONBOARDING & REGISTERED SERVICE CAPABILITIES / VARIANTS / PICKUP-DROP
 # =============================================================================
+SERVICE_TYPES = ("grooming", "hostel", "vet", "training", "mating")
+
+
 class ServicePackageIn(BaseModel):
-    service_type: str  # grooming | hostel | vet | training
+    service_type: str  # grooming | hostel | vet | training | mating
     variant_name: str
     pet_types: list[str] = ["Dogs", "Cats"]
     description: str = ""
-    price_inr: float
+    price_inr: float = 0
+    price_on_request: bool = False
     duration_label: str = ""
     is_active: bool = True
 
@@ -577,6 +581,7 @@ class ServicePackageUpdate(BaseModel):
     pet_types: Optional[list[str]] = None
     description: Optional[str] = None
     price_inr: Optional[float] = None
+    price_on_request: Optional[bool] = None
     duration_label: Optional[str] = None
     is_active: Optional[bool] = None
 
@@ -587,6 +592,7 @@ class ShopServiceSettingsUpdate(BaseModel):
     offers_hostel: bool = False
     offers_vet: bool = False
     offers_training: bool = False
+    offers_mating: bool = False
     vet_specialization: str = ""
     grooming_pickup_drop: bool = False
     hostel_pickup_drop: bool = False
@@ -606,6 +612,7 @@ class ShopOnboardRequest(BaseModel):
     offers_hostel: bool = False
     offers_vet: bool = False
     offers_training: bool = False
+    offers_mating: bool = False
     vet_specialization: str = ""
     grooming_pickup_drop: bool = False
     hostel_pickup_drop: bool = False
@@ -616,8 +623,8 @@ class ShopOnboardRequest(BaseModel):
 @router.post("/onboard")
 def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("shop_owner"))):
     """Self-service Shop Owner registration capturing Products, Grooming, Hostel, Vet Specialist, and Pickup/Drop pricing."""
-    if not any([body.offers_products, body.offers_grooming, body.offers_hostel, body.offers_vet, body.offers_training]):
-        raise HTTPException(status_code=400, detail="Select at least one business capability (Products, Grooming, Hostel, Vet, or Training)")
+    if not any([body.offers_products, body.offers_grooming, body.offers_hostel, body.offers_vet, body.offers_training, body.offers_mating]):
+        raise HTTPException(status_code=400, detail="Select at least one business capability (Products, Grooming, Hostel, Vet, Training, or Mating)")
     if body.pickup_drop_per_km_inr < 0:
         raise HTTPException(status_code=400, detail="Pickup & drop per-km rate cannot be negative")
 
@@ -646,17 +653,17 @@ def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("sh
                     owner_user_id, name, slug, locality, address, pincode, phone,
                     latitude, longitude, max_delivery_km, free_delivery_above_inr,
                     status,
-                    offers_products, offers_grooming, offers_hostel, offers_vet, offers_training,
+                    offers_products, offers_grooming, offers_hostel, offers_vet, offers_training, offers_mating,
                     vet_specialization, grooming_pickup_drop, hostel_pickup_drop, pickup_drop_per_km_inr
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 10, 999, 'approved', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 10, 999, 'approved', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
                 (
                     user_row["id"], body.shop_name.strip(), slug, body.locality.strip(),
                     body.address.strip(), body.pincode.strip(), user_row["phone"],
                     body.latitude, body.longitude,
-                    body.offers_products, body.offers_grooming, body.offers_hostel, body.offers_vet, body.offers_training,
+                    body.offers_products, body.offers_grooming, body.offers_hostel, body.offers_vet, body.offers_training, body.offers_mating,
                     body.vet_specialization.strip(),
                     body.grooming_pickup_drop if body.offers_grooming else False,
                     body.hostel_pickup_drop if body.offers_hostel else False,
@@ -676,16 +683,16 @@ def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("sh
             )
 
             for pkg in body.initial_packages:
-                if pkg.service_type in ("grooming", "hostel", "vet", "training") and pkg.variant_name.strip():
+                if pkg.service_type in SERVICE_TYPES and pkg.variant_name.strip():
                     cur.execute(
                         """
-                        INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, duration_label, is_active)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
+                        INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, duration_label, is_active)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE)
                         """,
                         (
                             shop_row["id"], pkg.service_type, pkg.variant_name.strip(),
                             pkg.pet_types or ["Dogs", "Cats"], pkg.description.strip(),
-                            max(0, pkg.price_inr), pkg.duration_label.strip(),
+                            max(0, pkg.price_inr), pkg.price_on_request, pkg.duration_label.strip(),
                         ),
                     )
 
@@ -712,6 +719,7 @@ def get_service_settings(user: dict = Depends(require_role("shop_owner", "admin"
                     "offers_hostel": bool(shop.get("offers_hostel", False)),
                     "offers_vet": bool(shop.get("offers_vet", False)),
                     "offers_training": bool(shop.get("offers_training", False)),
+                    "offers_mating": bool(shop.get("offers_mating", False)),
                     "vet_specialization": shop.get("vet_specialization") or "",
                     "grooming_pickup_drop": bool(shop.get("grooming_pickup_drop", False)),
                     "hostel_pickup_drop": bool(shop.get("hostel_pickup_drop", False)),
@@ -736,6 +744,7 @@ def update_service_settings(body: ShopServiceSettingsUpdate, user: dict = Depend
                     offers_hostel = %s,
                     offers_vet = %s,
                     offers_training = %s,
+                    offers_mating = %s,
                     vet_specialization = %s,
                     grooming_pickup_drop = %s,
                     hostel_pickup_drop = %s,
@@ -749,6 +758,7 @@ def update_service_settings(body: ShopServiceSettingsUpdate, user: dict = Depend
                     body.offers_hostel,
                     body.offers_vet,
                     body.offers_training,
+                    body.offers_mating,
                     body.vet_specialization.strip(),
                     body.grooming_pickup_drop if body.offers_grooming else False,
                     body.hostel_pickup_drop if body.offers_hostel else False,
@@ -762,7 +772,7 @@ def update_service_settings(body: ShopServiceSettingsUpdate, user: dict = Depend
 
 @router.post("/service-packages")
 def create_service_package(body: ServicePackageIn, user: dict = Depends(require_role("shop_owner", "admin"))):
-    if body.service_type not in ("grooming", "hostel", "vet", "training"):
+    if body.service_type not in SERVICE_TYPES:
         raise HTTPException(status_code=400, detail="Invalid service_type")
     if body.price_inr < 0:
         raise HTTPException(status_code=400, detail="Price cannot be negative")
@@ -771,14 +781,14 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
             shop = _get_owner_shop(cur, user)
             cur.execute(
                 """
-                INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, duration_label, is_active)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, duration_label, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
                 (
                     shop["id"], body.service_type, body.variant_name.strip(),
                     body.pet_types or ["Dogs", "Cats"], body.description.strip(),
-                    body.price_inr, body.duration_label.strip(), body.is_active,
+                    body.price_inr, body.price_on_request, body.duration_label.strip(), body.is_active,
                 ),
             )
             pkg = cur.fetchone()
@@ -803,6 +813,7 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                     pet_types = %s,
                     description = %s,
                     price_inr = %s,
+                    price_on_request = %s,
                     duration_label = %s,
                     is_active = %s,
                     updated_at = NOW()
@@ -814,6 +825,7 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                     body.pet_types if body.pet_types is not None else existing["pet_types"],
                     body.description.strip() if body.description is not None else existing["description"],
                     body.price_inr if body.price_inr is not None else existing["price_inr"],
+                    body.price_on_request if body.price_on_request is not None else existing["price_on_request"],
                     body.duration_label.strip() if body.duration_label is not None else existing["duration_label"],
                     body.is_active if body.is_active is not None else existing["is_active"],
                     pkg_id,

@@ -122,6 +122,7 @@ export default function ShopPortalPage() {
     offers_hostel: false,
     offers_vet: false,
     offers_training: false,
+    offers_mating: false,
     vet_specialization: "",
     grooming_pickup_drop: true,
     hostel_pickup_drop: false,
@@ -135,6 +136,7 @@ export default function ShopPortalPage() {
     offers_hostel: false,
     offers_vet: false,
     offers_training: false,
+    offers_mating: false,
     vet_specialization: "",
     grooming_pickup_drop: false,
     hostel_pickup_drop: false,
@@ -148,6 +150,7 @@ export default function ShopPortalPage() {
     pet_types: ["Dogs", "Cats"],
     description: "",
     price_inr: "",
+    price_on_request: false,
     duration_label: "60 mins",
   });
 
@@ -362,6 +365,7 @@ export default function ShopPortalPage() {
           offers_hostel: obCaps.offers_hostel,
           offers_vet: obCaps.offers_vet,
           offers_training: obCaps.offers_training,
+          offers_mating: obCaps.offers_mating,
           vet_specialization: obCaps.vet_specialization,
           grooming_pickup_drop: obCaps.grooming_pickup_drop,
           hostel_pickup_drop: obCaps.hostel_pickup_drop,
@@ -397,15 +401,15 @@ export default function ShopPortalPage() {
 
   const addServicePackage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPkg.variant_name.trim() || !Number(newPkg.price_inr)) return;
+    if (!newPkg.variant_name.trim() || (!newPkg.price_on_request && !Number(newPkg.price_inr))) return;
     await apiFetch("/api/shop/service-packages", {
       method: "POST",
       body: JSON.stringify({
         ...newPkg,
-        price_inr: Number(newPkg.price_inr),
+        price_inr: newPkg.price_on_request ? 0 : Number(newPkg.price_inr),
       }),
     });
-    setNewPkg({ ...newPkg, variant_name: "", description: "", price_inr: "" });
+    setNewPkg({ ...newPkg, variant_name: "", description: "", price_inr: "", price_on_request: false });
     showToast("Service variant published to storefront!");
     await refreshAll();
   };
@@ -750,6 +754,7 @@ export default function ShopPortalPage() {
                   <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_hostel} onChange={(e) => setObCaps({ ...obCaps, offers_hostel: e.target.checked })} /> Pet Hostel</label>
                   <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_vet} onChange={(e) => setObCaps({ ...obCaps, offers_vet: e.target.checked })} /> Vet Specialist</label>
                   <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_training} onChange={(e) => setObCaps({ ...obCaps, offers_training: e.target.checked })} /> Pet Training</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={obCaps.offers_mating} onChange={(e) => setObCaps({ ...obCaps, offers_mating: e.target.checked })} /> Mating / Stud Service</label>
                 </div>
 
                 {obCaps.offers_vet && (
@@ -1789,6 +1794,7 @@ export default function ShopPortalPage() {
                       { key: "offers_hostel", label: "Pet Hostel / Boarding" },
                       { key: "offers_vet", label: "Vet Specialist / Clinic" },
                       { key: "offers_training", label: "Pet Training" },
+                      { key: "offers_mating", label: "Mating / Stud Services" },
                     ].map((cap) => (
                       <label
                         key={cap.key}
@@ -1895,6 +1901,7 @@ export default function ShopPortalPage() {
                         <option value="hostel">Pet Hostel / Boarding</option>
                         <option value="vet">Vet Specialist Consultation</option>
                         <option value="training">Pet Training</option>
+                        <option value="mating">Mating / Stud Service</option>
                       </select>
                     </div>
                     <div>
@@ -1910,17 +1917,26 @@ export default function ShopPortalPage() {
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="mb-1 block text-xs font-bold">Price (INR) *</label>
+                        <label className="mb-1 block text-xs font-bold">Price (INR) {newPkg.price_on_request ? "" : "*"}</label>
                         <input
                           type="number"
-                          required
+                          required={!newPkg.price_on_request}
+                          disabled={newPkg.price_on_request}
                           min="1"
-                          value={newPkg.price_inr}
+                          value={newPkg.price_on_request ? "" : newPkg.price_inr}
                           onChange={(e) => setNewPkg({ ...newPkg, price_inr: e.target.value })}
                           placeholder="999"
-                          className="w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold outline-none"
+                          className="w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold outline-none disabled:bg-neutral-100"
                           style={{ borderColor: "var(--pb-border)" }}
                         />
+                        <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold">
+                          <input
+                            type="checkbox"
+                            checked={newPkg.price_on_request}
+                            onChange={(e) => setNewPkg({ ...newPkg, price_on_request: e.target.checked })}
+                          />
+                          Price on request — customer contacts shop for pricing
+                        </label>
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-bold">Duration / Unit</label>
@@ -1999,7 +2015,7 @@ export default function ShopPortalPage() {
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                                {formatINR(pkg.price_inr)}
+                                {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
                               </span>
                               <button
                                 type="button"

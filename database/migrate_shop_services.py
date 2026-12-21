@@ -18,6 +18,7 @@ def run_migration():
                   ADD COLUMN IF NOT EXISTS offers_hostel BOOLEAN NOT NULL DEFAULT FALSE,
                   ADD COLUMN IF NOT EXISTS offers_vet BOOLEAN NOT NULL DEFAULT FALSE,
                   ADD COLUMN IF NOT EXISTS offers_training BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS offers_mating BOOLEAN NOT NULL DEFAULT FALSE,
                   ADD COLUMN IF NOT EXISTS vet_specialization TEXT NOT NULL DEFAULT '',
                   ADD COLUMN IF NOT EXISTS grooming_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
                   ADD COLUMN IF NOT EXISTS hostel_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
@@ -29,11 +30,12 @@ def run_migration():
                 CREATE TABLE IF NOT EXISTS shop_service_packages (
                     id SERIAL PRIMARY KEY,
                     shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
-                    service_type VARCHAR(30) NOT NULL CHECK (service_type IN ('grooming', 'hostel', 'vet', 'training')),
+                    service_type VARCHAR(30) NOT NULL CHECK (service_type IN ('grooming', 'hostel', 'vet', 'training', 'mating')),
                     variant_name VARCHAR(140) NOT NULL,
                     pet_types TEXT[] NOT NULL DEFAULT ARRAY['Dogs', 'Cats'],
                     description TEXT NOT NULL DEFAULT '',
                     price_inr NUMERIC(10,2) NOT NULL CHECK (price_inr >= 0),
+                    price_on_request BOOLEAN NOT NULL DEFAULT FALSE,
                     duration_label VARCHAR(80) NOT NULL DEFAULT '',
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -41,6 +43,17 @@ def run_migration():
                 );
                 CREATE INDEX IF NOT EXISTS idx_shop_service_packages_shop ON shop_service_packages(shop_id);
                 CREATE INDEX IF NOT EXISTS idx_shop_service_packages_type ON shop_service_packages(service_type);
+            """)
+
+            # Ensure existing tables get the new column & widened service_type list
+            cur.execute("""
+                ALTER TABLE shop_service_packages
+                    ADD COLUMN IF NOT EXISTS price_on_request BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE shop_service_packages
+                    DROP CONSTRAINT IF EXISTS shop_service_packages_service_type_check;
+                ALTER TABLE shop_service_packages
+                    ADD CONSTRAINT shop_service_packages_service_type_check
+                    CHECK (service_type IN ('grooming', 'hostel', 'vet', 'training', 'mating'));
             """)
 
             # 3. Remove dummy / unregistered service providers

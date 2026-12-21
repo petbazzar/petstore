@@ -312,7 +312,7 @@ returns `deliverable:false, reason:"Shop not found"`.
 (`services/discovery.py`)
 
 1. Optional capability filter: `service_type ∈ {grooming, hostel, vet,
-   training}` → adds `AND s.offers_<type>` to the query.
+   training, mating}` → adds `AND s.offers_<type>` to the query.
 2. Select all `status='approved'` shops, computing distance via PostGIS if
    available else `NULL` (filled later by the serviceability result).
 3. For each shop row, run `check_serviceability` and attach:
@@ -640,7 +640,8 @@ catalog (name, brand, pet/category, variant label, prices, stock) →
 specialization, pickup-drop flags + per-km rate (flags auto-cleared when the
 parent capability is off). `POST/PATCH/DELETE /api/shop/service-packages` —
 service variants `(service_type, variant_name, pet_types[], price,
-duration_label, is_active)`.
+price_on_request, duration_label, is_active)`. `service_type` includes
+`mating`; `price_on_request` variants show "On Request" instead of a price.
 
 ---
 
