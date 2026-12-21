@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import {
   LayoutDashboard,
   Package,
@@ -703,7 +704,7 @@ export default function ShopPortalPage() {
       <div className="flex min-h-screen items-center justify-center p-6">
         <div className="pb-card w-full max-w-md p-8">
           <div className="text-center">
-            <Store className="mx-auto h-12 w-12" style={{ color: "var(--pb-primary)" }} />
+            <Image src="/images/uyimo-logo.webp" alt="UYIMO — Care, Shop, Love" width={96} height={96} priority className="mx-auto rounded-full object-contain" />
             <h1 className="mt-3 text-2xl font-extrabold">Uyimo Shop Portal</h1>
             <p className="mt-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
               Standalone Seller Web App &middot; Set your own store prices, manage stock, fulfill COD orders &amp; distance slabs.
@@ -822,13 +823,15 @@ export default function ShopPortalPage() {
       {/* Left Sidebar */}
       <aside className="w-full shrink-0 border-b bg-white lg:w-64 lg:border-b-0 lg:border-r" style={{ borderColor: "var(--pb-border)" }}>
         <div className="flex items-center justify-between border-b p-4 lg:p-5" style={{ borderColor: "var(--pb-border)" }}>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 font-extrabold" style={{ color: "var(--pb-primary)" }}>
-              <Store className="h-5 w-5 shrink-0" />
-              <span className="truncate">{dashboard?.shop?.name || "Shop Portal"}</span>
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
-              Shop Owner Portal
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Image src="/images/uyimo-logo.webp" alt="UYIMO — Care, Shop, Love" width={56} height={56} priority className="shrink-0 rounded-full object-contain" />
+            <div className="min-w-0">
+              <div className="truncate font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                {dashboard?.shop?.name || "Shop Portal"}
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
+                Shop Owner Portal
+              </div>
             </div>
           </div>
           <button onClick={() => setMobileNav(!mobileNav)} className="rounded-lg border p-1.5 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>

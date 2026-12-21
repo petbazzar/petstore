@@ -5,6 +5,7 @@ import { ThemeDrawer } from "@/components/ThemeDrawer";
 
 export const metadata: Metadata = {
   title: "Uyimo Shop Owner Portal",
+  icons: { icon: "/images/uyimo-logo.webp", apple: "/images/uyimo-logo.webp" },
   description: "Manage store pricing, inventory, COD orders, custom requests, and distance delivery slabs.",
 };
 
