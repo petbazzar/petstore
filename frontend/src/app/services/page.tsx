@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import {
   MapPin,
@@ -20,12 +22,19 @@ import {
   X,
   LogIn,
   Heart,
+  MessageCircle,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { LocationGate } from "@/components/LocationModal";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
+
+const waLink = (phone: string, text: string) => {
+  const digits = String(phone || "").replace(/\D/g, "");
+  const normalized = digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+};
 
 const SERVICE_TABS = [
   { key: "grooming", label: "Grooming", icon: Sparkles },
@@ -220,7 +229,7 @@ export default function ServicesPage() {
             {petTypes.map((pt) => {
               const active = selectedPet === pt.slug;
               return (
-                <button
+                <ActionButton
                   key={pt.id}
                   onClick={() => setSelectedPet(pt.slug)}
                   className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
@@ -246,7 +255,7 @@ export default function ServicesPage() {
                       {active ? "Selected" : "Tap to filter"}
                     </div>
                   </div>
-                </button>
+                </ActionButton>
               );
             })}
           </div>
@@ -264,7 +273,7 @@ export default function ServicesPage() {
             {SERVICE_TABS.map((tab) => {
               const active = serviceType === tab.key;
               return (
-                <button
+                <ActionButton
                   key={tab.key}
                   onClick={() => setServiceType(tab.key)}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold transition ${
@@ -278,13 +287,13 @@ export default function ServicesPage() {
                 >
                   <tab.icon className="h-3.5 w-3.5" />
                   {tab.label}
-                </button>
+                </ActionButton>
               );
             })}
           </div>
 
           <div className="inline-flex rounded-xl border bg-white p-1" style={{ borderColor: "var(--pb-border)" }}>
-            <button
+            <ActionButton
               onClick={() => setViewMode("list")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${
                 viewMode === "list" ? "text-white" : ""
@@ -292,8 +301,8 @@ export default function ServicesPage() {
               style={viewMode === "list" ? { backgroundColor: "var(--pb-primary)" } : {}}
             >
               <List className="h-3.5 w-3.5" /> List
-            </button>
-            <button
+            </ActionButton>
+            <ActionButton
               onClick={() => setViewMode("map")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${
                 viewMode === "map" ? "text-white" : ""
@@ -301,7 +310,7 @@ export default function ServicesPage() {
               style={viewMode === "map" ? { backgroundColor: "var(--pb-primary)" } : {}}
             >
               <Map className="h-3.5 w-3.5" /> Map
-            </button>
+            </ActionButton>
           </div>
         </section>
 
@@ -331,12 +340,12 @@ export default function ServicesPage() {
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
               We only display verified, registered Uyimo shops — no dummy listings. Try switching the service tab or pet type.
             </p>
-            <button
+            <ActionButton
               onClick={() => setServiceType("all")}
               className="pb-btn-primary mt-5 rounded-xl px-5 py-2.5 text-sm font-bold"
             >
               Show All Registered Services for {activePetObj?.name || selectedPet}
-            </button>
+            </ActionButton>
           </div>
         ) : viewMode === "map" ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -470,7 +479,7 @@ export default function ServicesPage() {
                         {s.packages.map((pkg: any) => {
                           const isSelected = activePkg?.id === pkg.id;
                           return (
-                            <button
+                            <ActionButton
                               key={pkg.id}
                               type="button"
                               onClick={() => setSelectedPkgByShop((prev) => ({ ...prev, [s.shop_id]: pkg.id }))}
@@ -505,8 +514,13 @@ export default function ServicesPage() {
                                 <div className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
                                   {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
                                 </div>
+                                {pkg.price_on_request && (
+                                  <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    <MessageCircle className="h-2.5 w-2.5" /> WhatsApp / book to get price
+                                  </div>
+                                )}
                               </div>
-                            </button>
+                            </ActionButton>
                           );
                         })}
                       </div>
@@ -557,20 +571,37 @@ export default function ServicesPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <a
-                        href={`tel:${s.phone}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold hover:bg-neutral-50"
-                        style={{ borderColor: "var(--pb-border)" }}
-                      >
-                        <Phone className="h-3.5 w-3.5" /> Call
-                      </a>
+                      {activePkg?.price_on_request ? (
+                        <>
+                          <a
+                            href={waLink(s.phone, `Hi ${s.name}! I'd like to know the price for "${activePkg?.variant_name}".`)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold text-white hover:opacity-90"
+                            style={{ borderColor: "#25D366", backgroundColor: "#25D366" }}
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp for Price
+                          </a>
+                          <span className="text-[11px] font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            or call {s.phone}
+                          </span>
+                        </>
+                      ) : (
+                        <a
+                          href={`tel:${s.phone}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold hover:bg-neutral-50"
+                          style={{ borderColor: "var(--pb-border)" }}
+                        >
+                          <Phone className="h-3.5 w-3.5" /> Call
+                        </a>
+                      )}
                       {(() => {
                         const existingBooking = myBookings.find(
                           (b) => b.shop_id === s.shop_id && b.package_id === activePkg?.id && b.status !== "cancelled"
                         );
                         if (existingBooking) {
                           return (
-                            <button
+                            <ActionButton
                               type="button"
                               onClick={() => {
                                 setBookingDraft({
@@ -586,18 +617,22 @@ export default function ServicesPage() {
                               style={{ backgroundColor: "var(--pb-success)" }}
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" /> Booked · {existingBooking.booking_number}
-                            </button>
+                            </ActionButton>
                           );
                         }
                         return (
-                          <button
+                          <ActionButton
                             type="button"
                             onClick={() => handleStartBooking(s, activePkg, wantPickup, pickupFee, estimatedTotal)}
                             className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
                           >
                             {!user && <LogIn className="h-3.5 w-3.5" />}
-                            {user ? "Book Selected Package" : "Sign In to Book"}
-                          </button>
+                            {user
+                              ? activePkg?.price_on_request
+                                ? "Request Price / Book"
+                                : "Book Selected Package"
+                              : "Sign In to Book"}
+                          </ActionButton>
                         );
                       })()}
                     </div>
@@ -613,7 +648,7 @@ export default function ServicesPage() {
       {bookingDraft && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-lg overflow-hidden p-6 shadow-2xl">
-            <button
+            <ActionButton
               type="button"
               onClick={() => {
                 setBookingDraft(null);
@@ -623,7 +658,7 @@ export default function ServicesPage() {
               aria-label="Close"
             >
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
 
             {confirmedBooking ? (
               <div className="text-center py-2">
@@ -671,15 +706,15 @@ export default function ServicesPage() {
                 </div>
 
                 <div className="mt-5 flex justify-end gap-2">
-                  <button
+                  <ActionButton
                     type="button"
                     onClick={() => setConfirmedBooking(null)}
                     className="rounded-xl border px-4 py-2 text-xs font-bold hover:bg-neutral-50"
                     style={{ borderColor: "var(--pb-border)" }}
                   >
                     Book Another Slot
-                  </button>
-                  <button
+                  </ActionButton>
+                  <ActionButton
                     type="button"
                     onClick={() => {
                       setBookingDraft(null);
@@ -688,11 +723,11 @@ export default function ServicesPage() {
                     className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-bold"
                   >
                     Done
-                  </button>
+                  </ActionButton>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleConfirmBooking} className="space-y-4">
+              <ActionForm onSubmit={handleConfirmBooking} className="space-y-4">
                 <div>
                   <span
                     className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
@@ -806,23 +841,23 @@ export default function ServicesPage() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-1">
-                  <button
+                  <ActionButton
                     type="button"
                     onClick={() => setBookingDraft(null)}
                     className="rounded-xl border px-4 py-2 text-xs font-bold hover:bg-neutral-50"
                     style={{ borderColor: "var(--pb-border)" }}
                   >
                     Cancel
-                  </button>
-                  <button
+                  </ActionButton>
+                  <ActionButton
                     type="submit"
                     disabled={submittingBooking}
                     className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-60"
                   >
                     {submittingBooking ? "Confirming..." : "Confirm Booking"}
-                  </button>
+                  </ActionButton>
                 </div>
-              </form>
+              </ActionForm>
             )}
           </div>
         </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
@@ -64,25 +66,25 @@ function Pager({
         Showing {start}&ndash;{end} of {total}
       </span>
       <div className="flex items-center gap-1.5">
-        <button
+        <ActionButton
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
           className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Prev
-        </button>
+        </ActionButton>
         <span className="px-1 font-semibold">
           Page {page} of {pages}
         </span>
-        <button
+        <ActionButton
           disabled={page >= pages}
           onClick={() => onPage(page + 1)}
           className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Next
-        </button>
+        </ActionButton>
       </div>
     </div>
   );
@@ -712,28 +714,28 @@ export default function ShopPortalPage() {
           </div>
 
           <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border p-1" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
-            <button
+            <ActionButton
               type="button"
               onClick={() => { setAuthMode("login"); setLoginError(""); }}
               className={`rounded-lg py-2 text-xs font-bold transition ${authMode === "login" ? "text-white shadow-sm" : ""}`}
               style={authMode === "login" ? { backgroundColor: "var(--pb-primary)" } : {}}
             >
               Sign In
-            </button>
-            <button
+            </ActionButton>
+            <ActionButton
               type="button"
               onClick={() => { setAuthMode("onboard"); setLoginError(""); }}
               className={`rounded-lg py-2 text-xs font-bold transition ${authMode === "onboard" ? "text-white shadow-sm" : ""}`}
               style={authMode === "onboard" ? { backgroundColor: "var(--pb-primary)" } : {}}
             >
               Onboard New Shop
-            </button>
+            </ActionButton>
           </div>
 
           {!user?.needs_shop_onboarding ? (
             <MobileLogin />
           ) : (
-            <form onSubmit={handleOnboardSubmit} className="mt-5 space-y-3 text-left">
+            <ActionForm onSubmit={handleOnboardSubmit} className="mt-5 space-y-3 text-left">
               {loginError && (
                 <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
               )}
@@ -794,13 +796,13 @@ export default function ShopPortalPage() {
                 )}
               </div>
 
-              <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
+              <ActionButton disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
                 {loggingIn ? "Onboarding Shop..." : "Register & Open Shop Portal"}
-              </button>
-            </form>
+              </ActionButton>
+            </ActionForm>
           )}
 
-          {user?.needs_shop_onboarding && <button type="button" onClick={logout} className="mt-4 text-xs underline">Use a different mobile number</button>}
+          {user?.needs_shop_onboarding && <ActionButton type="button" onClick={logout} className="mt-4 text-xs underline">Use a different mobile number</ActionButton>}
         </div>
       </div>
     );
@@ -834,16 +836,16 @@ export default function ShopPortalPage() {
               </div>
             </div>
           </div>
-          <button onClick={() => setMobileNav(!mobileNav)} className="rounded-lg border p-1.5 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>
+          <ActionButton onClick={() => setMobileNav(!mobileNav)} className="rounded-lg border p-1.5 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>
             {mobileNav ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          </ActionButton>
         </div>
 
         <nav className={`${mobileNav ? "block" : "hidden"} space-y-1 p-3 lg:block`}>
           {navLinks.map((n) => {
             const active = tab === n.key;
             return (
-              <button
+              <ActionButton
                 key={n.key}
                 onClick={() => {
                   setTab(n.key);
@@ -867,7 +869,7 @@ export default function ShopPortalPage() {
                     {n.badge}
                   </span>
                 )}
-              </button>
+              </ActionButton>
             );
           })}
 
@@ -875,12 +877,12 @@ export default function ShopPortalPage() {
             <div className="px-3.5 pb-1 text-[11px] font-semibold opacity-65">
               Signed in as {user?.full_name}
             </div>
-            <button
+            <ActionButton
               onClick={logout}
               className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
             >
               <LogOut className="h-3.5 w-3.5" /> Sign Out
-            </button>
+            </ActionButton>
           </div>
         </nav>
       </aside>
@@ -897,12 +899,12 @@ export default function ShopPortalPage() {
             </h1>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => setTab("custom")} className="rounded-xl border bg-white px-3.5 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+            <ActionButton onClick={() => setTab("custom")} className="rounded-xl border bg-white px-3.5 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
               + Submit Missing Product
-            </button>
-            <button onClick={() => setTab("catalog")} className="pb-btn-primary rounded-xl px-3.5 py-2 text-xs font-bold">
+            </ActionButton>
+            <ActionButton onClick={() => setTab("catalog")} className="pb-btn-primary rounded-xl px-3.5 py-2 text-xs font-bold">
               + Set Price From Master Catalog
-            </button>
+            </ActionButton>
           </div>
         </div>
 
@@ -947,9 +949,9 @@ export default function ShopPortalPage() {
                       <AlertTriangle className="h-4 w-4 text-amber-600" />
                       Low-Stock Items
                     </div>
-                    <button onClick={() => setTab("inventory")} className="text-xs font-bold hover:underline" style={{ color: "var(--pb-primary)" }}>
+                    <ActionButton onClick={() => setTab("inventory")} className="text-xs font-bold hover:underline" style={{ color: "var(--pb-primary)" }}>
                       Manage all inventory &rarr;
-                    </button>
+                    </ActionButton>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -974,12 +976,12 @@ export default function ShopPortalPage() {
                               </span>
                             </td>
                             <td className="px-5 py-3.5 flex gap-2">
-                              <button onClick={() => adjustStock(l.id, 10)} className="pb-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold">
+                              <ActionButton onClick={() => adjustStock(l.id, 10)} className="pb-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold">
                                 +10 Units
-                              </button>
-                              <button onClick={() => openModalFromListing(l)} className="rounded-lg border px-3 py-1.5 text-xs font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
+                              </ActionButton>
+                              <ActionButton onClick={() => openModalFromListing(l)} className="rounded-lg border px-3 py-1.5 text-xs font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
                                 Edit Price
-                              </button>
+                              </ActionButton>
                             </td>
                           </tr>
                         ))}
@@ -1014,7 +1016,7 @@ export default function ShopPortalPage() {
                   <span className="mr-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
                     Pet:
                   </span>
-                  <button
+                  <ActionButton
                     onClick={() => selectMasterPet(null)}
                     className="rounded-full border px-3 py-1 text-xs font-bold transition"
                     style={
@@ -1024,9 +1026,9 @@ export default function ShopPortalPage() {
                     }
                   >
                     All Pets
-                  </button>
+                  </ActionButton>
                   {(masterFilters.pet_types || []).map((pt: any) => (
-                    <button
+                    <ActionButton
                       key={pt.id}
                       onClick={() => selectMasterPet(pt.id)}
                       className="rounded-full border px-3 py-1 text-xs font-bold transition"
@@ -1037,7 +1039,7 @@ export default function ShopPortalPage() {
                       }
                     >
                       {pt.name}
-                    </button>
+                    </ActionButton>
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
@@ -1077,13 +1079,13 @@ export default function ShopPortalPage() {
                     <option value="paused">Paused Listings</option>
                   </select>
                   {(masterQ || masterPetId || masterCatId || masterBrandId || masterListed !== "all") && (
-                    <button
+                    <ActionButton
                       onClick={clearMasterFilters}
                       className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
                       style={{ borderColor: "var(--pb-border)" }}
                     >
                       <XCircle className="h-3.5 w-3.5" /> Clear Filters
-                    </button>
+                    </ActionButton>
                   )}
                 </div>
                 <div className="overflow-x-auto">
@@ -1138,7 +1140,7 @@ export default function ShopPortalPage() {
                             )}
                           </td>
                           <td className="px-5 py-3.5">
-                            <button
+                            <ActionButton
                               onClick={() => openModalFromMaster(v)}
                               className={
                                 v.existing_listing_id
@@ -1154,7 +1156,7 @@ export default function ShopPortalPage() {
                               ) : (
                                 "+ Add to Shop"
                               )}
-                            </button>
+                            </ActionButton>
                           </td>
                         </tr>
                       ))}
@@ -1215,36 +1217,36 @@ export default function ShopPortalPage() {
                             </td>
                             <td className="px-5 py-3.5">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <button
+                                <ActionButton
                                   onClick={() => adjustStock(l.id, -1)}
                                   className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50"
                                   style={{ borderColor: "var(--pb-border)" }}
                                   title="Decrease stock by 1"
                                 >
                                   -1
-                                </button>
-                                <button
+                                </ActionButton>
+                                <ActionButton
                                   onClick={() => adjustStock(l.id, 1)}
                                   className="pb-btn-primary rounded-lg px-2.5 py-1 text-xs font-bold"
                                   title="Increase stock by 1"
                                 >
                                   +1
-                                </button>
-                                <button
+                                </ActionButton>
+                                <ActionButton
                                   onClick={() => adjustStock(l.id, 5)}
                                   className="rounded-lg border px-2.5 py-1 text-xs font-bold hover:bg-neutral-50"
                                   style={{ borderColor: "var(--pb-border)" }}
                                   title="Quick restock +5"
                                 >
                                   +5
-                                </button>
-                                <button
+                                </ActionButton>
+                                <ActionButton
                                   onClick={() => openModalFromListing(l)}
                                   className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-bold hover:bg-neutral-50"
                                   style={{ borderColor: "var(--pb-primary)", color: "var(--pb-primary)" }}
                                 >
                                   <Pencil className="h-3 w-3" /> Update Listing
-                                </button>
+                                </ActionButton>
                               </div>
                             </td>
                           </tr>
@@ -1345,12 +1347,12 @@ export default function ShopPortalPage() {
                           {counts["placed"]} new COD {counts["placed"] === 1 ? "order" : "orders"} waiting for confirmation!
                         </span>
                       </div>
-                      <button
+                      <ActionButton
                         onClick={() => changeOrderFilter("placed")}
                         className="rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
                       >
                         View New Orders
-                      </button>
+                      </ActionButton>
                     </div>
                   )}
 
@@ -1362,7 +1364,7 @@ export default function ShopPortalPage() {
                           const active = orderFilter === ft.key;
                           const c = counts[ft.key] || 0;
                           return (
-                            <button
+                            <ActionButton
                               key={ft.key}
                               onClick={() => changeOrderFilter(ft.key)}
                               className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition"
@@ -1385,7 +1387,7 @@ export default function ShopPortalPage() {
                               >
                                 {c}
                               </span>
-                            </button>
+                            </ActionButton>
                           );
                         })}
                       </div>
@@ -1400,13 +1402,13 @@ export default function ShopPortalPage() {
                             className="w-44 text-xs outline-none"
                           />
                         </div>
-                        <button
+                        <ActionButton
                           onClick={refreshAll}
                           className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
                           style={{ borderColor: "var(--pb-border)" }}
                         >
                           <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                        </button>
+                        </ActionButton>
                       </div>
                     </div>
                   </div>
@@ -1486,24 +1488,24 @@ export default function ShopPortalPage() {
                               {/* Guided 1-Click Next-Step CTA */}
                               <div className="flex flex-wrap items-center gap-2">
                                 {nextAction && (
-                                  <button
+                                  <ActionButton
                                     disabled={isBusy}
                                     onClick={() => updateOrderStatus(o.id, nextAction.next)}
                                     className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-sm"
                                   >
                                     {isBusy ? "Updating..." : nextAction.label}
                                     <ArrowRight className="h-3.5 w-3.5" />
-                                  </button>
+                                  </ActionButton>
                                 )}
                                 {o.status !== "delivered" && !isCancelled && (
-                                  <button
+                                  <ActionButton
                                     disabled={isBusy}
                                     onClick={() => updateOrderStatus(o.id, "cancelled")}
                                     className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
                                     style={{ borderColor: "var(--pb-border)" }}
                                   >
                                     <XCircle className="h-3.5 w-3.5" /> Cancel
-                                  </button>
+                                  </ActionButton>
                                 )}
                               </div>
                             </div>
@@ -1575,7 +1577,7 @@ export default function ShopPortalPage() {
             {/* CUSTOM PRODUCT REQUESTS */}
             {tab === "custom" && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <form onSubmit={submitCustomProduct} className="pb-card space-y-3.5 p-6 lg:col-span-5">
+                <ActionForm onSubmit={submitCustomProduct} className="pb-card space-y-3.5 p-6 lg:col-span-5">
                   <h2 className="text-base font-extrabold">Submit Missing Product</h2>
                   <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                     Submitted items stay hidden from customers until Platform Admin approves and links or creates a master product.
@@ -1597,10 +1599,10 @@ export default function ShopPortalPage() {
                   </div>
                   <input required type="number" placeholder="Initial Stock Qty" value={cpStock} onChange={(e) => setCpStock(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <textarea rows={2} placeholder="Short product description..." value={cpDesc} onChange={(e) => setCpDesc(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
-                  <button type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
+                  <ActionButton type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
                     Submit for Admin Approval
-                  </button>
-                </form>
+                  </ActionButton>
+                </ActionForm>
 
                 <div className="pb-card overflow-hidden lg:col-span-7">
                   <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
@@ -1638,7 +1640,7 @@ export default function ShopPortalPage() {
             {/* DISTANCE-BASED DELIVERY CHARGES SETTINGS */}
             {tab === "delivery" && (
               <div className="max-w-3xl space-y-6">
-              <form onSubmit={saveDeliveryConfig} className="pb-card space-y-5 p-6">
+              <ActionForm onSubmit={saveDeliveryConfig} className="pb-card space-y-5 p-6">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <h2 className="text-lg font-extrabold">Delivery Coverage</h2>
@@ -1720,12 +1722,12 @@ export default function ShopPortalPage() {
                   </div>
                 )}
 
-                <button type="submit" disabled={savingDelConfig} className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
+                <ActionButton type="submit" disabled={savingDelConfig} className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
                   {savingDelConfig ? "Saving..." : "Save Coverage Settings"}
-                </button>
-              </form>
+                </ActionButton>
+              </ActionForm>
 
-              <form onSubmit={saveDeliverySlabs} className="pb-card space-y-5 p-6">
+              <ActionForm onSubmit={saveDeliverySlabs} className="pb-card space-y-5 p-6">
                 <div>
                   <h2 className="text-lg font-extrabold">Distance-Based Delivery Charges</h2>
                   <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -1749,14 +1751,14 @@ export default function ShopPortalPage() {
                     <span className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
                       Distance Slabs
                     </span>
-                    <button
+                    <ActionButton
                       type="button"
                       onClick={() => setSlabs([...slabs, { min_km: 0, max_km: 5, charge_inr: 30, estimated_time_label: "2–3 hrs" }])}
                       className="inline-flex items-center gap-1 text-xs font-bold"
                       style={{ color: "var(--pb-primary)" }}
                     >
                       <Plus className="h-3.5 w-3.5" /> Add Slab
-                    </button>
+                    </ActionButton>
                   </div>
 
                   {slabs.map((s, idx) => (
@@ -1769,10 +1771,10 @@ export default function ShopPortalPage() {
                   ))}
                 </div>
 
-                <button type="submit" className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
+                <ActionButton type="submit" className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
                   Save Delivery Rules
-                </button>
-              </form>
+                </ActionButton>
+              </ActionForm>
               </div>
             )}
 
@@ -1782,7 +1784,7 @@ export default function ShopPortalPage() {
             {tab === "services" && (
               <div className="space-y-6">
                 {/* Capabilities & Pickup/Drop Settings */}
-                <form onSubmit={saveServiceSettings} className="pb-card max-w-3xl space-y-5 p-6">
+                <ActionForm onSubmit={saveServiceSettings} className="pb-card max-w-3xl space-y-5 p-6">
                   <div>
                     <h2 className="text-base font-extrabold">Shop Business Capabilities &amp; Pickup / Drop Settings</h2>
                     <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -1880,14 +1882,14 @@ export default function ShopPortalPage() {
                     </div>
                   )}
 
-                  <button disabled={savingSvcSettings} type="submit" className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
+                  <ActionButton disabled={savingSvcSettings} type="submit" className="pb-btn-primary rounded-xl px-6 py-2.5 text-sm font-bold">
                     {savingSvcSettings ? "Saving..." : "Save Capabilities & Pickup/Drop Settings"}
-                  </button>
-                </form>
+                  </ActionButton>
+                </ActionForm>
 
                 {/* Add Service Variant (e.g. Grooming: Normal / Premium; Hostel: Non-AC / AC; Vet: Consultation) */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                  <form onSubmit={addServicePackage} className="pb-card space-y-3 p-6 lg:col-span-5">
+                  <ActionForm onSubmit={addServicePackage} className="pb-card space-y-3 p-6 lg:col-span-5">
                     <h3 className="text-base font-extrabold">Add Service Variant &amp; Price</h3>
                     <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                       Create custom tiers such as Grooming (Normal, Premium Spa, Tick Bath), Hostel (Non-AC, AC Suite), or Vet Consultation.
@@ -1938,7 +1940,7 @@ export default function ShopPortalPage() {
                             checked={newPkg.price_on_request}
                             onChange={(e) => setNewPkg({ ...newPkg, price_on_request: e.target.checked })}
                           />
-                          Price on request — customer contacts shop for pricing
+                          Price on request — customers WhatsApp you / send a booking request for pricing
                         </label>
                       </div>
                       <div>
@@ -1986,10 +1988,10 @@ export default function ShopPortalPage() {
                         style={{ borderColor: "var(--pb-border)" }}
                       />
                     </div>
-                    <button type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
+                    <ActionButton type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
                       + Add Service Variant
-                    </button>
-                  </form>
+                    </ActionButton>
+                  </ActionForm>
 
                   {/* Active Service Packages List */}
                   <div className="pb-card p-6 lg:col-span-7">
@@ -2017,25 +2019,32 @@ export default function ShopPortalPage() {
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                                {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
+                              <span className="text-right">
+                                <span className="block text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                                  {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
+                                </span>
+                                {pkg.price_on_request && (
+                                  <span className="mt-0.5 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    Customer contacts you via WhatsApp / booking request
+                                  </span>
+                                )}
                               </span>
-                              <button
+                              <ActionButton
                                 type="button"
                                 onClick={() => toggleServicePackage(pkg)}
                                 className="rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:bg-neutral-50"
                                 style={{ borderColor: "var(--pb-border)" }}
                               >
                                 {pkg.is_active ? "Pause" : "Activate"}
-                              </button>
-                              <button
+                              </ActionButton>
+                              <ActionButton
                                 type="button"
                                 onClick={() => deleteServicePackage(pkg.id)}
                                 className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
                                 title="Delete variant"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              </ActionButton>
                             </div>
                           </div>
                         ))}
@@ -2064,12 +2073,12 @@ export default function ShopPortalPage() {
                   {modalTarget.mrpInr > 0 && ` · Ref. MRP ${formatINR(modalTarget.mrpInr)}`}
                 </p>
               </div>
-              <button onClick={() => setModalTarget(null)} className="rounded-lg p-1 hover:bg-neutral-100">
+              <ActionButton onClick={() => setModalTarget(null)} className="rounded-lg p-1 hover:bg-neutral-100">
                 <X className="h-5 w-5" />
-              </button>
+              </ActionButton>
             </div>
 
-            <form onSubmit={saveListingModal} className="mt-4 space-y-4">
+            <ActionForm onSubmit={saveListingModal} className="mt-4 space-y-4">
               {modalError && (
                 <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{modalError}</div>
               )}
@@ -2130,24 +2139,24 @@ export default function ShopPortalPage() {
               </label>
 
               <div className="flex gap-2.5 pt-2">
-                <button
+                <ActionButton
                   type="button"
                   onClick={() => setModalTarget(null)}
                   className="flex-1 rounded-xl border bg-white py-2.5 text-xs font-bold"
                   style={{ borderColor: "var(--pb-border)" }}
                 >
                   Cancel
-                </button>
-                <button
+                </ActionButton>
+                <ActionButton
                   disabled={savingListing}
                   type="submit"
                   className="pb-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   {savingListing ? "Saving..." : modalTarget.mode === "edit" ? "Save Changes" : "Publish Listing"}
-                </button>
+                </ActionButton>
               </div>
-            </form>
+            </ActionForm>
           </div>
         </div>
       )}
