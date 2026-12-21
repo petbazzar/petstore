@@ -22,19 +22,12 @@ import {
   X,
   LogIn,
   Heart,
-  MessageCircle,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { LocationGate } from "@/components/LocationModal";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
-
-const waLink = (phone: string, text: string) => {
-  const digits = String(phone || "").replace(/\D/g, "");
-  const normalized = digits.length === 10 ? `91${digits}` : digits;
-  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
-};
 
 const SERVICE_TABS = [
   { key: "grooming", label: "Grooming", icon: Sparkles },
@@ -516,7 +509,7 @@ export default function ServicesPage() {
                                 </div>
                                 {pkg.price_on_request && (
                                   <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                    <MessageCircle className="h-2.5 w-2.5" /> WhatsApp / book to get price
+                                    <Phone className="h-2.5 w-2.5" /> Call shop or book to get price
                                   </div>
                                 )}
                               </div>
@@ -572,20 +565,23 @@ export default function ServicesPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       {activePkg?.price_on_request ? (
-                        <>
-                          <a
-                            href={waLink(s.phone, `Hi ${s.name}! I'd like to know the price for "${activePkg?.variant_name}".`)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold text-white hover:opacity-90"
-                            style={{ borderColor: "#25D366", backgroundColor: "#25D366" }}
+                        user ? (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2 text-xs font-extrabold"
+                            style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
                           >
-                            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp for Price
-                          </a>
-                          <span className="text-[11px] font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
-                            or call {s.phone}
+                            <Phone className="h-3.5 w-3.5" /> {s.phone}
                           </span>
-                        </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAuthModalOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold hover:bg-neutral-50"
+                            style={{ borderColor: "var(--pb-border)" }}
+                          >
+                            <LogIn className="h-3.5 w-3.5" /> Sign in to view number
+                          </button>
+                        )
                       ) : (
                         <a
                           href={`tel:${s.phone}`}

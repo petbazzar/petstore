@@ -1940,7 +1940,7 @@ export default function ShopPortalPage() {
                             checked={newPkg.price_on_request}
                             onChange={(e) => setNewPkg({ ...newPkg, price_on_request: e.target.checked })}
                           />
-                          Price on request — customers WhatsApp you / send a booking request for pricing
+                          Price on request — customers call you / send a booking request for pricing
                         </label>
                       </div>
                       <div>
@@ -2025,7 +2025,7 @@ export default function ShopPortalPage() {
                                 </span>
                                 {pkg.price_on_request && (
                                   <span className="mt-0.5 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                    Customer contacts you via WhatsApp / booking request
+                                    Customers call you / send a booking request for price
                                   </span>
                                 )}
                               </span>
