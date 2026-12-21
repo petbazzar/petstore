@@ -266,7 +266,7 @@ export default function ShopPortalPage() {
       `/api/shop/master-catalog?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${listed !== "all" ? `&listed=${listed}` : ""}&page=${page}&page_size=${PAGE_SIZES.master}`
     );
     setMasterVariants(res.variants || []);
-    setMasterTotal(res.total || 0);
+    setMasterTotal(typeof res.total === "number" ? res.total : (res.variants || []).length);
   };
 
   const fetchMasterFilters = async () => {
@@ -318,8 +318,9 @@ export default function ShopPortalPage() {
         default:
           break;
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      showToast(e?.message || "Could not load this section — please retry");
     } finally {
       setTabLoading(false);
     }
