@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
@@ -59,24 +61,24 @@ export function MobileLogin() {
     <div className="mt-5">
       <p className="mb-4 text-xs text-neutral-500">Sign in or register with your Indian mobile number. New shops complete their details after verification.</p>
       {error && <div role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</div>}
-      <form onSubmit={submit} className="space-y-3">
+      <ActionForm onSubmit={submit} className="space-y-3">
         <label className="block text-xs font-semibold">Mobile number (+91)
           <input type="tel" autoComplete="tel-national" required value={phone} disabled={!!challenge || busy} onChange={event => setPhone(event.target.value)} placeholder="10-digit mobile number" className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm" />
         </label>
         {challenge && <label className="block text-xs font-semibold">6-digit OTP (valid for 5 minutes)
           <input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={event => setOtp(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm" />
         </label>}
-        <button disabled={busy || (!challenge && remaining > 0)} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
+        <ActionButton disabled={busy || (!challenge && remaining > 0)} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
           {busy ? "Please wait..." : challenge ? "Verify & continue" : remaining > 0 ? `Try again in ${remaining}s` : "Send OTP"}
-        </button>
+        </ActionButton>
         {challenge && <div className="flex justify-between text-xs">
-          <button type="button" disabled={busy || remaining > 0} onClick={send}>{remaining > 0 ? `Resend in ${remaining}s` : "Resend OTP"}</button>
-          <button type="button" disabled={busy} onClick={() => { setChallenge(""); setOtp(""); setError(""); }}>Change number</button>
+          <ActionButton type="button" disabled={busy || remaining > 0} onClick={send}>{remaining > 0 ? `Resend in ${remaining}s` : "Resend OTP"}</ActionButton>
+          <ActionButton type="button" disabled={busy} onClick={() => { setChallenge(""); setOtp(""); setError(""); }}>Change number</ActionButton>
         </div>}
-      </form>
+      </ActionForm>
       {testInfo?.enabled && <div className="mt-4 rounded-xl border p-3 text-xs">
         <p className="font-semibold">{`Development only · OTP: ${testInfo.otp}`}</p>
-        {testInfo.accounts.map(number => <button type="button" key={number} disabled={busy} onClick={() => { setPhone(number.slice(3)); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{number}</button>)}
+        {testInfo.accounts.map(number => <ActionButton type="button" key={number} disabled={busy} onClick={() => { setPhone(number.slice(3)); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{number}</ActionButton>)}
       </div>}
     </div>
   );

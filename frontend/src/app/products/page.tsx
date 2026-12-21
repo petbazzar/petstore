@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton } from "@/components/ActionControls";
+
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -149,13 +151,13 @@ function ProductsContent() {
             {pet ? `${(data?.filters?.pet_types || []).find((p: any) => p.slug === pet)?.name || ""} Categories` : "Categories"}
           </h3>
           {category && (
-            <button onClick={() => setCategory("")} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
+            <ActionButton onClick={() => setCategory("")} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
               Reset
-            </button>
+            </ActionButton>
           )}
         </div>
         <div className="space-y-1">
-          <button
+          <ActionButton
             onClick={() => setCategory("")}
             className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
               !category ? "" : "hover:bg-neutral-100"
@@ -167,11 +169,11 @@ function ProductsContent() {
             }
           >
             <span>All Categories</span>
-          </button>
+          </ActionButton>
           {(data?.filters?.categories || []).map((c: any) => {
             const active = category === c.slug;
             return (
-              <button
+              <ActionButton
                 key={c.id}
                 onClick={() => setCategory(active ? "" : c.slug)}
                 className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
@@ -187,7 +189,7 @@ function ProductsContent() {
                 <span className="ml-2 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold opacity-75">
                   {c.product_count}
                 </span>
-              </button>
+              </ActionButton>
             );
           })}
         </div>
@@ -202,7 +204,7 @@ function ProductsContent() {
           {PRICE_PRESETS.map((pr) => {
             const active = minPrice === pr.min && maxPrice === pr.max;
             return (
-              <button
+              <ActionButton
                 key={pr.label}
                 onClick={() => {
                   setMinPrice(pr.min);
@@ -219,7 +221,7 @@ function ProductsContent() {
               >
                 <span>{pr.label}</span>
                 {active && <Check className="h-3.5 w-3.5" />}
-              </button>
+              </ActionButton>
             );
           })}
         </div>
@@ -253,7 +255,7 @@ function ProductsContent() {
             {(data?.filters?.tags || []).map((t: any) => {
               const active = tag === t.tag_name;
               return (
-                <button
+                <ActionButton
                   key={t.tag_name}
                   onClick={() => setTag(active ? "" : t.tag_name)}
                   className="rounded-full border px-2.5 py-1 text-[11px] font-bold transition"
@@ -264,7 +266,7 @@ function ProductsContent() {
                   }
                 >
                   {t.tag_name} ({t.product_count})
-                </button>
+                </ActionButton>
               );
             })}
           </div>
@@ -278,9 +280,9 @@ function ProductsContent() {
             <Tag className="h-3.5 w-3.5" /> Brands ({(data?.filters?.brands || []).length})
           </h3>
           {selectedBrands.length > 0 && (
-            <button onClick={() => setSelectedBrands([])} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
+            <ActionButton onClick={() => setSelectedBrands([])} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
               Clear
-            </button>
+            </ActionButton>
           )}
         </div>
         <input
@@ -348,7 +350,7 @@ function ProductsContent() {
                 : `${data?.total ?? data?.products?.length ?? 0} products · Prices set independently by verified Madurai shops`}
             </p>
             {shopId && (
-              <button
+              <ActionButton
                 onClick={() => {
                   setShopId("");
                   setShopName("");
@@ -360,7 +362,7 @@ function ProductsContent() {
                 <Store className="h-3 w-3" />
                 Sold by {shopName || `shop #${shopId}`}
                 <X className="h-3 w-3" />
-              </button>
+              </ActionButton>
             )}
           </div>
 
@@ -375,9 +377,9 @@ function ProductsContent() {
                 className="w-40 text-xs outline-none sm:w-52 sm:text-sm"
               />
               {q && (
-                <button onClick={() => setQ("")} className="ml-1 opacity-50 hover:opacity-100">
+                <ActionButton onClick={() => setQ("")} className="ml-1 opacity-50 hover:opacity-100">
                   <X className="h-3.5 w-3.5" />
-                </button>
+                </ActionButton>
               )}
             </div>
 
@@ -395,20 +397,20 @@ function ProductsContent() {
             </select>
 
             {/* Mobile Filter Trigger */}
-            <button
+            <ActionButton
               onClick={() => setMobileFilterOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2 text-xs font-bold lg:hidden"
               style={{ borderColor: "var(--pb-primary)", color: "var(--pb-primary)" }}
             >
               <SlidersHorizontal className="h-4 w-4" />
               Filters {activeFilterCount > 0 && `(${activeFilterCount})`}
-            </button>
+            </ActionButton>
           </div>
         </div>
 
         {/* Visual Pet Switcher Pills */}
         <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
-          <button
+          <ActionButton
             onClick={() => selectPet("")}
             className="shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition"
             style={
@@ -418,11 +420,11 @@ function ProductsContent() {
             }
           >
             All Pets
-          </button>
+          </ActionButton>
           {(data?.filters?.pet_types || []).map((pt: any) => {
             const active = pet === pt.slug;
             return (
-              <button
+              <ActionButton
                 key={pt.id}
                 onClick={() => selectPet(pt.slug)}
                 className="flex shrink-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-4 text-xs font-bold transition"
@@ -435,7 +437,7 @@ function ProductsContent() {
                 <img src={pt.image_url} alt={pt.name} className="h-6 w-6 rounded-full object-cover" />
                 <span>{pt.name}</span>
                 <span className="opacity-70">({pt.product_count})</span>
-              </button>
+              </ActionButton>
             );
           })}
         </div>
@@ -445,31 +447,31 @@ function ProductsContent() {
           <div className="mb-5 flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>Active Filters:</span>
             {category && (
-              <button onClick={() => setCategory("")} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+              <ActionButton onClick={() => setCategory("")} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
                 Category: {(data?.filters?.categories || []).find((c: any) => c.slug === category)?.name || category}
                 <X className="h-3 w-3" />
-              </button>
+              </ActionButton>
             )}
             {selectedBrands.map((bSlug) => (
-              <button key={bSlug} onClick={() => toggleBrand(bSlug)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+              <ActionButton key={bSlug} onClick={() => toggleBrand(bSlug)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
                 Brand: {(data?.filters?.brands || []).find((b: any) => b.slug === bSlug)?.name || bSlug}
                 <X className="h-3 w-3" />
-              </button>
+              </ActionButton>
             ))}
             {tag && (
-              <button onClick={() => setTag("")} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+              <ActionButton onClick={() => setTag("")} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
                 {tag} <X className="h-3 w-3" />
-              </button>
+              </ActionButton>
             )}
             {(minPrice || maxPrice) && (
-              <button onClick={() => { setMinPrice(""); setMaxPrice(""); }} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
+              <ActionButton onClick={() => { setMinPrice(""); setMaxPrice(""); }} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
                 Price: {minPrice ? `₹${minPrice}` : "₹0"} – {maxPrice ? `₹${maxPrice}` : "Any"}
                 <X className="h-3 w-3" />
-              </button>
+              </ActionButton>
             )}
-            <button onClick={clearAllFilters} className="ml-1 text-xs font-bold underline" style={{ color: "var(--pb-secondary)" }}>
+            <ActionButton onClick={clearAllFilters} className="ml-1 text-xs font-bold underline" style={{ color: "var(--pb-secondary)" }}>
               Clear All
-            </button>
+            </ActionButton>
           </div>
         )}
 
@@ -494,9 +496,9 @@ function ProductsContent() {
                 <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
                   Try broadening the price range or clearing a brand/tag filter.
                 </p>
-                <button onClick={clearAllFilters} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
+                <ActionButton onClick={clearAllFilters} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
                   Reset All Filters
-                </button>
+                </ActionButton>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -566,18 +568,18 @@ function ProductsContent() {
           <div className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
               <span className="font-extrabold">Filters</span>
-              <button onClick={() => setMobileFilterOpen(false)} className="rounded-lg p-1 hover:bg-neutral-100">
+              <ActionButton onClick={() => setMobileFilterOpen(false)} className="rounded-lg p-1 hover:bg-neutral-100">
                 <X className="h-5 w-5" />
-              </button>
+              </ActionButton>
             </div>
             <div className="flex-1 overflow-y-auto p-5">{FilterPanel}</div>
             <div className="flex gap-2 border-t p-4" style={{ borderColor: "var(--pb-border)" }}>
-              <button onClick={clearAllFilters} className="flex-1 rounded-xl border py-2.5 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+              <ActionButton onClick={clearAllFilters} className="flex-1 rounded-xl border py-2.5 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
                 Clear All
-              </button>
-              <button onClick={() => setMobileFilterOpen(false)} className="pb-btn-primary flex-1 rounded-xl py-2.5 text-xs font-bold">
+              </ActionButton>
+              <ActionButton onClick={() => setMobileFilterOpen(false)} className="pb-btn-primary flex-1 rounded-xl py-2.5 text-xs font-bold">
                 Show {data?.total ?? data?.products?.length ?? 0} Results
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>

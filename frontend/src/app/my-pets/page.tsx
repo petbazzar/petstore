@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -411,19 +413,19 @@ export default function MyPetsPage() {
           </div>
           {user && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              <ActionButton
                 onClick={triggerBrowserNotifications}
                 className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2.5 text-xs font-bold hover:border-[var(--pb-primary)]"
                 style={{ borderColor: "var(--pb-border)" }}
               >
                 <Bell className="h-4 w-4" style={{ color: "var(--pb-secondary)" }} /> Enable Alerts
-              </button>
-              <button
+              </ActionButton>
+              <ActionButton
                 onClick={openAddPetModal}
                 className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold sm:text-sm"
               >
                 <Plus className="h-4 w-4" /> Add Pet Profile
-              </button>
+              </ActionButton>
             </div>
           )}
         </div>
@@ -435,9 +437,9 @@ export default function MyPetsPage() {
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
               Track auto-calculated age, vaccination boosters, recurring deworming/tick doses, weight logs, and calendar reminders.
             </p>
-            <button onClick={() => setAuthModalOpen(true)} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
+            <ActionButton onClick={() => setAuthModalOpen(true)} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
               Sign In
-            </button>
+            </ActionButton>
           </div>
         ) : (
           <>
@@ -503,21 +505,21 @@ export default function MyPetsPage() {
                         {r.due_date && <span className="text-[11px] opacity-65">({r.due_date})</span>}
                       </div>
                       <div className="flex items-center gap-2">
-                        <button
+                        <ActionButton
                           onClick={() => downloadIcsReminder(r.pet_name, r)}
                           className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:bg-neutral-50"
                           style={{ borderColor: "var(--pb-border)" }}
                           title="Export to Google / Apple Calendar"
                         >
                           <Download className="h-3 w-3" /> .ics
-                        </button>
-                        <button
+                        </ActionButton>
+                        <ActionButton
                           onClick={() => toggleRecord(r.id)}
                           className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
                           style={{ backgroundColor: "var(--pb-primary)" }}
                         >
                           Mark Done
-                        </button>
+                        </ActionButton>
                       </div>
                     </div>
                   ))}
@@ -534,9 +536,9 @@ export default function MyPetsPage() {
                 <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
                   Add your pet with their Date of Birth and we will auto-calculate their age and set up a recommended vaccination &amp; care schedule.
                 </p>
-                <button onClick={openAddPetModal} className="pb-btn-primary mt-5 rounded-xl px-5 py-2.5 text-sm font-bold">
+                <ActionButton onClick={openAddPetModal} className="pb-btn-primary mt-5 rounded-xl px-5 py-2.5 text-sm font-bold">
                   + Add Your First Pet
-                </button>
+                </ActionButton>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -598,20 +600,20 @@ export default function MyPetsPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
-                            <button
+                            <ActionButton
                               onClick={() => openEditPetModal(pet)}
                               className="rounded-lg p-1.5 hover:bg-white"
                               title="Edit Pet Profile"
                             >
                               <Edit3 className="h-4 w-4 opacity-70" />
-                            </button>
-                            <button
+                            </ActionButton>
+                            <ActionButton
                               onClick={() => handleDeletePet(pet)}
                               className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
                               title="Delete Pet"
                             >
                               <Trash2 className="h-4 w-4" />
-                            </button>
+                            </ActionButton>
                           </div>
                         </div>
 
@@ -638,19 +640,19 @@ export default function MyPetsPage() {
 
                         {/* Pet Action Buttons */}
                         <div className="mt-4 flex flex-wrap items-center gap-2">
-                          <button
+                          <ActionButton
                             onClick={() => setRecordPetId(recordPetId === pet.id ? null : pet.id)}
                             className="pb-btn-primary inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold"
                           >
                             <Plus className="h-3.5 w-3.5" /> Add Reminder / Log Weight
-                          </button>
-                          <button
+                          </ActionButton>
+                          <ActionButton
                             onClick={() => handleGenerateSchedule(pet)}
                             className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
                             style={{ borderColor: "var(--pb-border)" }}
                           >
                             <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--pb-secondary)" }} /> Auto-Schedule Care
-                          </button>
+                          </ActionButton>
                           <Link
                             href={`/services?pet=${pet.pet_type_slug || "dogs"}`}
                             className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
@@ -663,16 +665,16 @@ export default function MyPetsPage() {
 
                       {/* Inline Add Reminder / Weight Form */}
                       {recordPetId === pet.id && (
-                        <form
+                        <ActionForm
                           onSubmit={handleAddRecord}
                           className="space-y-3 border-b bg-neutral-50/80 p-4 text-xs"
                           style={{ borderColor: "var(--pb-border)" }}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-extrabold">New Health Reminder / Log for {pet.name}</span>
-                            <button type="button" onClick={() => setRecordPetId(null)} className="opacity-60 hover:opacity-100">
+                            <ActionButton type="button" onClick={() => setRecordPetId(null)} className="opacity-60 hover:opacity-100">
                               <X className="h-4 w-4" />
-                            </button>
+                            </ActionButton>
                           </div>
                           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                             <select
@@ -773,19 +775,19 @@ export default function MyPetsPage() {
                             />
                           </div>
                           <div className="flex justify-end gap-2">
-                            <button
+                            <ActionButton
                               type="button"
                               onClick={() => setRecordPetId(null)}
                               className="rounded-xl border bg-white px-3 py-1.5 font-bold"
                               style={{ borderColor: "var(--pb-border)" }}
                             >
                               Cancel
-                            </button>
-                            <button type="submit" className="pb-btn-primary rounded-xl px-4 py-1.5 font-bold">
+                            </ActionButton>
+                            <ActionButton type="submit" className="pb-btn-primary rounded-xl px-4 py-1.5 font-bold">
                               Save {recType === "weight" ? "Weight" : "Reminder"}
-                            </button>
+                            </ActionButton>
                           </div>
-                        </form>
+                        </ActionForm>
                       )}
 
                       {/* Filter Tabs */}
@@ -799,7 +801,7 @@ export default function MyPetsPage() {
                           { k: "weight", label: "Weight Log" },
                           { k: "completed", label: "Done" },
                         ].map((t) => (
-                          <button
+                          <ActionButton
                             key={t.k}
                             onClick={() => setTabByPet((prev) => ({ ...prev, [pet.id]: t.k }))}
                             className={`rounded-lg px-2.5 py-1 font-bold transition ${
@@ -808,7 +810,7 @@ export default function MyPetsPage() {
                             style={activeTab === t.k ? { backgroundColor: "var(--pb-primary)" } : {}}
                           >
                             {t.label}
-                          </button>
+                          </ActionButton>
                         ))}
                       </div>
 
@@ -825,7 +827,7 @@ export default function MyPetsPage() {
                               className="flex flex-wrap items-start justify-between gap-2 rounded-xl p-3 hover:bg-neutral-50/70"
                             >
                               <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                <button
+                                <ActionButton
                                   onClick={() => toggleRecord(rec.id)}
                                   className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition ${
                                     rec.completed ? "border-emerald-600 bg-emerald-600 text-white" : "border-neutral-300 bg-white hover:border-[var(--pb-primary)]"
@@ -833,7 +835,7 @@ export default function MyPetsPage() {
                                   title={rec.completed ? "Mark incomplete" : "Mark completed"}
                                 >
                                   {rec.completed ? <CheckCircle2 className="h-3.5 w-3.5" /> : iconFor(rec.record_type)}
-                                </button>
+                                </ActionButton>
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className={`text-xs font-extrabold ${rec.completed ? "line-through opacity-55" : ""}`}>
@@ -861,22 +863,22 @@ export default function MyPetsPage() {
 
                               <div className="flex items-center gap-1">
                                 {!rec.completed && rec.due_date && (
-                                  <button
+                                  <ActionButton
                                     onClick={() => downloadIcsReminder(pet.name, rec)}
                                     className="rounded-lg border px-2 py-1 text-[10px] font-bold hover:bg-white"
                                     style={{ borderColor: "var(--pb-border)" }}
                                     title="Download Calendar Reminder (.ics)"
                                   >
                                     <Download className="h-3 w-3" />
-                                  </button>
+                                  </ActionButton>
                                 )}
-                                <button
+                                <ActionButton
                                   onClick={() => deleteRecord(rec.id)}
                                   className="rounded-lg p-1 text-neutral-400 hover:bg-red-50 hover:text-red-600"
                                   title="Delete record"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                </ActionButton>
                               </div>
                             </div>
                           ))
@@ -895,19 +897,19 @@ export default function MyPetsPage() {
       {petModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="pb-card relative max-h-[90vh] w-full max-w-lg overflow-y-auto p-6 shadow-2xl">
-            <button
+            <ActionButton
               type="button"
               onClick={() => setPetModalOpen(false)}
               className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100"
             >
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             <h2 className="text-lg font-extrabold">{editingPetId ? "Edit Pet Profile" : "Add Pet Profile"}</h2>
             <p className="mt-0.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
               Enter Date of Birth so age &amp; life stage update automatically every day.
             </p>
 
-            <form onSubmit={handleSavePet} className="mt-4 space-y-3 text-xs">
+            <ActionForm onSubmit={handleSavePet} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold">Pet Name *</label>
@@ -1060,23 +1062,23 @@ export default function MyPetsPage() {
               )}
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
+                <ActionButton
                   type="button"
                   onClick={() => setPetModalOpen(false)}
                   className="rounded-xl border px-4 py-2 font-bold"
                   style={{ borderColor: "var(--pb-border)" }}
                 >
                   Cancel
-                </button>
-                <button
+                </ActionButton>
+                <ActionButton
                   type="submit"
                   disabled={savingPet}
                   className="pb-btn-primary rounded-xl px-5 py-2 font-bold disabled:opacity-60"
                 >
                   {savingPet ? "Saving..." : editingPetId ? "Update Pet" : "Save Pet Profile"}
-                </button>
+                </ActionButton>
               </div>
-            </form>
+            </ActionForm>
           </div>
         </div>
       )}

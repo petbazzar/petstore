@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -80,14 +82,14 @@ export function StorefrontHeader() {
       {/* Main header row */}
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
-          <button
+          <ActionButton
             onClick={() => setMobileOpen(!mobileOpen)}
             className="rounded-lg border p-2 lg:hidden"
             style={{ borderColor: "var(--pb-border)" }}
             aria-label="Toggle Menu"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          </ActionButton>
 
           <Link href="/" className="flex items-center">
             <UyimoLogo />
@@ -96,7 +98,7 @@ export function StorefrontHeader() {
 
         {/* Location Selector */}
         <div className="relative hidden md:block">
-          <button
+          <ActionButton
             onClick={() => (locality ? setLocOpen(!locOpen) : setLocationModalOpen(true))}
             className="flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition hover:border-[var(--pb-primary)]"
             style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
@@ -114,14 +116,14 @@ export function StorefrontHeader() {
                 <ChevronDown className="h-3.5 w-3.5" />
               </div>
             </div>
-          </button>
+          </ActionButton>
 
           {locOpen && (
             <div
               className="pb-card absolute left-0 top-13 z-50 w-80 p-2.5 shadow-2xl"
               onMouseLeave={() => setLocOpen(false)}
             >
-              <button
+              <ActionButton
                 type="button"
                 disabled={locatingGps}
                 onClick={async () => {
@@ -139,12 +141,12 @@ export function StorefrontHeader() {
                     <LocateFixed className="h-4 w-4" /> Use My Current Location (GPS)
                   </>
                 )}
-              </button>
+              </ActionButton>
               <div className="px-2 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
                 Or Pick a Madurai Area (Exact Distance)
               </div>
               {localities.map((loc) => (
-                <button
+                <ActionButton
                   key={loc.name}
                   onClick={() => {
                     setLocality(loc);
@@ -161,14 +163,14 @@ export function StorefrontHeader() {
                 >
                   <span>{loc.name}</span>
                   <MapPin className="h-3 w-3 opacity-40" />
-                </button>
+                </ActionButton>
               ))}
             </div>
           )}
         </div>
 
         {/* Search Bar */}
-        <form
+        <ActionForm
           onSubmit={handleSearch}
           className="hidden flex-1 max-w-xl items-center overflow-hidden rounded-xl border bg-white lg:flex focus-within:border-[var(--pb-primary)]"
           style={{ borderColor: "var(--pb-border)" }}
@@ -181,13 +183,13 @@ export function StorefrontHeader() {
             placeholder="Search Royal Canin, Whiskas, grain-free dog food, litter, harnesses..."
             className="w-full px-3 py-2.5 text-sm outline-none"
           />
-          <button
+          <ActionButton
             type="submit"
             className="pb-btn-primary px-5 py-2.5 text-sm font-semibold"
           >
             Search
-          </button>
-        </form>
+          </ActionButton>
+        </ActionForm>
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
@@ -199,24 +201,24 @@ export function StorefrontHeader() {
                   {user.role.replace("_", " ")}
                 </div>
               </div>
-              <button
+              <ActionButton
                 onClick={logout}
                 className="flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium hover:bg-neutral-50"
                 style={{ borderColor: "var(--pb-border)" }}
                 title="Sign Out"
               >
                 <LogOut className="h-4 w-4" />
-              </button>
+              </ActionButton>
             </div>
           ) : (
-            <button
+            <ActionButton
               onClick={() => setAuthModalOpen(true)}
               className="flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold hover:bg-neutral-50 sm:text-sm"
               style={{ borderColor: "var(--pb-border)" }}
             >
               <UserIcon className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
               <span>Sign In</span>
-            </button>
+            </ActionButton>
           )}
 
           <Link
@@ -266,7 +268,7 @@ export function StorefrontHeader() {
       {/* Responsive Mobile Drawer */}
       {mobileOpen && (
         <div className="border-t bg-white px-4 pb-5 pt-3 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>
-          <form onSubmit={handleSearch} className="mb-3 flex overflow-hidden rounded-xl border" style={{ borderColor: "var(--pb-border)" }}>
+          <ActionForm onSubmit={handleSearch} className="mb-3 flex overflow-hidden rounded-xl border" style={{ borderColor: "var(--pb-border)" }}>
             <input
               type="text"
               value={searchText}
@@ -274,16 +276,16 @@ export function StorefrontHeader() {
               placeholder="Search pet food, treats, toys..."
               className="flex-1 px-3 py-2 text-sm outline-none"
             />
-            <button type="submit" className="pb-btn-primary px-4 text-xs font-semibold">
+            <ActionButton type="submit" className="pb-btn-primary px-4 text-xs font-semibold">
               Go
-            </button>
-          </form>
+            </ActionButton>
+          </ActionForm>
 
           <div className="mb-3 space-y-2">
             <label className="block text-[11px] font-bold uppercase" style={{ color: "var(--pb-on-surface-muted)" }}>
               Delivery Location (Exact Distance)
             </label>
-            <button
+            <ActionButton
               type="button"
               disabled={locatingGps}
               onClick={async () => {
@@ -301,7 +303,7 @@ export function StorefrontHeader() {
                   <LocateFixed className="h-3.5 w-3.5" /> Use My Current Location (GPS)
                 </>
               )}
-            </button>
+            </ActionButton>
             <select
               value={locality ? (locality.isGps ? "__gps__" : locality.name) : ""}
               onChange={(e) => {

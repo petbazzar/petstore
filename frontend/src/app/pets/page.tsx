@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -150,7 +152,7 @@ function VideoFeedCard({
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <button
+          <ActionButton
             onClick={() => onToggleFavorite(pet)}
             className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition ${
               favorited ? "bg-rose-500 text-white" : "bg-black/55 text-white hover:bg-black/75"
@@ -158,21 +160,21 @@ function VideoFeedCard({
             aria-label={favorited ? "Remove from shortlist" : "Shortlist this pet"}
           >
             <Heart className={`h-4 w-4 ${favorited ? "fill-white" : ""}`} />
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton
             onClick={togglePlay}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75"
             aria-label={playing ? "Pause video" : "Play video"}
           >
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton
             onClick={onToggleMute}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md hover:bg-black/75"
             aria-label={muted ? "Unmute" : "Mute"}
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          </button>
+          </ActionButton>
         </div>
       </div>
 
@@ -214,13 +216,13 @@ function VideoFeedCard({
           >
             View Full Profile
           </Link>
-          <button
+          <ActionButton
             onClick={() => onEnquire(pet)}
             className="flex-1 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-white"
             style={{ backgroundColor: "var(--pb-primary)" }}
           >
             Contact Shop
-          </button>
+          </ActionButton>
         </div>
 
         {/* Video Progress Bar */}
@@ -534,9 +536,9 @@ export default function PetsDiscoveryPage() {
           <SlidersHorizontal className="h-4 w-4" /> Filter Pets
         </span>
         {hasActiveFilters && (
-          <button onClick={clearFilters} className="font-bold text-red-600 hover:underline">
+          <ActionButton onClick={clearFilters} className="font-bold text-red-600 hover:underline">
             Clear All
-          </button>
+          </ActionButton>
         )}
       </div>
 
@@ -710,7 +712,7 @@ export default function PetsDiscoveryPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-2xl border bg-white p-1 shadow-xs" style={{ borderColor: "var(--pb-border)" }}>
-              <button
+              <ActionButton
                 onClick={() => setMode("feed")}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                   mode === "feed" ? "text-white shadow-xs" : "hover:bg-neutral-50"
@@ -718,8 +720,8 @@ export default function PetsDiscoveryPage() {
                 style={mode === "feed" ? { backgroundColor: "var(--pb-primary)" } : {}}
               >
                 <PlayCircle className="h-4 w-4" /> Video Feed
-              </button>
-              <button
+              </ActionButton>
+              <ActionButton
                 onClick={() => setMode("browse")}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                   mode === "browse" ? "text-white shadow-xs" : "hover:bg-neutral-50"
@@ -727,9 +729,9 @@ export default function PetsDiscoveryPage() {
                 style={mode === "browse" ? { backgroundColor: "var(--pb-primary)" } : {}}
               >
                 <LayoutGrid className="h-4 w-4" /> Browse Grid ({pets.length})
-              </button>
+              </ActionButton>
               {user && (
-                <button
+                <ActionButton
                   onClick={() => setMode("favorites")}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                     mode === "favorites" ? "text-white shadow-xs" : "hover:bg-neutral-50"
@@ -737,23 +739,23 @@ export default function PetsDiscoveryPage() {
                   style={mode === "favorites" ? { backgroundColor: "var(--pb-primary)" } : {}}
                 >
                   <Heart className={`h-4 w-4 ${mode === "favorites" ? "fill-white" : ""}`} /> Shortlist ({favIds.size})
-                </button>
+                </ActionButton>
               )}
             </div>
 
-            <button
+            <ActionButton
               onClick={() => setShowMobileFilters(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2.5 text-xs font-bold lg:hidden"
               style={{ borderColor: "var(--pb-border)" }}
             >
               <Filter className="h-4 w-4" /> Filters {hasActiveFilters ? "•" : ""}
-            </button>
+            </ActionButton>
           </div>
         </div>
 
         {/* Quick Species Pills */}
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <button
+          <ActionButton
             onClick={() => {
               setSpecies("");
               setBreedId("");
@@ -764,9 +766,9 @@ export default function PetsDiscoveryPage() {
             style={!species ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
           >
             All Pets
-          </button>
+          </ActionButton>
           {(filtersMeta.species || []).map((s: any) => (
-            <button
+            <ActionButton
               key={s.id}
               onClick={() => {
                 setSpecies(s.slug);
@@ -778,7 +780,7 @@ export default function PetsDiscoveryPage() {
               style={species === s.slug ? { backgroundColor: "var(--pb-primary)", borderColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
             >
               {s.name}
-            </button>
+            </ActionButton>
           ))}
         </div>
 
@@ -808,9 +810,9 @@ export default function PetsDiscoveryPage() {
                     : "Try clearing some filters or exploring another species."}
                 </p>
                 {hasActiveFilters && (
-                  <button onClick={clearFilters} className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-xs font-bold">
+                  <ActionButton onClick={clearFilters} className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-xs font-bold">
                     Clear All Filters
-                  </button>
+                  </ActionButton>
                 )}
               </div>
             ) : mode === "feed" ? (
@@ -866,15 +868,15 @@ export default function PetsDiscoveryPage() {
                               <Play className="h-4 w-4 fill-white" />
                             </div>
                           )}
-                          <button
-                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(pet); }}
+                          <ActionButton
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); return toggleFavorite(pet); }}
                             className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md transition ${
                               favIds.has(pet.id) ? "bg-rose-500 text-white" : "bg-black/60 text-white hover:bg-black/80"
                             }`}
                             aria-label={favIds.has(pet.id) ? "Remove from shortlist" : "Shortlist this pet"}
                           >
                             <Heart className={`h-4 w-4 ${favIds.has(pet.id) ? "fill-white" : ""}`} />
-                          </button>
+                          </ActionButton>
                         </div>
                         <div className="absolute left-3 top-3 flex items-center gap-1.5">
                           <span
@@ -928,12 +930,12 @@ export default function PetsDiscoveryPage() {
                           >
                             <Eye className="mr-1 inline h-3.5 w-3.5" /> Details
                           </Link>
-                          <button
+                          <ActionButton
                             onClick={() => setEnquiryPet(pet)}
                             className="pb-btn-primary flex-1 rounded-xl py-2 text-xs font-bold"
                           >
                             Enquire
-                          </button>
+                          </ActionButton>
                         </div>
                       </div>
                     </div>
@@ -964,17 +966,17 @@ export default function PetsDiscoveryPage() {
           <div className="h-full w-full max-w-xs overflow-y-auto bg-white p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <span className="text-base font-extrabold">Filters</span>
-              <button onClick={() => setShowMobileFilters(false)} className="rounded-lg p-1.5 hover:bg-neutral-100">
+              <ActionButton onClick={() => setShowMobileFilters(false)} className="rounded-lg p-1.5 hover:bg-neutral-100">
                 <X className="h-5 w-5" />
-              </button>
+              </ActionButton>
             </div>
             {FilterPanel}
-            <button
+            <ActionButton
               onClick={() => setShowMobileFilters(false)}
               className="pb-btn-primary mt-5 w-full rounded-xl py-2.5 text-xs font-bold"
             >
               Show {pets.length} Pets
-            </button>
+            </ActionButton>
           </div>
         </div>
       )}
@@ -983,12 +985,12 @@ export default function PetsDiscoveryPage() {
       {enquiryPet && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
-            <button
+            <ActionButton
               onClick={() => setEnquiryPet(null)}
               className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100"
             >
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             <h2 className="text-lg font-extrabold">Contact {enquiryPet.shop_name}</h2>
             <p className="mt-0.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
               Enquiring about <strong>{enquiryPet.pet_name || enquiryPet.breed_name}</strong> ({enquiryPet.breed_name}, {enquiryPet.age_label})
@@ -1017,7 +1019,7 @@ export default function PetsDiscoveryPage() {
               )}
             </div>
 
-            <form onSubmit={handleSubmitEnquiry} className="mt-4 space-y-3 text-xs">
+            <ActionForm onSubmit={handleSubmitEnquiry} className="mt-4 space-y-3 text-xs">
               <input
                 required
                 placeholder="Your Full Name *"
@@ -1042,14 +1044,14 @@ export default function PetsDiscoveryPage() {
                 className="w-full rounded-xl border px-3 py-2.5"
                 style={{ borderColor: "var(--pb-border)" }}
               />
-              <button
+              <ActionButton
                 type="submit"
                 disabled={submittingEnq}
                 className="pb-btn-primary inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" /> {submittingEnq ? "Sending..." : "Submit Enquiry to Shop"}
-              </button>
-            </form>
+              </ActionButton>
+            </ActionForm>
           </div>
         </div>
       )}

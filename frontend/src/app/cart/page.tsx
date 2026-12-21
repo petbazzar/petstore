@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -224,12 +226,12 @@ export default function CartPage() {
             </div>
 
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <button
+              <ActionButton
                 onClick={() => router.push("/orders")}
                 className="pb-btn-primary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold"
               >
                 Track My Orders <ArrowRight className="h-4 w-4" />
-              </button>
+              </ActionButton>
               <Link href="/products" className="rounded-xl border bg-white px-6 py-3 text-sm font-bold" style={{ borderColor: "var(--pb-border)" }}>
                 Continue Shopping
               </Link>
@@ -313,26 +315,26 @@ export default function CartPage() {
                             </div>
                             <div className="mt-2 flex items-center gap-3">
                               <div className="inline-flex items-center rounded-lg border" style={{ borderColor: "var(--pb-border)" }}>
-                                <button
+                                <ActionButton
                                   onClick={() => updateCartQty(item.listing_id, item.quantity - 1)}
                                   className="px-2.5 py-1 hover:bg-neutral-50"
                                 >
                                   <Minus className="h-3.5 w-3.5" />
-                                </button>
+                                </ActionButton>
                                 <span className="px-3 text-xs font-bold">{item.quantity}</span>
-                                <button
+                                <ActionButton
                                   onClick={() => updateCartQty(item.listing_id, item.quantity + 1)}
                                   className="px-2.5 py-1 hover:bg-neutral-50"
                                 >
                                   <Plus className="h-3.5 w-3.5" />
-                                </button>
+                                </ActionButton>
                               </div>
-                              <button
+                              <ActionButton
                                 onClick={() => removeFromCart(item.listing_id)}
                                 className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:underline"
                               >
                                 <Trash2 className="h-3.5 w-3.5" /> Remove
-                              </button>
+                              </ActionButton>
                             </div>
                           </div>
                           <div className="text-right">
@@ -352,14 +354,14 @@ export default function CartPage() {
 
               {/* COD Checkout Summary */}
               <div className="lg:col-span-5">
-                <form onSubmit={handleCheckout} className="pb-card sticky top-28 space-y-5 p-6">
+                <ActionForm onSubmit={handleCheckout} className="pb-card sticky top-28 space-y-5 p-6">
                   <h2 className="text-lg font-extrabold">Delivery &amp; Payment</h2>
 
                   <div className="space-y-3">
                     <div>
                       <div className="mb-1 flex items-center justify-between">
                         <label className="text-xs font-bold">Delivery Location (Exact Distance)</label>
-                        <button
+                        <ActionButton
                           type="button"
                           disabled={locatingGps}
                           onClick={detectCurrentLocation}
@@ -375,7 +377,7 @@ export default function CartPage() {
                               <LocateFixed className="h-3.5 w-3.5" /> Use Current GPS
                             </>
                           )}
-                        </button>
+                        </ActionButton>
                       </div>
                       <div
                         className="rounded-xl border px-3.5 py-2.5 text-sm font-semibold"
@@ -390,14 +392,14 @@ export default function CartPage() {
                             </div>
                           </>
                         ) : (
-                          <button
+                          <ActionButton
                             type="button"
                             onClick={() => setLocationModalOpen(true)}
                             className="w-full text-left font-bold hover:underline"
                             style={{ color: "var(--pb-primary)" }}
                           >
                             Set your delivery location to continue
-                          </button>
+                          </ActionButton>
                         )}
                       </div>
                     </div>
@@ -501,7 +503,7 @@ export default function CartPage() {
                     </div>
                   )}
 
-                  <button
+                  <ActionButton
                     type="submit"
                     disabled={submitting || svcChecking || Boolean(blockedShop)}
                     className="pb-btn-primary w-full rounded-xl py-3.5 text-sm font-bold shadow-md disabled:opacity-60"
@@ -513,8 +515,8 @@ export default function CartPage() {
                       : svcChecking
                       ? "Checking delivery..."
                       : `Place COD Order (${formatINR(grandTotal)})`}
-                  </button>
-                </form>
+                  </ActionButton>
+                </ActionForm>
               </div>
             </div>
           </>

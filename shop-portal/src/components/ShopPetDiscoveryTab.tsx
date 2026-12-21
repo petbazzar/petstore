@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import {
   Plus,
@@ -118,7 +120,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       });
       onToast("Pet details updated!");
       setDetailPet(null);
-      loadAll();
+      await loadAll();
     } catch (e: any) {
       onToast(e.message || "Failed to update details");
     } finally {
@@ -134,7 +136,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
 
   const loadAll = () => {
     setLoading(true);
-    Promise.all([apiFetch("/api/shop/pets"), apiFetch("/api/pets/filters")])
+    return Promise.all([apiFetch("/api/shop/pets"), apiFetch("/api/pets/filters")])
       .then(([shopData, fMeta]) => {
         setData(shopData);
         setMeta(fMeta);
@@ -220,7 +222,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       onToast("Pet published live with video & photos!");
       setShowAdd(false);
       resetAddForm();
-      loadAll();
+      await loadAll();
     } catch (e: any) {
       onToast(e.message || "Could not create pet listing");
     } finally {
@@ -239,7 +241,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
           ? "Marked SOLD — removed immediately from public discovery while retaining history."
           : `Updated availability to ${availability_status.toUpperCase()}.`
       );
-      loadAll();
+      await loadAll();
     } catch (e: any) {
       onToast(e.message || "Failed to update status");
     }
@@ -257,7 +259,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       }
       setUploadedCats((prev) => (prev.includes(mediaCategory) ? prev : [...prev, mediaCategory]));
       setUploadFile(null);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       onToast(err.message || "Upload failed");
     } finally {
@@ -282,7 +284,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       setReqBreedName("");
       setReqBreedDesc("");
       setReqReason("");
-      loadAll();
+      await loadAll();
     } catch (e: any) {
       onToast(e.message || "Could not submit breed request");
     }
@@ -300,19 +302,19 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
+          <ActionButton
             onClick={() => setShowBreedReq(true)}
             className="rounded-xl border bg-white px-3.5 py-2 text-xs font-bold hover:border-[var(--pb-primary)]"
             style={{ borderColor: "var(--pb-border)" }}
           >
             + Request New Breed
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton
             onClick={() => setShowAdd(true)}
             className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
           >
             <Plus className="h-4 w-4" /> Add New Pet
-          </button>
+          </ActionButton>
         </div>
       </div>
 
@@ -342,7 +344,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         ].map((t) => {
           const Icon = t.icon;
           return (
-            <button
+            <ActionButton
               key={t.key}
               onClick={() => setSubTab(t.key as any)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
@@ -351,7 +353,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               style={subTab === t.key ? { backgroundColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
             >
               <Icon className="h-3.5 w-3.5" /> {t.label}
-            </button>
+            </ActionButton>
           );
         })}
       </div>
@@ -414,43 +416,43 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button
+                  <ActionButton
                     onClick={() => openDetail(pet)}
                     className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
                     style={{ borderColor: "var(--pb-border)" }}
                   >
                     Details
-                  </button>
-                  <button
+                  </ActionButton>
+                  <ActionButton
                     onClick={() => openUploadModal(pet)}
                     className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
                     style={{ borderColor: "var(--pb-border)" }}
                   >
                     <Upload className="h-3.5 w-3.5" /> Upload Media
-                  </button>
+                  </ActionButton>
                   {pet.availability_status !== "reserved" && pet.availability_status !== "sold" && (
-                    <button
+                    <ActionButton
                       onClick={() => handleStatusChange(pet.id, "reserved")}
                       className="rounded-xl bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-200"
                     >
                       Mark Reserved
-                    </button>
+                    </ActionButton>
                   )}
                   {pet.availability_status !== "sold" && (
-                    <button
+                    <ActionButton
                       onClick={() => handleStatusChange(pet.id, "sold")}
                       className="rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
                     >
                       Mark Sold
-                    </button>
+                    </ActionButton>
                   )}
                   {pet.availability_status === "reserved" && (
-                    <button
+                    <ActionButton
                       onClick={() => handleStatusChange(pet.id, "available")}
                       className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
                     >
                       Re-open Available
-                    </button>
+                    </ActionButton>
                   )}
                 </div>
               </div>
@@ -498,9 +500,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6 shadow-2xl">
-            <button onClick={() => setShowAdd(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
+            <ActionButton onClick={() => setShowAdd(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             <h3 className="text-lg font-extrabold">Add New Pet Listing</h3>
             <p className="text-xs opacity-70">Select a breed from the centralized Breed Master. After saving, upload your showcase video &amp; photos to Supabase Storage.</p>
 
@@ -525,9 +527,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 <div>
                   <label className="mb-1 flex items-center justify-between font-bold">
                     <span>Breed (Master List) *</span>
-                    <button type="button" onClick={() => setShowBreedReq(true)} className="text-[11px] underline" style={{ color: "var(--pb-primary)" }}>
+                    <ActionButton type="button" onClick={() => setShowBreedReq(true)} className="text-[11px] underline" style={{ color: "var(--pb-primary)" }}>
                       Missing? Request Breed
-                    </button>
+                    </ActionButton>
                   </label>
                   <select
                     value={breedId}
@@ -602,9 +604,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" disabled={saving} onClick={() => handleCreatePet()} className="pb-btn-primary rounded-xl px-5 py-2 font-bold">
+                <ActionButton type="button" disabled={saving} onClick={() => handleCreatePet()} className="pb-btn-primary rounded-xl px-5 py-2 font-bold">
                   {saving ? "Publishing..." : "Publish Pet"}
-                </button>
+                </ActionButton>
               </div>
             </div>
           </div>
@@ -615,9 +617,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       {detailPet && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6 shadow-2xl">
-            <button onClick={() => setDetailPet(null)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
+            <ActionButton onClick={() => setDetailPet(null)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             <h3 className="text-lg font-extrabold">{detailPet.pet_name || detailPet.breed_name}</h3>
             <p className="text-xs opacity-70">
               {detailPet.species_name} · {detailPet.breed_name} · {detailPet.age_label} · {detailPet.gender}
@@ -628,14 +630,14 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
             {(detailPet.media || []).length > 0 && (
               <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                 {(detailPet.media as any[]).map((m: any) => (
-                  <button key={m.id} type="button" onClick={() => setMediaPreview(m)} className="shrink-0 text-center" title="Click to view full size">
+                  <ActionButton key={m.id} type="button" onClick={() => setMediaPreview(m)} className="shrink-0 text-center" title="Click to view full size">
                     {m.media_type === "video" ? (
                       <video src={m.url} preload="metadata" playsInline className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-black" />
                     ) : (
                       <img src={m.url} alt={m.media_category} className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-neutral-100" />
                     )}
                     <div className="mt-0.5 text-[9px] font-bold uppercase opacity-60">{m.media_category.replace("_", " ")}</div>
-                  </button>
+                  </ActionButton>
                 ))}
               </div>
             )}
@@ -707,12 +709,12 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
-              <button onClick={() => openUploadModal(detailPet)} className="inline-flex items-center gap-1 rounded-xl border px-4 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+              <ActionButton onClick={() => openUploadModal(detailPet)} className="inline-flex items-center gap-1 rounded-xl border px-4 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
                 <Upload className="h-3.5 w-3.5" /> Add More Media
-              </button>
-              <button onClick={saveDetail} disabled={savingDetail} className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-extrabold disabled:opacity-60">
+              </ActionButton>
+              <ActionButton onClick={saveDetail} disabled={savingDetail} className="pb-btn-primary rounded-xl px-5 py-2 text-xs font-extrabold disabled:opacity-60">
                 {savingDetail ? "Saving..." : "Save Details"}
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
@@ -722,9 +724,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       {uploadListing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
-            <button onClick={tryCloseUpload} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
+            <ActionButton onClick={tryCloseUpload} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             <h3 className="text-base font-extrabold">Upload Media to Supabase Storage</h3>
             <p className="mt-0.5 text-xs opacity-70">
               Listing: <strong>{uploadListing.pet_name || uploadListing.breed_name || `#${uploadListing.id}`}</strong>
@@ -734,14 +736,14 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
             {(uploadListing.media || []).length > 0 && (
               <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                 {(uploadListing.media as any[]).map((m: any) => (
-                  <button key={m.id} type="button" onClick={() => setMediaPreview(m)} className="shrink-0 text-center" title="Click to view full size">
+                  <ActionButton key={m.id} type="button" onClick={() => setMediaPreview(m)} className="shrink-0 text-center" title="Click to view full size">
                     {m.media_type === "video" ? (
                       <video src={m.url} preload="metadata" playsInline className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-black" />
                     ) : (
                       <img src={m.url} alt={m.media_category} className="h-20 w-28 cursor-pointer rounded-xl object-cover bg-neutral-100" />
                     )}
                     <div className="mt-0.5 text-[9px] font-bold uppercase opacity-60">{m.media_category.replace("_", " ")}</div>
-                  </button>
+                  </ActionButton>
                 ))}
               </div>
             )}
@@ -766,7 +768,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               </div>
             </div>
 
-            <form onSubmit={handleUploadMedia} className="mt-4 space-y-3 text-xs">
+            <ActionForm onSubmit={handleUploadMedia} className="mt-4 space-y-3 text-xs">
               <div>
                 <label className="mb-1 block font-bold">Media Category</label>
                 <select
@@ -791,16 +793,16 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                   style={{ borderColor: "var(--pb-border)" }}
                 />
               </div>
-              <button
+              <ActionButton
                 type="submit"
                 disabled={uploading || !uploadFile}
                 className="pb-btn-primary w-full rounded-xl py-2.5 font-extrabold disabled:opacity-60"
               >
                 {uploading ? "Uploading to Supabase Storage..." : "Upload Media"}
-              </button>
-            </form>
+              </ActionButton>
+            </ActionForm>
 
-            <button
+            <ActionButton
               onClick={tryCloseUpload}
               disabled={!requiredDone}
               className={`mt-3 w-full rounded-xl py-2.5 text-xs font-extrabold ${
@@ -808,7 +810,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               }`}
             >
               {requiredDone ? "Done — Pet is Live" : "Upload Main Video + Photo to Finish"}
-            </button>
+            </ActionButton>
           </div>
         </div>
       )}
@@ -817,9 +819,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       {mediaPreview && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs" onClick={() => setMediaPreview(null)}>
           <div className="relative max-h-[90vh] w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setMediaPreview(null)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-1.5 shadow-lg hover:bg-neutral-100">
+            <ActionButton onClick={() => setMediaPreview(null)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-1.5 shadow-lg hover:bg-neutral-100">
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             {mediaPreview.media_type === "video" ? (
               <video src={mediaPreview.url} controls autoPlay playsInline className="max-h-[80vh] w-full rounded-2xl bg-black object-contain" />
             ) : (
@@ -836,12 +838,12 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       {showBreedReq && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
-            <button onClick={() => setShowBreedReq(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
+            <ActionButton onClick={() => setShowBreedReq(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
             <h3 className="text-base font-extrabold">Request New Centralized Breed</h3>
             <p className="mt-0.5 text-xs opacity-70">Admin reviews and adds approved breeds to the master list for all shops.</p>
-            <form onSubmit={handleSubmitBreedRequest} className="mt-4 space-y-3 text-xs">
+            <ActionForm onSubmit={handleSubmitBreedRequest} className="mt-4 space-y-3 text-xs">
               <select value={reqSpeciesId} onChange={(e) => setReqSpeciesId(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
                 {(meta.species || []).map((s: any) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
@@ -850,10 +852,10 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               <input required placeholder="Proposed Breed Name *" value={reqBreedName} onChange={(e) => setReqBreedName(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <textarea rows={2} placeholder="Short Breed Description" value={reqBreedDesc} onChange={(e) => setReqBreedDesc(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <input placeholder="Reason for request" value={reqReason} onChange={(e) => setReqReason(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-              <button type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 font-extrabold">
+              <ActionButton type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 font-extrabold">
                 Submit Breed Request
-              </button>
-            </form>
+              </ActionButton>
+            </ActionForm>
           </div>
         </div>
       )}

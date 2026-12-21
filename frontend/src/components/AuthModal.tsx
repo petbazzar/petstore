@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
@@ -70,9 +72,9 @@ export function AuthModal() {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div className="pb-card relative w-full max-w-md p-6 sm:p-8" role="dialog" aria-modal="true" aria-label="Mobile sign in">
-        <button onClick={() => setAuthModalOpen(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100" aria-label="Close" disabled={loading}>
+        <ActionButton onClick={() => setAuthModalOpen(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100" aria-label="Close" disabled={loading}>
           <X className="h-5 w-5" />
-        </button>
+        </ActionButton>
         <h2 className="mt-2 text-2xl font-bold">Sign in with mobile OTP</h2>
         <p className="mt-2 text-sm text-neutral-500">New here? Verify your number to create an account. No password needed.</p>
 
@@ -81,13 +83,13 @@ export function AuthModal() {
           <div className="my-4 rounded-xl border p-3 text-xs">
             <p className="font-semibold">{`Development only · OTP: ${testInfo.otp}`}</p>
             {testInfo.accounts.map(number => (
-              <button key={number} type="button" disabled={loading} onClick={() => { setPhone(number.slice(3)); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{number}</button>
+              <ActionButton key={number} type="button" disabled={loading} onClick={() => { setPhone(number.slice(3)); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{number}</ActionButton>
             ))}
           </div>
         )}
 
         {error && <div role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <ActionForm onSubmit={handleSubmit} className="mt-5 space-y-4">
           <label className="block text-xs font-semibold">Mobile number (+91)
             <input type="tel" autoComplete="tel-national" required value={phone} disabled={!!challenge || loading} onChange={event => setPhone(event.target.value)} placeholder="10-digit mobile number" className="mt-1 w-full rounded-lg border px-3 py-2.5 text-sm" />
           </label>
@@ -97,14 +99,14 @@ export function AuthModal() {
           {challenge && <label className="block text-xs font-semibold">6-digit OTP (valid for 5 minutes)
             <input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={event => setOtp(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2.5 text-sm" />
           </label>}
-          <button type="submit" disabled={loading || (!challenge && remaining > 0)} className="pb-btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">
+          <ActionButton type="submit" disabled={loading || (!challenge && remaining > 0)} className="pb-btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">
             {loading ? "Please wait..." : challenge ? "Verify & continue" : remaining > 0 ? `Try again in ${remaining}s` : "Send OTP"}
-          </button>
+          </ActionButton>
           {challenge && <div className="flex justify-between text-xs">
-            <button type="button" disabled={loading || remaining > 0} onClick={send}>{remaining > 0 ? `Resend in ${remaining}s` : "Resend OTP"}</button>
-            <button type="button" disabled={loading} onClick={() => { setChallenge(""); setOtp(""); setError(""); }}>Change number</button>
+            <ActionButton type="button" disabled={loading || remaining > 0} onClick={send}>{remaining > 0 ? `Resend in ${remaining}s` : "Resend OTP"}</ActionButton>
+            <ActionButton type="button" disabled={loading} onClick={() => { setChallenge(""); setOtp(""); setError(""); }}>Change number</ActionButton>
           </div>}
-        </form>
+        </ActionForm>
       </div>
     </div>
   );

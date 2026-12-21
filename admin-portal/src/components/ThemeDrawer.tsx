@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton } from "@/components/ActionControls";
+
 import React, { useState } from "react";
 import { Palette, X, RotateCcw } from "lucide-react";
 
@@ -42,9 +44,9 @@ export function ThemeDrawer() {
               <Palette className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
               Theme Color Tokens
             </div>
-            <button onClick={() => setOpen(false)} className="rounded p-1 hover:bg-neutral-100">
+            <ActionButton onClick={() => setOpen(false)} className="rounded p-1 hover:bg-neutral-100">
               <X className="h-4 w-4" />
-            </button>
+            </ActionButton>
           </div>
           <p className="mb-3 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
             Live-test colors across all 3 portals. Permanent tokens live in{" "}
@@ -93,7 +95,7 @@ export function ThemeDrawer() {
               { id: "navy", label: "Navy & Orange", primary: "#082B68", secondary: "#B84D00", surface: "#F5F7FC" },
               { id: "sunset", label: "Warm Orange & Navy", primary: "#AA4500", secondary: "#082B68", surface: "#FFFAF3" },
             ].map((preset) => (
-              <button
+              <ActionButton
                 key={preset.id}
                 onClick={() => {
                   document.documentElement.setAttribute("data-theme", preset.id);
@@ -108,28 +110,28 @@ export function ThemeDrawer() {
                 <span className="h-4 w-4 rounded-full" style={{ background: preset.primary }} />
                 <span className="h-4 w-4 rounded-full" style={{ background: preset.secondary }} />
                 {preset.label}
-              </button>
+              </ActionButton>
             ))}
           </div>
           <div className="mt-3 flex gap-2">
-            <button
+            <ActionButton
               onClick={resetTheme}
               className="flex flex-1 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold hover:bg-neutral-50"
               style={{ borderColor: "var(--pb-border)" }}
             >
               <RotateCcw className="h-3.5 w-3.5" /> Warm
-            </button>
-            <button
+            </ActionButton>
+            <ActionButton
               onClick={applyMintPreset}
               className="flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold hover:bg-neutral-50"
               style={{ borderColor: "var(--pb-border)" }}
             >
               Mint Preset
-            </button>
+            </ActionButton>
           </div>
         </div>
       ) : (
-        <button
+        <ActionButton
           onClick={() => setOpen(true)}
           className="flex items-center gap-2 rounded-full border bg-white px-3.5 py-2 text-xs font-semibold shadow-lg transition hover:scale-105"
           style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
@@ -137,7 +139,7 @@ export function ThemeDrawer() {
         >
           <Palette className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
           Colors
-        </button>
+        </ActionButton>
       )}
     </div>
   );

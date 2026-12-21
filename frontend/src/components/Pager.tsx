@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton } from "@/components/ActionControls";
+
 export function Pager({
   page,
   pageSize,
@@ -21,25 +23,25 @@ export function Pager({
         Showing {start}&ndash;{end} of {total}
       </span>
       <div className="flex items-center gap-1.5">
-        <button
+        <ActionButton
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
           className="rounded-lg border bg-white px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Prev
-        </button>
+        </ActionButton>
         <span className="px-1 font-semibold">
           Page {page} of {pages}
         </span>
-        <button
+        <ActionButton
           disabled={page >= pages}
           onClick={() => onPage(page + 1)}
           className="rounded-lg border bg-white px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Next
-        </button>
+        </ActionButton>
       </div>
     </div>
   );

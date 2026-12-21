@@ -1,5 +1,7 @@
 # Project verification
 
+- Async button/form regression tests for all three portals: run `node --test action-controls.test.cjs` from `frontend`. These use a hook harness (no browser or backend required). Use `ActionButton` / `ActionForm` from each portal's `src/components/ActionControls.tsx` for new controls, and return/await async work so pending state lasts until completion.
+
 - Backend: run from `backend`: `.venv312/Scripts/python.exe -m unittest test_otp -v` on Windows. On other platforms use the configured Python environment with `requirements.txt` installed.
 - PostgreSQL integration test: set `OTP_DB_TESTS=1` and run the same command. It uses `DATABASE_URL`, makes no SMS calls, and rolls back its database changes.
 - Customer and shop portals: run `npx tsc --noEmit --incremental false` in `frontend` and `shop-portal`. Production build command in each portal is `npm run build`.

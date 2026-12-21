@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -149,7 +151,7 @@ export default function ProductDetailPage() {
                     </div>
                     <div className="flex flex-wrap gap-2.5">
                       {variants.map((v: any, idx: number) => (
-                        <button
+                        <ActionButton
                           key={v.id}
                           onClick={() => setSelectedVariantIdx(idx)}
                           className={`rounded-xl border px-4 py-2.5 text-left transition ${
@@ -169,7 +171,7 @@ export default function ProductDetailPage() {
                         >
                           <div className="text-sm font-bold">{v.label}</div>
                           <div className="text-[11px] opacity-80">MRP {formatINR(v.mrp_inr)} &middot; SKU {v.sku}</div>
-                        </button>
+                        </ActionButton>
                       ))}
                     </div>
                   </div>
@@ -283,13 +285,13 @@ export default function ProductDetailPage() {
                                 const cartItem = cart.find((c) => c.listing_id === offer.listing_id);
                                 if (!canDeliver || !inStock) {
                                   return (
-                                    <button
+                                    <ActionButton
                                       disabled
                                       className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl bg-neutral-200 px-4 py-2.5 text-xs font-bold text-neutral-500"
                                     >
                                       <ShoppingBag className="h-4 w-4" />
                                       {!canDeliver ? "Not Deliverable" : "Sold Out"}
-                                    </button>
+                                    </ActionButton>
                                   );
                                 }
                                 if (cartItem) {
@@ -302,7 +304,7 @@ export default function ProductDetailPage() {
                                           backgroundColor: "var(--pb-primary-soft)",
                                         }}
                                       >
-                                        <button
+                                        <ActionButton
                                           type="button"
                                           aria-label="Decrease quantity"
                                           onClick={() => updateCartQty(offer.listing_id, cartItem.quantity - 1)}
@@ -310,14 +312,14 @@ export default function ProductDetailPage() {
                                           style={{ color: "var(--pb-primary)" }}
                                         >
                                           <Minus className="h-3.5 w-3.5" />
-                                        </button>
+                                        </ActionButton>
                                         <span
                                           className="min-w-[2.25rem] text-center text-xs font-extrabold"
                                           style={{ color: "var(--pb-primary)" }}
                                         >
                                           {cartItem.quantity}
                                         </span>
-                                        <button
+                                        <ActionButton
                                           type="button"
                                           aria-label="Increase quantity"
                                           disabled={cartItem.quantity >= offer.stock_qty}
@@ -326,7 +328,7 @@ export default function ProductDetailPage() {
                                           style={{ color: "var(--pb-primary)" }}
                                         >
                                           <Plus className="h-3.5 w-3.5" />
-                                        </button>
+                                        </ActionButton>
                                       </div>
                                       <Link
                                         href="/cart"
@@ -339,7 +341,7 @@ export default function ProductDetailPage() {
                                   );
                                 }
                                 return (
-                                  <button
+                                  <ActionButton
                                     type="button"
                                     onClick={() =>
                                       addToCart({
@@ -366,7 +368,7 @@ export default function ProductDetailPage() {
                                   >
                                     <ShoppingBag className="h-4 w-4" />
                                     Add to Cart
-                                  </button>
+                                  </ActionButton>
                                 );
                               })()}
                             </div>

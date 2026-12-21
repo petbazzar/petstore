@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
@@ -58,25 +60,25 @@ function Pager({
         Showing {start}&ndash;{end} of {total}
       </span>
       <div className="flex items-center gap-1.5">
-        <button
+        <ActionButton
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
           className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Prev
-        </button>
+        </ActionButton>
         <span className="px-1 font-semibold">
           Page {page} of {pages}
         </span>
-        <button
+        <ActionButton
           disabled={page >= pages}
           onClick={() => onPage(page + 1)}
           className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50 disabled:opacity-40"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Next
-        </button>
+        </ActionButton>
       </div>
     </div>
   );
@@ -289,7 +291,7 @@ export default function AdminPortalPage() {
       }),
     });
     showToast("Outcome 1 complete: Linked to Master Variant & published shop offer!");
-    refreshAll();
+    await refreshAll();
   };
 
   const handleApproveCreate = async (reqId: number) => {
@@ -300,7 +302,7 @@ export default function AdminPortalPage() {
       }),
     });
     showToast("Outcome 2 complete: New Master Product & Variant created & published!");
-    refreshAll();
+    await refreshAll();
   };
 
   const handleReject = async (reqId: number) => {
@@ -309,7 +311,7 @@ export default function AdminPortalPage() {
       body: JSON.stringify({ admin_notes: "Please verify brand packaging details" }),
     });
     showToast("Custom request rejected");
-    refreshAll();
+    await refreshAll();
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
@@ -332,7 +334,7 @@ export default function AdminPortalPage() {
     setNewSku("");
     setNewMrp("0");
     showToast("Master product created! Shops can now list it with their own prices.");
-    refreshAll();
+    await refreshAll();
   };
 
   const updateShopStatus = async (shopId: number, status: string) => {
@@ -341,7 +343,7 @@ export default function AdminPortalPage() {
       body: JSON.stringify({ status }),
     });
     showToast(`Shop status changed to ${status}`);
-    refreshAll();
+    await refreshAll();
   };
 
   if (!isAdmin) {
@@ -356,7 +358,7 @@ export default function AdminPortalPage() {
             </p>
           </div>
 
-          <form onSubmit={handleLoginSubmit} className="mt-6 space-y-3">
+          <ActionForm onSubmit={handleLoginSubmit} className="mt-6 space-y-3">
             {loginError && (
               <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">{loginError}</div>
             )}
@@ -378,19 +380,19 @@ export default function AdminPortalPage() {
               className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
               style={{ borderColor: "var(--pb-border)" }}
             />
-            <button disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
+            <ActionButton disabled={loggingIn} type="submit" className="pb-btn-primary w-full rounded-xl py-3 text-sm font-bold">
               {loggingIn ? "Signing in..." : "Sign In to Admin Portal"}
-            </button>
-          </form>
+            </ActionButton>
+          </ActionForm>
 
           {DEMO_LOGIN_ENABLED && (
-            <button
+            <ActionButton
               onClick={() => login(DEMO_EMAIL, DEMO_PASSWORD)}
               className="mt-4 w-full rounded-xl border bg-white py-2.5 text-xs font-bold hover:bg-neutral-50"
               style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
             >
               Instant Demo Login: Platform Admin
-            </button>
+            </ActionButton>
           )}
         </div>
       </div>
@@ -420,16 +422,16 @@ export default function AdminPortalPage() {
               Control Plane
             </div>
           </div>
-          <button onClick={() => setMobileNav(!mobileNav)} className="rounded-lg border p-1.5 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>
+          <ActionButton onClick={() => setMobileNav(!mobileNav)} className="rounded-lg border p-1.5 lg:hidden" style={{ borderColor: "var(--pb-border)" }}>
             {mobileNav ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          </ActionButton>
         </div>
 
         <nav className={`${mobileNav ? "block" : "hidden"} space-y-1 p-3 lg:block`}>
           {navLinks.map((n) => {
             const active = tab === n.key;
             return (
-              <button
+              <ActionButton
                 key={n.key}
                 onClick={() => {
                   setTab(n.key);
@@ -453,7 +455,7 @@ export default function AdminPortalPage() {
                     {n.badge}
                   </span>
                 )}
-              </button>
+              </ActionButton>
             );
           })}
 
@@ -461,12 +463,12 @@ export default function AdminPortalPage() {
             <div className="px-3.5 pb-1 text-[11px] font-semibold opacity-65">
               Signed in as {user?.full_name}
             </div>
-            <button
+            <ActionButton
               onClick={logout}
               className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
             >
               <LogOut className="h-3.5 w-3.5" /> Sign Out
-            </button>
+            </ActionButton>
           </div>
         </nav>
       </aside>
@@ -601,27 +603,27 @@ export default function AdminPortalPage() {
                               ))}
                             </select>
 
-                            <button
+                            <ActionButton
                               onClick={() => handleApproveLink(r.id, topMatch?.variant_id)}
                               className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
                             >
                               <Link2 className="h-3.5 w-3.5" /> Outcome 1: Link to Existing Master
-                            </button>
+                            </ActionButton>
 
-                            <button
+                            <ActionButton
                               onClick={() => handleApproveCreate(r.id)}
                               className="pb-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
                             >
                               <PlusCircle className="h-3.5 w-3.5" /> Outcome 2: Create New Master Product
-                            </button>
+                            </ActionButton>
 
-                            <button
+                            <ActionButton
                               onClick={() => handleReject(r.id)}
                               className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
                               style={{ borderColor: "var(--pb-border)" }}
                             >
                               <XCircle className="h-3.5 w-3.5" /> Reject
-                            </button>
+                            </ActionButton>
                           </div>
                         </>
                       )}
@@ -633,7 +635,7 @@ export default function AdminPortalPage() {
 
             {tab === "products" && (
               <div className="space-y-6">
-                <form onSubmit={handleCreateProduct} className="pb-card grid grid-cols-1 gap-3 p-5 sm:grid-cols-4">
+                <ActionForm onSubmit={handleCreateProduct} className="pb-card grid grid-cols-1 gap-3 p-5 sm:grid-cols-4">
                   <div className="sm:col-span-4">
                     <div className="text-sm font-bold">Create New Centrally Managed Master Product</div>
                     <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -654,8 +656,8 @@ export default function AdminPortalPage() {
                   <input required placeholder="Pack Variant (e.g. 3 kg)" value={newVarLabel} onChange={(e) => setNewVarLabel(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <input type="number" placeholder="Optional Ref. MRP ₹ (0 = none)" value={newMrp} onChange={(e) => setNewMrp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <input required placeholder="Short description" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className="rounded-xl border px-3 py-2 text-sm sm:col-span-3" style={{ borderColor: "var(--pb-border)" }} />
-                  <button type="submit" className="pb-btn-primary rounded-xl py-2 text-sm font-bold">+ Create Product</button>
-                </form>
+                  <ActionButton type="submit" className="pb-btn-primary rounded-xl py-2 text-sm font-bold">+ Create Product</ActionButton>
+                </ActionForm>
 
                 <div className="pb-card overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
@@ -717,13 +719,13 @@ export default function AdminPortalPage() {
                       <option value="inactive">Inactive</option>
                     </select>
                     {(prodQ || prodPetId || prodCatId || prodBrandId || prodStatus !== "all") && (
-                      <button
+                      <ActionButton
                         onClick={clearProdFilters}
                         className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
                         style={{ borderColor: "var(--pb-border)" }}
                       >
                         <XCircle className="h-3.5 w-3.5" /> Clear Filters
-                      </button>
+                      </ActionButton>
                     )}
                   </div>
                   <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>

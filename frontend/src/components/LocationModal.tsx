@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton } from "@/components/ActionControls";
+
 import React, { useEffect, useRef, useState } from "react";
 import { LocateFixed, Loader2, MapPin, Search, X, Bookmark, Clock3, Map } from "lucide-react";
 import { useApp, Locality } from "@/context/AppContext";
@@ -110,7 +112,7 @@ function MapPicker({ onSelect }: { onSelect: (loc: Locality) => void }) {
   return (
     <div>
       <div ref={ref} className="h-52 w-full rounded-xl border" style={{ borderColor: "var(--pb-border)" }} />
-      <button
+      <ActionButton
         type="button"
         disabled={!picked || confirming}
         onClick={confirm}
@@ -125,7 +127,7 @@ function MapPicker({ onSelect }: { onSelect: (loc: Locality) => void }) {
         ) : (
           "Tap the map to drop a pin"
         )}
-      </button>
+      </ActionButton>
     </div>
   );
 }
@@ -227,13 +229,13 @@ export function LocationModal() {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
       <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
         {canClose && (
-          <button
+          <ActionButton
             onClick={() => setLocationModalOpen(false)}
             className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
-          </button>
+          </ActionButton>
         )}
 
         <div
@@ -258,7 +260,7 @@ export function LocationModal() {
           </div>
         )}
 
-        <button
+        <ActionButton
           type="button"
           disabled={locatingGps}
           onClick={() => void detectCurrentLocation()}
@@ -273,7 +275,7 @@ export function LocationModal() {
               <LocateFixed className="h-4 w-4" /> Use My Current Location (GPS)
             </>
           )}
-        </button>
+        </ActionButton>
 
         {savedAddresses.length > 0 && (
           <div className="mt-4">
@@ -282,7 +284,7 @@ export function LocationModal() {
             </div>
             <div className="mt-1">
               {savedAddresses.map((a) => (
-                <button
+                <ActionButton
                   key={a.id}
                   onClick={() => pickAddress(a)}
                   className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-50"
@@ -291,7 +293,7 @@ export function LocationModal() {
                     <span className="font-bold">{a.label}</span> — {a.locality || a.address_line}, {a.city} {a.pincode}
                   </span>
                   <MapPin className="h-3.5 w-3.5 opacity-40" />
-                </button>
+                </ActionButton>
               ))}
             </div>
           </div>
@@ -304,34 +306,34 @@ export function LocationModal() {
             </div>
             <div className="mt-1">
               {recents.map((r, i) => (
-                <button
+                <ActionButton
                   key={i}
                   onClick={() => pickRecent(r)}
                   className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-50"
                 >
                   <span>{r.name}{r.pincode ? ` · ${r.pincode}` : ""}</span>
                   <MapPin className="h-3.5 w-3.5 opacity-40" />
-                </button>
+                </ActionButton>
               ))}
             </div>
           </div>
         )}
 
         <div className="mt-4 flex rounded-xl border p-1 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
-          <button
+          <ActionButton
             type="button"
             onClick={() => setTab("areas")}
             className={`flex-1 rounded-lg py-1.5 ${tab === "areas" ? "bg-neutral-100" : ""}`}
           >
             Search area / pincode
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton
             type="button"
             onClick={() => setTab("map")}
             className={`flex-1 rounded-lg py-1.5 ${tab === "map" ? "bg-neutral-100" : ""}`}
           >
             <span className="inline-flex items-center gap-1"><Map className="h-3 w-3" /> Pick on map</span>
-          </button>
+          </ActionButton>
         </div>
 
         {tab === "areas" ? (
@@ -347,7 +349,7 @@ export function LocationModal() {
             </div>
             <div className="mt-1 max-h-52 overflow-y-auto">
               {filtered.map((loc) => (
-                <button
+                <ActionButton
                   key={loc.name}
                   onClick={() => setLocality(loc)}
                   className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
@@ -364,7 +366,7 @@ export function LocationModal() {
                     {loc.pincode && <span className="opacity-60"> · {loc.pincode}</span>}
                   </span>
                   <MapPin className="h-3.5 w-3.5 opacity-40" />
-                </button>
+                </ActionButton>
               ))}
               {filtered.length === 0 && (
                 <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -380,14 +382,14 @@ export function LocationModal() {
         )}
 
         {user && locality && (
-          <button
+          <ActionButton
             type="button"
             onClick={saveCurrentAsAddress}
             className="mt-4 w-full rounded-xl border px-4 py-2.5 text-xs font-bold hover:bg-neutral-50"
             style={{ borderColor: "var(--pb-border)" }}
           >
             Save &ldquo;{locality.name}&rdquo; to my addresses
-          </button>
+          </ActionButton>
         )}
       </div>
     </div>
@@ -405,7 +407,7 @@ export function LocationGate({ message }: { message?: string }) {
         {message || "Set your delivery location to see nearby shops and exact delivery distance."}
       </p>
       <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
-        <button
+        <ActionButton
           type="button"
           disabled={locatingGps}
           onClick={() => void detectCurrentLocation()}
@@ -420,15 +422,15 @@ export function LocationGate({ message }: { message?: string }) {
               <LocateFixed className="h-4 w-4" /> Use Current Location
             </>
           )}
-        </button>
-        <button
+        </ActionButton>
+        <ActionButton
           type="button"
           onClick={() => setLocationModalOpen(true)}
           className="rounded-xl border bg-white px-6 py-3 text-sm font-bold"
           style={{ borderColor: "var(--pb-border)" }}
         >
           Choose Area
-        </button>
+        </ActionButton>
       </div>
     </div>
   );

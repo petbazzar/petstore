@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Package, Store, MapPin, Banknote, CheckCircle2, Clock } from "lucide-react";
@@ -67,9 +69,9 @@ export default function OrdersPage() {
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
               Use the instant Customer demo login to see sample and new COD orders.
             </p>
-            <button onClick={() => setAuthModalOpen(true)} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
+            <ActionButton onClick={() => setAuthModalOpen(true)} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
               Sign In
-            </button>
+            </ActionButton>
           </div>
         ) : loading ? (
           <div className="space-y-4">

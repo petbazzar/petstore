@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Plus, Film, Tags } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -18,7 +20,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
 
   const load = () => {
     setLoading(true);
-    Promise.all([apiFetch("/api/admin/pet-discovery"), apiFetch("/api/pets/filters")])
+    return Promise.all([apiFetch("/api/admin/pet-discovery"), apiFetch("/api/pets/filters")])
       .then(([d, f]) => {
         setData(d);
         setSpecies(f.species || []);
@@ -39,7 +41,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
         body: JSON.stringify({ action, admin_notes: notes }),
       });
       onToast(action === "approve" ? "Breed approved & added to centralized Breed Master!" : `Breed request ${action}`);
-      load();
+      await load();
     } catch (e: any) {
       onToast(e.message || "Action failed");
     }
@@ -62,7 +64,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
       setNewBreedName("");
       setNewOrigin("");
       setNewDesc("");
-      load();
+      await load();
     } catch (e: any) {
       onToast(e.message || "Could not add breed");
     }
@@ -74,7 +76,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
       body: JSON.stringify({ is_active: !breed.is_active }),
     });
     onToast(`Breed '${breed.name}' ${breed.is_active ? "deactivated" : "activated"}`);
-    load();
+    await load();
   };
 
   const pendingBreedReqs = (data.breed_requests || []).filter((r: any) => r.status === "pending").length;
@@ -96,7 +98,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
         ].map((t) => {
           const Icon = t.icon;
           return (
-            <button
+            <ActionButton
               key={t.key}
               onClick={() => setSubTab(t.key as any)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
@@ -105,7 +107,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
               style={subTab === t.key ? { backgroundColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
             >
               <Icon className="h-3.5 w-3.5" /> {t.label}
-            </button>
+            </ActionButton>
           );
         })}
       </div>
@@ -154,15 +156,15 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
                   <span className="rounded-full bg-neutral-100 px-2.5 py-1 font-extrabold uppercase">{br.status}</span>
                   {br.status === "pending" && (
                     <>
-                      <button onClick={() => reviewBreedReq(br.id, "approve")} className="rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white">
+                      <ActionButton onClick={() => reviewBreedReq(br.id, "approve")} className="rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white">
                         Approve
-                      </button>
-                      <button onClick={() => reviewBreedReq(br.id, "clarification_requested")} className="rounded-xl bg-amber-100 px-3 py-1.5 font-bold text-amber-900">
+                      </ActionButton>
+                      <ActionButton onClick={() => reviewBreedReq(br.id, "clarification_requested")} className="rounded-xl bg-amber-100 px-3 py-1.5 font-bold text-amber-900">
                         Clarify
-                      </button>
-                      <button onClick={() => reviewBreedReq(br.id, "reject")} className="rounded-xl bg-red-600 px-3 py-1.5 font-bold text-white">
+                      </ActionButton>
+                      <ActionButton onClick={() => reviewBreedReq(br.id, "reject")} className="rounded-xl bg-red-600 px-3 py-1.5 font-bold text-white">
                         Reject
-                      </button>
+                      </ActionButton>
                     </>
                   )}
                 </div>
@@ -172,7 +174,7 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
         </div>
       ) : (
         <div className="space-y-5">
-          <form onSubmit={addBreed} className="pb-card grid grid-cols-1 gap-3 p-4 text-xs sm:grid-cols-5">
+          <ActionForm onSubmit={addBreed} className="pb-card grid grid-cols-1 gap-3 p-4 text-xs sm:grid-cols-5">
             <select value={newSpeciesId} onChange={(e) => setNewSpeciesId(Number(e.target.value))} className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
               {species.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
@@ -181,10 +183,10 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
             <input required placeholder="Breed Name *" value={newBreedName} onChange={(e) => setNewBreedName(e.target.value)} className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
             <input placeholder="Origin (e.g. India)" value={newOrigin} onChange={(e) => setNewOrigin(e.target.value)} className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
             <input placeholder="Short description" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-            <button type="submit" className="pb-btn-primary inline-flex items-center justify-center gap-1 rounded-xl px-4 py-2 font-bold">
+            <ActionButton type="submit" className="pb-btn-primary inline-flex items-center justify-center gap-1 rounded-xl px-4 py-2 font-bold">
               <Plus className="h-3.5 w-3.5" /> Add Breed
-            </button>
-          </form>
+            </ActionButton>
+          </ActionForm>
 
           <div className="pb-card overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -211,9 +213,9 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      <button onClick={() => toggleBreed(b)} className="rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
+                      <ActionButton onClick={() => toggleBreed(b)} className="rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:bg-neutral-50" style={{ borderColor: "var(--pb-border)" }}>
                         {b.is_active ? "Deactivate" : "Activate"}
-                      </button>
+                      </ActionButton>
                     </td>
                   </tr>
                 ))}

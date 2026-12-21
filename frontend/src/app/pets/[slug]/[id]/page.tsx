@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionButton, ActionForm } from "@/components/ActionControls";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -162,7 +164,7 @@ export default function PetDetailPage() {
             {primaryMedia.length > 1 && (
               <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1">
                 {primaryMedia.map((m, idx) => (
-                  <button
+                  <ActionButton
                     key={m.id}
                     onClick={() => setActiveMediaIdx(idx)}
                     className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition ${
@@ -179,7 +181,7 @@ export default function PetDetailPage() {
                         <Play className="h-5 w-5 fill-white" />
                       </div>
                     )}
-                  </button>
+                  </ActionButton>
                 ))}
               </div>
             )}
@@ -426,7 +428,7 @@ export default function PetDetailPage() {
                 </p>
               </div>
             ) : (
-              <form onSubmit={handleEnquiry} className="mt-4 space-y-3 text-xs">
+              <ActionForm onSubmit={handleEnquiry} className="mt-4 space-y-3 text-xs">
                 <input
                   required
                   placeholder="Your Name *"
@@ -451,14 +453,14 @@ export default function PetDetailPage() {
                   className="w-full rounded-xl border px-3.5 py-2.5"
                   style={{ borderColor: "var(--pb-border)" }}
                 />
-                <button
+                <ActionButton
                   type="submit"
                   disabled={submitting}
                   className="pb-btn-primary inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" /> {submitting ? "Sending..." : "Send Enquiry"}
-                </button>
-              </form>
+                </ActionButton>
+              </ActionForm>
             )}
           </div>
         </section>
