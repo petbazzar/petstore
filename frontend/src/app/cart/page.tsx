@@ -205,7 +205,7 @@ export default function CartPage() {
             </div>
             <h1 className="mt-4 text-2xl font-extrabold">Order Placed — Awaiting Shop Confirmation</h1>
             <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Your Cash on Delivery order has been sent to your Madurai local shop(s). Track live status updates once the shop accepts and packs your order.
+              The shop will confirm availability. If it cancels unavailable items, check My Orders for the update and your reduced Cash on Delivery total.
             </p>
 
             <div className="mt-6 space-y-3 text-left">
@@ -214,12 +214,12 @@ export default function CartPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-bold">{o.order_number}</span>
                     <span className="rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}>
-                      COD &middot; {formatINR(o.total_inr)}
+                      COD &middot; {formatINR(o.total_inr, 2)}
                     </span>
                   </div>
                   <div className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                     Shop: {o.shop_name} &middot; Distance: {o.distance_km} km &middot; Delivery Charge:{" "}
-                    {Number(o.delivery_charge_inr) === 0 ? "FREE" : formatINR(o.delivery_charge_inr)}
+                    {Number(o.delivery_charge_inr) === 0 ? "FREE" : formatINR(o.delivery_charge_inr, 2)}
                   </div>
                 </div>
               ))}
@@ -473,7 +473,7 @@ export default function CartPage() {
                     </div>
                     <div className="flex justify-between border-t pt-2.5 text-lg font-extrabold" style={{ borderColor: "var(--pb-border)" }}>
                       <span>Total Payable (COD)</span>
-                      <span>{formatINR(grandTotal)}</span>
+                      <span>{formatINR(grandTotal, 2)}</span>
                     </div>
                   </div>
 
@@ -503,8 +503,16 @@ export default function CartPage() {
                     </div>
                   )}
 
+                  <p
+                    id="cod-availability-notice"
+                    className="rounded-xl p-3 text-sm font-medium"
+                    style={{ backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }}
+                  >
+                    Availability is confirmed by the shop after you order. If an item is unavailable, the shop may cancel that item and deliver the remaining items. Your Cash on Delivery total will be reduced accordingly.
+                  </p>
                   <ActionButton
                     type="submit"
+                    aria-describedby="cod-availability-notice"
                     disabled={submitting || svcChecking || Boolean(blockedShop)}
                     className="pb-btn-primary w-full rounded-xl py-3.5 text-sm font-bold shadow-md disabled:opacity-60"
                   >
@@ -514,7 +522,7 @@ export default function CartPage() {
                       ? "Placing COD Order..."
                       : svcChecking
                       ? "Checking delivery..."
-                      : `Place COD Order (${formatINR(grandTotal)})`}
+                      : `Place COD Order (${formatINR(grandTotal, 2)})`}
                   </ActionButton>
                 </ActionForm>
               </div>

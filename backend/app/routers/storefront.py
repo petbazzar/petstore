@@ -5,7 +5,9 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from app.config import MADURAI_LOCALITIES
 from app.db import get_db, calc_distance_km, compute_delivery_quote
+from app.services.orders import ORDER_ITEMS_JOIN
 from app.services.serviceability import serviceability_by_id, check_serviceability
+from app.services.tables import ensure_location_tables
 from app.cache import cache
 from app.auth import get_current_user
 
@@ -705,13 +707,18 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
     if not body.items:
         raise HTTPException(status_code=400, detail="Cart is empty")
 
+    requested_quantities: dict[int, int] = {}
+    for item in body.items:
+        if item.quantity <= 0:
+            raise HTTPException(status_code=400, detail="Quantity must be positive")
+        requested_quantities[item.listing_id] = requested_quantities.get(item.listing_id, 0) + item.quantity
+
     with get_db() as conn:
+        ensure_location_tables(conn)
         with conn.cursor() as cur:
             # Group items by shop
             by_shop: dict[int, list[dict]] = {}
-            for item in body.items:
-                if item.quantity <= 0:
-                    raise HTTPException(status_code=400, detail="Quantity must be positive")
+            for listing_id, quantity in sorted(requested_quantities.items()):
                 cur.execute(
                     """
                     SELECT sl.*, pv.label AS variant_label, pv.id AS variant_id,
@@ -724,17 +731,17 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
                     WHERE sl.id = %s AND sl.is_active = TRUE
                     FOR UPDATE OF sl
                     """,
-                    (item.listing_id,),
+                    (listing_id,),
                 )
                 listing = cur.fetchone()
                 if not listing:
-                    raise HTTPException(status_code=404, detail=f"Listing {item.listing_id} unavailable")
-                if listing["stock_qty"] < item.quantity:
+                    raise HTTPException(status_code=404, detail=f"Listing {listing_id} unavailable")
+                if listing["stock_qty"] < quantity:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Only {listing['stock_qty']} units left for {listing['product_name']} at {listing['shop_name']}",
+                        detail=f"The requested quantity of {listing['product_name']} is unavailable at {listing['shop_name']}. Reduce the quantity or remove this item.",
                     )
-                by_shop.setdefault(listing["shop_id"], []).append({"listing": listing, "qty": item.quantity})
+                by_shop.setdefault(listing["shop_id"], []).append({"listing": listing, "qty": quantity})
 
             created_orders = []
             for shop_id, entries in by_shop.items():
@@ -811,10 +818,11 @@ def my_orders(
             cur.execute("SELECT COUNT(*) AS cnt FROM orders WHERE customer_id = %s", (user["id"],))
             total = cur.fetchone()["cnt"]
             cur.execute(
-                """
-                SELECT o.*, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                f"""
+                SELECT o.*, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone, order_lines.items
                 FROM orders o
                 JOIN shops s ON s.id = o.shop_id
+                {ORDER_ITEMS_JOIN}
                 WHERE o.customer_id = %s
                 ORDER BY o.created_at DESC
                 LIMIT %s OFFSET %s
@@ -822,9 +830,6 @@ def my_orders(
                 (user["id"], page_size, (page - 1) * page_size),
             )
             orders = cur.fetchall()
-            for o in orders:
-                cur.execute("SELECT * FROM order_items WHERE order_id = %s", (o["id"],))
-                o["items"] = cur.fetchall()
             return {"orders": orders, "total": total, "page": page, "page_size": page_size}
 
 

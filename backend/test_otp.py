@@ -12,6 +12,11 @@ from app.routers import auth, shop
 
 
 class OtpTests(unittest.TestCase):
+    def setUp(self):
+        for patcher in (patch.object(otp, "ensure_otp_schema"), patch.object(otp, "OTP_CHANNEL", "sms")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def database(self, fetchone=None, fetchall=None):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
@@ -24,7 +29,7 @@ class OtpTests(unittest.TestCase):
     def challenge(self, **changes):
         return {
             "id": "challenge-12345678901234567890", "phone": "+919876543210",
-            "role": "customer", "code_hash": otp.otp_digest("challenge-12345678901234567890", "123456"),
+            "channel": "sms", "destination": "+919876543210", "role": "customer", "code_hash": otp.otp_digest("challenge-12345678901234567890", "123456"),
             "expires_at": datetime.now(timezone.utc) + timedelta(minutes=5),
             "attempts": 0, "consumed": False, **changes,
         }
@@ -97,9 +102,15 @@ class OtpTests(unittest.TestCase):
         row = self.challenge()
         db, conn, cur = self.database([row])
         with patch.object(otp, "get_db", db):
-            self.assertEqual(otp.consume_otp(row["id"], "123456", "customer"), row["phone"])
+            self.assertEqual(otp.consume_otp(row["id"], "123456", "customer"), {"channel": "sms", "destination": row["phone"], "phone": row["phone"]})
         self.assertEqual(cur.execute.call_args.args[1], (True, row["id"]))
         conn.commit.assert_called_once()
+
+    def test_legacy_challenge_without_destination_uses_phone(self):
+        row = self.challenge(destination=None)
+        db, _, _ = self.database([row])
+        with patch.object(otp, "get_db", db):
+            self.assertEqual(otp.consume_otp(row["id"], "123456", "customer")["destination"], row["phone"])
 
     def test_invalid_attempt_committed_before_error(self):
         row = self.challenge()
@@ -125,10 +136,71 @@ class OtpTests(unittest.TestCase):
             conn.commit.assert_not_called()
 
     def test_development_challenge_rejected_when_bypass_disabled(self):
-        row = self.challenge(phone="+910000000001")
-        db, _, _ = self.database([row])
-        with patch.object(otp, "get_db", db), patch.object(otp, "OTP_TEST_ENABLED", False), self.assertRaises(HTTPException):
-            otp.consume_otp(row["id"], "123456", "customer")
+        for changes in ({"phone": "+910000000001", "destination": "+910000000001"}, {"channel": "email", "destination": "test1@uyimo.test"}):
+            row = self.challenge(**changes)
+            db, _, _ = self.database([row])
+            with patch.object(otp, "get_db", db), patch.object(otp, "OTP_TEST_ENABLED", False), self.assertRaises(HTTPException):
+                otp.consume_otp(row["id"], "123456", "customer")
+
+    def test_email_normalization(self):
+        self.assertEqual(otp.normalize_email("  Owner.Name+pets@Example.CO.in "), "owner.name+pets@example.co.in")
+        with patch.object(otp, "OTP_TEST_ENABLED", False):
+            for value in ("plainaddress", "a@b", "a@@example.com", "a b@example.com", "x@example.com\nBcc: y@example.com", "test1@uyimo.test", "a" * 250 + "@example.com"):
+                with self.assertRaises(HTTPException):
+                    otp.normalize_email(value)
+        with patch.object(otp, "OTP_TEST_ENABLED", True):
+            self.assertEqual(otp.normalize_email("TEST1@uyimo.test"), "test1@uyimo.test")
+
+    def test_email_request_sends_email_and_stores_phone(self):
+        db, _, cur = self.database([{"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), patch.object(otp, "send_email") as send, patch.object(otp, "send_sms") as sms:
+            result = otp.request_otp("9876543210", "customer", "127.0.0.1", "Owner@Example.com")
+        sms.assert_not_called()
+        email, code = send.call_args.args
+        self.assertEqual(email, "owner@example.com")
+        self.assertEqual((result["channel"], result["destination"]), ("email", "owner@example.com"))
+        insert = next(call.args[1] for call in cur.execute.call_args_list if call.args[0].startswith("INSERT"))
+        self.assertEqual(insert[1], "+919876543210")
+        self.assertEqual(insert[3], otp.otp_digest(result["challenge_id"], code))
+        self.assertEqual(insert[6:], ("email", "owner@example.com"))
+        limit = next(call.args[1] for call in cur.execute.call_args_list if "destination = %s AND created_at" in call.args[0])
+        self.assertEqual(limit[0], "owner@example.com")
+
+    def test_email_request_requires_email_and_valid_phone(self):
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "send_email") as send:
+            for phone, email in (("9876543210", None), ("9876543210", ""), ("12345", "owner@example.com")):
+                with self.assertRaises(HTTPException) as error:
+                    otp.request_otp(phone, "customer", "127.0.0.1", email)
+                self.assertEqual(error.exception.status_code, 422)
+        send.assert_not_called()
+
+    def test_test_email_never_sends(self):
+        db, _, _ = self.database([{"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(otp, "send_email") as send:
+            otp.request_otp("0000000001", "customer", "127.0.0.1", "test1@uyimo.test")
+        send.assert_not_called()
+
+    def test_email_provider_not_configured(self):
+        with patch.object(otp, "SMTP_HOST", ""), self.assertRaises(HTTPException) as error:
+            otp.send_email("owner@example.com", "123456")
+        self.assertEqual(error.exception.status_code, 503)
+
+    def test_email_provider_errors_do_not_expose_secrets(self):
+        with patch.object(otp, "SMTP_HOST", "smtp.example.com"), patch.object(otp, "SMTP_FROM", "Uyimo <no-reply@example.com>"), patch.object(otp, "SMTP_PASSWORD", "private-password"), patch.object(otp.smtplib, "SMTP", side_effect=OSError("private-password")):
+            with self.assertRaises(HTTPException) as error:
+                otp.send_email("owner@example.com", "123456")
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertNotIn("private-password", str(error.exception.detail))
+
+    def test_email_sent_over_starttls_with_code(self):
+        with patch.object(otp, "SMTP_HOST", "smtp.example.com"), patch.object(otp, "SMTP_PORT", 587), patch.object(otp, "SMTP_FROM", "no-reply@example.com"), patch.object(otp, "SMTP_USERNAME", "user"), patch.object(otp, "SMTP_PASSWORD", "pass"), patch.object(otp.smtplib, "SMTP") as smtp:
+            otp.send_email("owner@example.com", "123456")
+        server = smtp.return_value
+        server.starttls.assert_called_once()
+        server.login.assert_called_once_with("user", "pass")
+        message = server.send_message.call_args.args[0]
+        self.assertEqual(message["To"], "owner@example.com")
+        self.assertIn("123456", message.get_body(("plain",)).get_content())
 
     def test_admin_role_not_available_through_otp(self):
         with self.assertRaises(ValidationError):
@@ -160,12 +232,45 @@ class OtpTests(unittest.TestCase):
         for role in ("customer", "shop_owner"):
             row = {"id": 1, "email": "test@mobile.invalid", "phone": "+919876543210", "full_name": "Test", "role": role, "password_hash": "hidden"}
             db, _, cur = self.database([None, row])
-            with patch.object(auth, "get_db", db), patch.object(auth, "consume_otp", return_value=row["phone"]), patch.object(auth, "with_shop_status", side_effect=lambda user: user), patch.object(auth, "hash_password", return_value="hash"), patch.object(auth, "create_access_token", return_value="token"):
+            challenge = {"channel": "sms", "destination": row["phone"], "phone": row["phone"]}
+            with patch.object(auth, "get_db", db), patch.object(auth, "consume_otp", return_value=challenge), patch.object(auth, "with_shop_status", side_effect=lambda user: user), patch.object(auth, "hash_password", return_value="hash"), patch.object(auth, "create_access_token", return_value="token"):
                 result = auth.verify_otp(auth.OtpVerifyRequest(challenge_id="a" * 30, otp="123456", role=role))
-            insert = next(call.args[1] for call in cur.execute.call_args_list if call.args[0].startswith("INSERT"))
-            self.assertEqual(insert[0], f"919876543210.{role}@mobile.invalid")
+            lookup = next(call.args[0] for call in cur.execute.call_args_list if call.args[0].startswith("SELECT * FROM users"))
+            self.assertIn("phone_verified", lookup)
+            insert = next(call.args for call in cur.execute.call_args_list if call.args[0].startswith("INSERT"))
+            self.assertEqual(insert[1][0], f"919876543210.{role}@mobile.invalid")
+            self.assertIn("TRUE", insert[0])
             self.assertEqual(result["user"]["role"], role)
             self.assertNotIn("password_hash", result["user"])
+
+    def email_verify(self, role, fetchone):
+        db, _, cur = self.database(fetchone)
+        challenge = {"channel": "email", "destination": "owner@example.com", "phone": "+919876543210"}
+        with patch.object(auth, "get_db", db), patch.object(auth, "consume_otp", return_value=challenge), patch.object(auth, "with_shop_status", side_effect=lambda user: user), patch.object(auth, "hash_password", return_value="hash"), patch.object(auth, "create_access_token", return_value="token"):
+            result = auth.verify_otp(auth.OtpVerifyRequest(challenge_id="a" * 30, otp="123456", role=role, full_name="Owner"))
+        return result, cur
+
+    def test_email_creates_distinct_role_accounts_with_unverified_phone(self):
+        identities = set()
+        for role in ("customer", "shop_owner"):
+            row = {"id": 1, "email": "x", "verified_email": "owner@example.com", "phone": "+919876543210", "phone_verified": False, "full_name": "Owner", "role": role, "password_hash": "hidden"}
+            result, cur = self.email_verify(role, [None, row])
+            lookup = next(call.args for call in cur.execute.call_args_list if call.args[0].startswith("SELECT * FROM users"))
+            self.assertIn("verified_email", lookup[0])
+            self.assertEqual(lookup[1], ("owner@example.com", role))
+            insert = next(call.args[1] for call in cur.execute.call_args_list if call.args[0].startswith("INSERT"))
+            self.assertRegex(insert[0], rf"^[0-9a-f]{{32}}\.{role}@email\.invalid$")
+            self.assertEqual(insert[1:], ("hash", "Owner", "+919876543210", role, "owner@example.com"))
+            identities.add(insert[0])
+            self.assertNotIn("password_hash", result["user"])
+        self.assertEqual(len(identities), 2)
+
+    def test_email_login_updates_unverified_phone_only(self):
+        existing = {"id": 7, "phone": "+919999999999", "phone_verified": False, "role": "customer", "password_hash": "hidden"}
+        _, cur = self.email_verify("customer", [existing, {**existing, "phone": "+919876543210"}])
+        self.assertTrue(any(call.args[0].startswith("UPDATE users SET phone") and call.args[1] == ("+919876543210", 7) for call in cur.execute.call_args_list))
+        _, cur = self.email_verify("customer", [{**existing, "phone_verified": True}])
+        self.assertFalse(any(call.args[0].startswith(("UPDATE users", "INSERT")) for call in cur.execute.call_args_list))
 
     def test_onboarding_requires_shop_owner_session(self):
         dependency = shop.onboard_shop.__defaults__[0].dependency
@@ -178,13 +283,31 @@ class OtpTests(unittest.TestCase):
             metadata = auth.otp_test_accounts()
             self.assertTrue(metadata["enabled"])
             self.assertEqual(metadata["otp"], otp.TEST_OTP)
-            self.assertEqual(metadata["accounts"], sorted(otp.TEST_NUMBERS))
+            self.assertEqual([account["phone"] for account in metadata["accounts"]], sorted(otp.TEST_NUMBERS))
+            self.assertEqual([account["email"] for account in metadata["accounts"]], sorted(otp.TEST_EMAILS))
         with patch.object(auth, "OTP_TEST_ENABLED", False):
             self.assertEqual(auth.otp_test_accounts(), {"enabled": False, "accounts": []})
+
+    def test_test_email_sessions_rejected_when_bypass_disabled(self):
+        from app import auth as session_auth, config
+        user = {"id": 1, "phone": "+919876543210", "verified_email": "test1@uyimo.test"}
+        with patch.object(config, "OTP_TEST_ENABLED", False), self.assertRaises(HTTPException):
+            session_auth.validate_session(user, {})
+        with patch.object(config, "OTP_TEST_ENABLED", True):
+            self.assertEqual(session_auth.validate_session(user, {}), user)
+        with patch.object(config, "OTP_TEST_ENABLED", False):
+            self.assertEqual(session_auth.validate_session({**user, "verified_email": "owner@example.com"}, {})["id"], 1)
+
+    def test_config_reports_channel(self):
+        with patch.object(auth, "OTP_CHANNEL", "email"):
+            self.assertEqual(auth.otp_config(), {"channel": "email"})
 
 
 @unittest.skipUnless(os.getenv("OTP_DB_TESTS") == "1", "Set OTP_DB_TESTS=1 for rollback-only PostgreSQL integration test")
 class OtpDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        otp._schema_ready = False
+
     def test_full_login_lifecycle_and_role_isolation(self):
         from app.db import get_db
         with get_db() as conn:
@@ -196,7 +319,7 @@ class OtpDatabaseTests(unittest.TestCase):
                 yield proxy
 
             try:
-                with patch.object(otp, "get_db", database), patch.object(auth, "get_db", database), patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(auth, "OTP_TEST_ENABLED", True), patch.object(otp, "send_sms") as sms:
+                with patch.object(otp, "get_db", database), patch.object(auth, "get_db", database), patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(auth, "OTP_TEST_ENABLED", True), patch.object(otp, "OTP_CHANNEL", "sms"), patch.object(otp, "send_sms") as sms:
                     first = otp.request_otp("0000000003", "customer", "otp-integration-test")
                     with self.assertRaises(HTTPException):
                         otp.consume_otp(first["challenge_id"], otp.TEST_OTP, "shop_owner")
@@ -212,6 +335,38 @@ class OtpDatabaseTests(unittest.TestCase):
                     self.assertNotEqual(customer["user"]["id"], owner["user"]["id"])
                     self.assertEqual(customer["user"]["phone"], owner["user"]["phone"])
                     self.assertTrue(owner["user"]["needs_shop_onboarding"])
+                    sms.assert_not_called()
+            finally:
+                conn.rollback()
+
+    def test_email_login_lifecycle_and_role_isolation(self):
+        from app.db import get_db
+        with get_db() as conn:
+            proxy = MagicMock(wraps=conn)
+            proxy.commit = MagicMock()
+
+            @contextmanager
+            def database():
+                yield proxy
+
+            try:
+                with patch.object(otp, "get_db", database), patch.object(auth, "get_db", database), patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "send_email") as send, patch.object(otp, "send_sms") as sms:
+                    first = otp.request_otp("0000000002", "customer", "otp-email-integration-test", "TEST2@uyimo.test")
+                    customer = auth.verify_otp(auth.OtpVerifyRequest(challenge_id=first["challenge_id"], otp=otp.TEST_OTP, role="customer"))
+                    self.assertEqual(customer["user"]["verified_email"], "test2@uyimo.test")
+                    self.assertEqual(customer["user"]["phone"], "+910000000002")
+                    self.assertFalse(customer["user"]["phone_verified"])
+                    conn.execute("UPDATE auth_otp_challenges SET created_at = created_at - INTERVAL '61 seconds' WHERE id = %s", (first["challenge_id"],))
+                    again = otp.request_otp("0000000003", "customer", "otp-email-integration-test", "test2@uyimo.test")
+                    returning = auth.verify_otp(auth.OtpVerifyRequest(challenge_id=again["challenge_id"], otp=otp.TEST_OTP, role="customer"))
+                    self.assertEqual(returning["user"]["id"], customer["user"]["id"])
+                    self.assertEqual(returning["user"]["phone"], "+910000000003")
+                    conn.execute("UPDATE auth_otp_challenges SET created_at = created_at - INTERVAL '61 seconds' WHERE destination = %s", ("test2@uyimo.test",))
+                    second = otp.request_otp("0000000002", "shop_owner", "otp-email-integration-test", "test2@uyimo.test")
+                    owner = auth.verify_otp(auth.OtpVerifyRequest(challenge_id=second["challenge_id"], otp=otp.TEST_OTP, role="shop_owner"))
+                    self.assertNotEqual(customer["user"]["id"], owner["user"]["id"])
+                    self.assertEqual(owner["user"]["verified_email"], "test2@uyimo.test")
+                    send.assert_not_called()
                     sms.assert_not_called()
             finally:
                 conn.rollback()

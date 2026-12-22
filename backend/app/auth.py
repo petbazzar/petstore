@@ -7,7 +7,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_HOURS
 from app.db import get_db
 from app import config
-from app.otp import TEST_NUMBERS
+from app.otp import TEST_EMAILS, TEST_NUMBERS
 
 security = HTTPBearer(auto_error=False)
 
@@ -44,7 +44,7 @@ def _fetch_user(user_id: int) -> Optional[dict]:
 def validate_session(user: Optional[dict], payload: dict) -> Optional[dict]:
     if not user:
         return None
-    if user.get("phone") in TEST_NUMBERS and not config.OTP_TEST_ENABLED:
+    if (user.get("phone") in TEST_NUMBERS or (user.get("verified_email") or "").lower() in TEST_EMAILS) and not config.OTP_TEST_ENABLED:
         raise HTTPException(401, "Development test accounts cannot access production")
     return user
 

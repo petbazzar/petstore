@@ -1,9 +1,10 @@
+import hashlib
 import secrets
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Depends, Request, status
 from pydantic import BaseModel, EmailStr, Field
-from app.config import OTP_TEST_ENABLED
-from app.otp import request_otp, consume_otp, TEST_NUMBERS, TEST_OTP
+from app.config import OTP_CHANNEL, OTP_TEST_ENABLED
+from app.otp import request_otp, consume_otp, TEST_EMAILS, TEST_NUMBERS, TEST_OTP
 from app.db import get_db
 from app.auth import hash_password, verify_password, create_access_token, get_current_user
 
@@ -49,6 +50,7 @@ def me(user: dict = Depends(get_current_user)):
 
 class OtpRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=30)
+    email: str | None = Field(default=None, max_length=254)
     role: Literal["customer", "shop_owner"]
 
 
@@ -70,24 +72,44 @@ def with_shop_status(user: dict) -> dict:
 
 @router.post("/otp/request")
 def send_otp(body: OtpRequest, request: Request):
-    return request_otp(body.phone, body.role, request.client.host if request.client else "unknown")
+    return request_otp(body.phone, body.role, request.client.host if request.client else "unknown", body.email)
 
 
 @router.post("/otp/verify")
 def verify_otp(body: OtpVerifyRequest):
-    phone = consume_otp(body.challenge_id, body.otp, body.role)
-    identity = f"{phone[1:]}.{body.role}@mobile.invalid"
+    challenge = consume_otp(body.challenge_id, body.otp, body.role)
+    phone = challenge["phone"]
+    full_name = body.full_name.strip() or ("Customer" if body.role == "customer" else "Shop Owner")
+    password_hash = hash_password(secrets.token_urlsafe(32))
+    if challenge["channel"] == "email":
+        email = challenge["destination"]
+        identity = f"{hashlib.sha256(email.encode()).hexdigest()[:32]}.{body.role}@email.invalid"
+    else:
+        identity = f"{phone[1:]}.{body.role}@mobile.invalid"
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (identity,))
-            cur.execute("SELECT * FROM users WHERE phone = %s AND role = %s AND email NOT LIKE 'production-demo.%%' ORDER BY id LIMIT 1", (phone, body.role))
-            user = cur.fetchone()
-            if not user:
-                cur.execute(
-                    "INSERT INTO users (email, password_hash, full_name, phone, role) VALUES (%s, %s, %s, %s, %s) ON CONFLICT (email) DO UPDATE SET phone = EXCLUDED.phone WHERE users.phone = EXCLUDED.phone AND users.role = EXCLUDED.role RETURNING *",
-                    (identity, hash_password(secrets.token_urlsafe(32)), body.full_name.strip() or ("Customer" if body.role == "customer" else "Shop Owner"), phone, body.role),
-                )
+            if challenge["channel"] == "email":
+                cur.execute("SELECT * FROM users WHERE lower(verified_email) = %s AND role = %s ORDER BY id LIMIT 1", (email, body.role))
                 user = cur.fetchone()
+                if user and not user["phone_verified"] and user["phone"] != phone:
+                    cur.execute("UPDATE users SET phone = %s WHERE id = %s RETURNING *", (phone, user["id"]))
+                    user = cur.fetchone()
+                if not user:
+                    cur.execute(
+                        "INSERT INTO users (email, password_hash, full_name, phone, role, verified_email, phone_verified) VALUES (%s, %s, %s, %s, %s, %s, FALSE) ON CONFLICT DO NOTHING RETURNING *",
+                        (identity, password_hash, full_name, phone, body.role, email),
+                    )
+                    user = cur.fetchone()
+            else:
+                cur.execute("SELECT * FROM users WHERE phone = %s AND role = %s AND phone_verified AND email NOT LIKE 'production-demo.%%' ORDER BY id LIMIT 1", (phone, body.role))
+                user = cur.fetchone()
+                if not user:
+                    cur.execute(
+                        "INSERT INTO users (email, password_hash, full_name, phone, role, phone_verified) VALUES (%s, %s, %s, %s, %s, TRUE) ON CONFLICT (email) DO UPDATE SET phone = EXCLUDED.phone WHERE users.phone = EXCLUDED.phone AND users.role = EXCLUDED.role RETURNING *",
+                        (identity, password_hash, full_name, phone, body.role),
+                    )
+                    user = cur.fetchone()
             if not user:
                 raise HTTPException(409, "Account identity conflict. Contact support")
             conn.commit()
@@ -95,8 +117,14 @@ def verify_otp(body: OtpVerifyRequest):
     return {"access_token": create_access_token(user), "token_type": "bearer", "user": safe_user}
 
 
+@router.get("/otp/config")
+def otp_config():
+    return {"channel": OTP_CHANNEL}
+
+
 @router.get("/otp/test-accounts")
 def otp_test_accounts():
     if OTP_TEST_ENABLED:
-        return {"enabled": True, "otp": TEST_OTP, "accounts": sorted(TEST_NUMBERS)}
+        accounts = [{"phone": phone, "email": email} for phone, email in zip(sorted(TEST_NUMBERS), sorted(TEST_EMAILS))]
+        return {"enabled": True, "otp": TEST_OTP, "accounts": accounts}
     return {"enabled": False, "accounts": []}

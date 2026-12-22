@@ -71,7 +71,7 @@ export default function PetDetailPage() {
         body: JSON.stringify({
           customer_name: enqName,
           customer_phone: enqPhone,
-          customer_email: user?.email || "",
+          customer_email: user?.verified_email || "",
           message: enqMsg || `Interested in ${data.pet.pet_name || data.pet.breed_name}.`,
         }),
       });

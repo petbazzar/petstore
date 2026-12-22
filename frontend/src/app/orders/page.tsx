@@ -12,6 +12,34 @@ import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 
 const PAGE_SIZE = 8;
+const ORDER_REFRESH_MS = 30_000;
+
+interface OrderItem {
+  id: number;
+  image_url: string;
+  product_name: string;
+  variant_label: string;
+  quantity: number;
+  cancelled_quantity: number;
+  remaining_quantity: number;
+  remaining_line_total_inr: number;
+  cancellations: { id: number; quantity: number; reason: string; item_deduction_inr: number; delivery_charge_waived_inr: number }[];
+}
+
+interface Order {
+  id: number;
+  order_number: string;
+  payment_method: string;
+  status: string;
+  total_inr: number;
+  delivery_charge_inr: number;
+  distance_km: number;
+  shop_name: string;
+  delivery_address: string;
+  delivery_locality: string;
+  created_at: string;
+  items: OrderItem[];
+}
 
 const STEPS = [
   { key: "placed", label: "Order Placed" },
@@ -23,24 +51,55 @@ const STEPS = [
 
 export default function OrdersPage() {
   const { user, setAuthModalOpen } = useApp();
-  const [orders, setOrders] = useState<any[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (!user) {
+      setOrders([]);
       setLoading(false);
       return;
     }
+    const controller = new AbortController();
+    let inFlight = false;
+    let loaded = false;
+    const refresh = async () => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const res = await apiFetch<{ orders: Order[]; total: number }>(
+          `/api/orders/my?page=${page}&page_size=${PAGE_SIZE}`,
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
+        setOrders(res.orders);
+        setTotal(res.total);
+        setLoadFailed(false);
+        loaded = true;
+      } catch {
+        if (!controller.signal.aborted && !loaded) setLoadFailed(true);
+      } finally {
+        inFlight = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
     setLoading(true);
-    apiFetch(`/api/orders/my?page=${page}&page_size=${PAGE_SIZE}`)
-      .then((res) => {
-        setOrders(res.orders || []);
-        setTotal(res.total || 0);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    setLoadFailed(false);
+    void refresh();
+    const interval = window.setInterval(refresh, ORDER_REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [user, page]);
 
   return (
@@ -79,6 +138,10 @@ export default function OrdersPage() {
               <div key={n} className="h-44 animate-pulse rounded-2xl bg-neutral-200/70" />
             ))}
           </div>
+        ) : loadFailed ? (
+          <div className="pb-card p-10 text-center" role="status">
+            Could not load your orders. This page will try again automatically.
+          </div>
         ) : orders.length === 0 ? (
           <div className="pb-card p-10 text-center">
             <h2 className="text-lg font-bold">No orders yet</h2>
@@ -90,6 +153,12 @@ export default function OrdersPage() {
           <div className="space-y-6">
             {orders.map((order) => {
               const stepIdx = STEPS.findIndex((s) => s.key === order.status);
+              const cancellations = order.items.flatMap((item) => item.cancellations);
+              const allUnavailable = order.items.every((item) => item.remaining_quantity === 0);
+              const amountDeducted = cancellations.reduce(
+                (sum, cancellation) => sum + Number(cancellation.item_deduction_inr) + Number(cancellation.delivery_charge_waived_inr),
+                0
+              );
               return (
                 <div key={order.id} className="pb-card overflow-hidden">
                   <div
@@ -106,12 +175,31 @@ export default function OrdersPage() {
                       </span>
                     </div>
                     <div className="text-right">
-                      <div className="text-lg font-extrabold">{formatINR(order.total_inr)}</div>
+                      <div className="text-lg font-extrabold">{formatINR(order.status === "cancelled" ? 0 : order.total_inr, 2)}</div>
                       <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
-                        Delivery: {Number(order.delivery_charge_inr) === 0 ? "FREE" : formatINR(order.delivery_charge_inr)}
+                        {order.status === "cancelled"
+                          ? "Nothing to pay"
+                          : `Delivery: ${Number(order.delivery_charge_inr) === 0 ? "FREE" : formatINR(order.delivery_charge_inr, 2)}`}
                       </div>
                     </div>
                   </div>
+
+                  {cancellations.length > 0 && (
+                    <div className="space-y-1 border-b border-amber-200 bg-amber-50 px-6 py-4 text-sm text-amber-950" role="status">
+                      <h2 className="font-extrabold">Order updated by shop</h2>
+                      <p>
+                        {allUnavailable
+                          ? "All items were unavailable. The order was cancelled and there is no delivery charge."
+                          : order.status === "cancelled"
+                          ? "The shop removed unavailable items before cancelling this order."
+                          : "The shop cancelled unavailable quantities. The remaining items are still part of this order."}
+                      </p>
+                      <p>Amount deducted for unavailable items{allUnavailable ? " and delivery" : ""}: {formatINR(amountDeducted, 2)}</p>
+                      {order.status !== "delivered" && (
+                        <p className="font-extrabold">Amount payable on delivery: {formatINR(order.status === "cancelled" ? 0 : order.total_inr, 2)}</p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Visual Progress Stepper */}
                   {order.status !== "cancelled" ? (
@@ -145,18 +233,26 @@ export default function OrdersPage() {
 
                   {/* Items */}
                   <div className="divide-y px-6" style={{ borderColor: "var(--pb-border)" }}>
-                    {(order.items || []).map((it: any) => (
+                    {order.items.map((it) => (
                       <div key={it.id} className="flex items-center justify-between gap-4 py-3.5">
                         <div className="flex items-center gap-3">
                           <img src={it.image_url} alt={it.product_name} className="h-14 w-14 rounded-xl object-cover" />
                           <div>
                             <div className="text-sm font-bold">{it.product_name}</div>
                             <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                              {it.variant_label} &times; {it.quantity}
+                              {it.variant_label} &middot; {it.quantity} ordered
                             </div>
+                            {it.cancelled_quantity > 0 && (
+                              <div className="mt-1 text-xs font-semibold text-amber-800">
+                                {it.cancelled_quantity} cancelled — unavailable at the shop
+                                {order.status !== "cancelled" && it.remaining_quantity > 0
+                                  ? ` · ${it.remaining_quantity} remaining`
+                                  : ""}
+                              </div>
+                            )}
                           </div>
                         </div>
-                        <div className="text-sm font-bold">{formatINR(it.line_total_inr)}</div>
+                        <div className="text-sm font-bold">{formatINR(it.remaining_line_total_inr, 2)}</div>
                       </div>
                     ))}
                   </div>

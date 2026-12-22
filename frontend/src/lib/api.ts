@@ -38,11 +38,11 @@ export async function apiFetch<T = any>(
   return res.json();
 }
 
-export function formatINR(amount: number | string | null | undefined): string {
+export function formatINR(amount: number | string | null | undefined, maximumFractionDigits = 0): string {
   const num = Number(amount || 0);
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits,
   }).format(num);
 }

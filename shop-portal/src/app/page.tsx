@@ -37,6 +37,7 @@ import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { MobileLogin } from "@/components/MobileLogin";
+import { UnavailableItemDialog, type UnavailableItemTarget } from "@/components/UnavailableItemDialog";
 
 type ShopTab = "overview" | "catalog" | "inventory" | "movements" | "orders" | "my_pets" | "services" | "custom" | "delivery";
 
@@ -102,6 +103,17 @@ interface ListingModalTarget {
   stockQty: string;
   lowStockThreshold: string;
   isActive: boolean;
+}
+
+interface ShopOrderItem {
+  id: number;
+  product_name: string;
+  variant_label: string;
+  quantity: number;
+  remaining_quantity: number;
+  cancelled_quantity: number;
+  unit_price_inr: number;
+  remaining_line_total_inr: number;
 }
 
 export default function ShopPortalPage() {
@@ -171,6 +183,7 @@ export default function ShopPortalPage() {
   const [orderFilter, setOrderFilter] = useState<string>("all");
   const [orderSearch, setOrderSearch] = useState<string>("");
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [unavailableItem, setUnavailableItem] = useState<UnavailableItemTarget | null>(null);
   const [customData, setCustomData] = useState<any>({ requests: [], pet_types: [], categories: [] });
   const [loading, setLoading] = useState(true);
 
@@ -613,12 +626,12 @@ export default function ShopPortalPage() {
     refreshAll();
   };
 
-  const updateOrderStatus = async (orderId: number, status: string) => {
+  const updateOrderStatus = async (orderId: number, status: string, version: number) => {
     setUpdatingOrderId(orderId);
     try {
       await apiFetch(`/api/shop/orders/${orderId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, expected_item_cancellation_version: version }),
       });
       const nextFilter = orderFilter !== "all" && status !== "cancelled" ? status : orderFilter;
       if (nextFilter !== orderFilter) {
@@ -628,6 +641,37 @@ export default function ShopPortalPage() {
       showToast(`Order moved to ${status.replace(/_/g, " ")}`);
       await loadCore();
       await fetchOrders(1, nextFilter, orderSearch);
+    } catch (error) {
+      await fetchOrders().catch(() => {});
+      throw error;
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const cancelUnavailableItem = async (target: UnavailableItemTarget, quantity: number) => {
+    setUpdatingOrderId(target.orderId);
+    try {
+      const { order } = await apiFetch<{ order: { status: string } }>(
+        `/api/shop/orders/${target.orderId}/items/${target.itemId}/cancel-unavailable`,
+        {
+          method: "POST",
+          body: JSON.stringify({ quantity, expected_item_cancellation_version: target.version }),
+        }
+      );
+      setUnavailableItem(null);
+      const fullyCancelled = order.status === "cancelled";
+      const nextFilter = fullyCancelled && orderFilter !== "all" ? "cancelled" : orderFilter;
+      if (nextFilter !== orderFilter) {
+        setOrderFilter(nextFilter);
+        setOrdersPage(1);
+      }
+      showToast(fullyCancelled ? "Order cancelled — nothing to collect" : "Order updated and COD total reduced");
+      await Promise.all([loadCore(), fetchOrders(nextFilter === orderFilter ? ordersPage : 1, nextFilter)]);
+    } catch (error) {
+      setUnavailableItem(null);
+      await fetchOrders().catch(() => {});
+      throw error;
     } finally {
       setUpdatingOrderId(null);
     }
@@ -1425,6 +1469,8 @@ export default function ShopPortalPage() {
                       const nextAction = NEXT_ACTION[o.status];
                       const isBusy = updatingOrderId === o.id;
                       const isCancelled = o.status === "cancelled";
+                      const items: ShopOrderItem[] = o.items;
+                      const canCancelItem = o.payment_method === "COD" && ["placed", "confirmed", "packed"].includes(o.status);
 
                       return (
                         <div
@@ -1482,7 +1528,7 @@ export default function ShopPortalPage() {
                                   {o.status === "delivered" ? "COD Collected" : "COD Cash to Collect"}
                                 </div>
                                 <div className="text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                                  {formatINR(o.total_inr)}
+                                  {formatINR(o.total_inr, 2)}
                                 </div>
                               </div>
 
@@ -1491,7 +1537,7 @@ export default function ShopPortalPage() {
                                 {nextAction && (
                                   <ActionButton
                                     disabled={isBusy}
-                                    onClick={() => updateOrderStatus(o.id, nextAction.next)}
+                                    onClick={() => updateOrderStatus(o.id, nextAction.next, o.item_cancellation_version)}
                                     className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-sm"
                                   >
                                     {isBusy ? "Updating..." : nextAction.label}
@@ -1501,7 +1547,7 @@ export default function ShopPortalPage() {
                                 {o.status !== "delivered" && !isCancelled && (
                                   <ActionButton
                                     disabled={isBusy}
-                                    onClick={() => updateOrderStatus(o.id, "cancelled")}
+                                    onClick={() => updateOrderStatus(o.id, "cancelled", o.item_cancellation_version)}
                                     className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
                                     style={{ borderColor: "var(--pb-border)" }}
                                   >
@@ -1545,18 +1591,44 @@ export default function ShopPortalPage() {
                           {/* Order Items Breakdown */}
                           <div className="p-5">
                             <div className="space-y-2 text-xs">
-                              {(o.items || []).map((it: any) => (
-                                <div key={it.id} className="flex items-center justify-between">
-                                  <span>
-                                    <strong>{it.product_name}</strong> ({it.variant_label}) &times; {it.quantity}
-                                  </span>
-                                  <span className="font-bold">{formatINR(it.line_total_inr)}</span>
+                              {items.map((it) => (
+                                <div key={it.id} className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <strong>{it.product_name}</strong> ({it.variant_label}) · {it.quantity} ordered
+                                    {it.cancelled_quantity > 0 && (
+                                      <p className="mt-1 font-semibold text-amber-800">
+                                        {it.cancelled_quantity} cancelled (unavailable) · {it.remaining_quantity} remaining
+                                      </p>
+                                    )}
+                                    {canCancelItem && it.remaining_quantity > 0 && (
+                                      <ActionButton
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => setUnavailableItem({
+                                          orderId: o.id,
+                                          itemId: it.id,
+                                          productName: it.product_name,
+                                          variantLabel: it.variant_label,
+                                          remainingQuantity: it.remaining_quantity,
+                                          orderRemainingQuantity: items.reduce((sum, item) => sum + item.remaining_quantity, 0),
+                                          unitPrice: Number(it.unit_price_inr),
+                                          orderTotal: Number(o.total_inr),
+                                          deliveryCharge: Number(o.delivery_charge_inr),
+                                          version: o.item_cancellation_version,
+                                        })}
+                                        className="mt-1 rounded-md px-2 py-1 font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                      >
+                                        Cancel unavailable item
+                                      </ActionButton>
+                                    )}
+                                  </div>
+                                  <span className="font-bold">{formatINR(it.remaining_line_total_inr, 2)}</span>
                                 </div>
                               ))}
                               <div className="flex items-center justify-between border-t pt-2 opacity-75" style={{ borderColor: "var(--pb-border)" }}>
                                 <span>Delivery Charge ({o.distance_km} km)</span>
                                 <span className="font-semibold">
-                                  {Number(o.delivery_charge_inr) === 0 ? "FREE" : formatINR(o.delivery_charge_inr)}
+                                  {Number(o.delivery_charge_inr) === 0 ? "FREE" : formatINR(o.delivery_charge_inr, 2)}
                                 </span>
                               </div>
                             </div>
@@ -1566,6 +1638,14 @@ export default function ShopPortalPage() {
                     })
                   )}
 
+                  {unavailableItem && (
+                    <UnavailableItemDialog
+                      target={unavailableItem}
+                      busy={updatingOrderId === unavailableItem.orderId}
+                      onDismiss={() => setUnavailableItem(null)}
+                      onConfirm={(quantity) => cancelUnavailableItem(unavailableItem, quantity)}
+                    />
+                  )}
                   {ordersTotal > PAGE_SIZES.orders && (
                     <div className="pb-card overflow-hidden">
                       <Pager page={ordersPage} pageSize={PAGE_SIZES.orders} total={ordersTotal} onPage={goOrdersPage} />

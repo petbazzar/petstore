@@ -8,12 +8,20 @@ export interface User {
   email: string;
   full_name: string;
   phone?: string;
+  verified_email?: string | null;
   needs_shop_onboarding?: boolean;
   role: "customer" | "shop_owner" | "admin";
   default_locality?: string;
   default_pincode?: string;
   default_lat?: number;
   default_lng?: number;
+}
+
+export interface OtpChallenge {
+  challenge_id: string;
+  resend_after: number;
+  channel: "email" | "sms";
+  destination: string;
 }
 
 export interface Locality {
@@ -46,7 +54,7 @@ interface AppContextValue {
   user: User | null;
   token: string | null;
   authLoading: boolean;
-  requestOtp: (phone: string) => Promise<{ challenge_id: string; resend_after: number }>;
+  requestOtp: (phone: string, email?: string) => Promise<OtpChallenge>;
   verifyOtp: (challengeId: string, otp: string) => Promise<User>;
   logout: () => void;
   locality: Locality;
@@ -132,8 +140,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Delivery location set to ${loc.name}`);
   };
 
-  const requestOtp = (phone: string) => apiFetch<{ challenge_id: string; resend_after: number }>(
-    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, role: "shop_owner" }) }
+  const requestOtp = (phone: string, email?: string) => apiFetch<OtpChallenge>(
+    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, email: email || undefined, role: "shop_owner" }) }
   );
 
   const verifyOtp = async (challengeId: string, otp: string) => {

@@ -160,10 +160,20 @@ key on 401.
 
 ### 2.4 Dev/test accounts
 
-`GET /api/auth/otp/test-accounts` reveals the fixed OTP + test numbers only
-when `OTP_TEST_ENABLED` (requires `APP_ENV ∈ {development, test}` **and**
-`OTP_TEST_ENABLED=true`). In production those numbers can't request OTP,
-can't verify, and their existing JWTs are rejected (§1.3).
+`GET /api/auth/otp/test-accounts` reveals the fixed OTP + test numbers and
+test emails (`test1..3@uyimo.test`) only when `OTP_TEST_ENABLED` (requires
+`APP_ENV ∈ {development, test}` **and** `OTP_TEST_ENABLED=true`). In
+production those numbers/emails can't request OTP, can't verify, and their
+existing JWTs are rejected (§1.3).
+
+### 2.5 Email OTP channel
+
+`OTP_CHANNEL=email` (default) collects email + mobile, emails the OTP via
+SMTP and identifies accounts by `users.verified_email` + role (one customer
+and one shop-owner account per email). The mobile number is stored with
+`phone_verified = FALSE` and is never used for SMS-OTP lookup.
+`OTP_CHANNEL=sms` restores the mobile-only flow. Portals read the channel from
+`GET /api/auth/otp/config`. Schema: `database/migrations/003_email_otp_login.sql`.
 
 ---
 

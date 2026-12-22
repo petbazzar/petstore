@@ -319,7 +319,7 @@ function ProductsContent() {
       {/* Availability */}
       <div className="border-t pt-5" style={{ borderColor: "var(--pb-border)" }}>
         <label className="flex cursor-pointer items-center justify-between rounded-xl border bg-white p-3 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
-          <span>In Stock at Madurai Shops</span>
+          <span>Available to order at Madurai shops</span>
           <input
             type="checkbox"
             checked={inStockOnly}
@@ -479,7 +479,7 @@ function ProductsContent() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Desktop Sidebar */}
           <aside className="hidden lg:col-span-3 lg:block">
-            <div className="pb-card sticky top-24 p-5">{FilterPanel}</div>
+            <div className="pb-card sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto p-5">{FilterPanel}</div>
           </aside>
 
           {/* Product Grid */}

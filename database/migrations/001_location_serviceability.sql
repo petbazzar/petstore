@@ -24,20 +24,10 @@ END $$;
 -- ---------------------------------------------------------------------------
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis')
-       AND NOT EXISTS (
-           SELECT 1 FROM information_schema.columns
-           WHERE table_name = 'shops' AND column_name = 'geog'
-       ) THEN
-        ALTER TABLE shops
-            ADD COLUMN geog geography(Point, 4326)
-            GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography) STORED;
-    END IF;
-END $$;
-
-DO $$
-BEGIN
     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN
+        ALTER TABLE shops
+            ADD COLUMN IF NOT EXISTS geog geography(Point, 4326)
+            GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography) STORED;
         CREATE INDEX IF NOT EXISTS idx_shops_geog ON shops USING GIST (geog);
     END IF;
 END $$;
@@ -92,13 +82,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_addresses_default
 
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis')
-       AND NOT EXISTS (
-           SELECT 1 FROM information_schema.columns
-           WHERE table_name = 'customer_addresses' AND column_name = 'geog'
-       ) THEN
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN
         ALTER TABLE customer_addresses
-            ADD COLUMN geog geography(Point, 4326)
+            ADD COLUMN IF NOT EXISTS geog geography(Point, 4326)
             GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography) STORED;
     END IF;
 END $$;

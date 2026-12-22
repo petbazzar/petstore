@@ -10,7 +10,6 @@ import {
   Store,
   Truck,
   CheckCircle2,
-  AlertTriangle,
   XCircle,
   ShoppingBag,
   Star,
@@ -239,19 +238,13 @@ export default function ProductDetailPage() {
 
                               {/* Stock & Delivery Status Pills */}
                               <div className="flex flex-wrap items-center gap-2 pt-1">
-                                {offer.stock_status === "in_stock" && (
+                                {inStock ? (
                                   <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }}>
-                                    <CheckCircle2 className="h-3.5 w-3.5" /> In Stock ({offer.stock_qty})
+                                    <CheckCircle2 className="h-3.5 w-3.5" /> Available to order — subject to shop confirmation
                                   </span>
-                                )}
-                                {offer.stock_status === "low_stock" && (
-                                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }}>
-                                    <AlertTriangle className="h-3.5 w-3.5" /> Only {offer.stock_qty} left
-                                  </span>
-                                )}
-                                {offer.stock_status === "out_of_stock" && (
+                                ) : (
                                   <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }}>
-                                    <XCircle className="h-3.5 w-3.5" /> Out of Stock
+                                    <XCircle className="h-3.5 w-3.5" /> Unavailable to order
                                   </span>
                                 )}
 

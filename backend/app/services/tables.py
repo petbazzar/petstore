@@ -78,7 +78,7 @@ def _detect_postgis(conn) -> bool:
     if _postgis is not None:
         return _postgis
     try:
-        with conn.cursor() as cur:
+        with conn.transaction(), conn.cursor() as cur:
             cur.execute("CREATE EXTENSION IF NOT EXISTS postgis")
             cur.execute("SELECT PostGIS_Version()")
             cur.fetchone()
@@ -97,39 +97,26 @@ def ensure_location_tables(conn) -> None:
     with _lock:
         if _ensured:
             return
-        try:
-            has_postgis = _detect_postgis(conn)
-            with conn.cursor() as cur:
-                for stmt in _CORE_DDL:
-                    cur.execute(stmt)
-                if has_postgis:
-                    cur.execute(
-                        """
-                        DO $$
-                        BEGIN
-                            IF NOT EXISTS (
-                                SELECT 1 FROM information_schema.columns
-                                WHERE table_name = 'shops' AND column_name = 'geog'
-                            ) THEN
-                                ALTER TABLE shops
-                                    ADD COLUMN geog geography(Point, 4326)
-                                    GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography) STORED;
-                            END IF;
-                            IF NOT EXISTS (
-                                SELECT 1 FROM information_schema.columns
-                                WHERE table_name = 'customer_addresses' AND column_name = 'geog'
-                            ) THEN
-                                ALTER TABLE customer_addresses
-                                    ADD COLUMN geog geography(Point, 4326)
-                                    GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography) STORED;
-                            END IF;
-                        END $$
-                        """
-                    )
-                    cur.execute("CREATE INDEX IF NOT EXISTS idx_shops_geog ON shops USING GIST (geog)")
-            conn.commit()
-        finally:
-            _ensured = True
+        has_postgis = _detect_postgis(conn)
+        with conn.cursor() as cur:
+            for stmt in _CORE_DDL:
+                cur.execute(stmt)
+            if has_postgis:
+                cur.execute(
+                    """
+                    ALTER TABLE shops ADD COLUMN IF NOT EXISTS geog geography(Point, 4326)
+                        GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography) STORED
+                    """
+                )
+                cur.execute(
+                    """
+                    ALTER TABLE customer_addresses ADD COLUMN IF NOT EXISTS geog geography(Point, 4326)
+                        GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography) STORED
+                    """
+                )
+                cur.execute("CREATE INDEX IF NOT EXISTS idx_shops_geog ON shops USING GIST (geog)")
+        conn.commit()
+        _ensured = True
 
 
 def postgis_enabled(conn) -> bool:

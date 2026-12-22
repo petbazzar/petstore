@@ -515,7 +515,7 @@ export default function PetsDiscoveryPage() {
         body: JSON.stringify({
           customer_name: enqName,
           customer_phone: enqPhone,
-          customer_email: user?.email || "",
+          customer_email: user?.verified_email || "",
           message: enqMsg || `Hi, I am interested in ${enquiryPet.pet_name || enquiryPet.breed_name}. Is it still available?`,
         }),
       });

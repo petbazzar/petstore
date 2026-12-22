@@ -1,11 +1,12 @@
 import re
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
 from app.services import delivery_config as dc
+from app.services.orders import ORDER_ITEMS_JOIN
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
 
@@ -378,9 +379,10 @@ def shop_orders(
 
             cur.execute(
                 f"""
-                SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
+                SELECT o.*, u.full_name AS customer_name, u.email AS customer_email, order_lines.items
                 FROM orders o
                 JOIN users u ON u.id = o.customer_id
+                {ORDER_ITEMS_JOIN}
                 WHERE {where_sql}
                 ORDER BY o.created_at DESC
                 LIMIT %s OFFSET %s
@@ -388,33 +390,147 @@ def shop_orders(
                 [*params, page_size, (page - 1) * page_size],
             )
             orders = cur.fetchall()
-            for o in orders:
-                cur.execute("SELECT * FROM order_items WHERE order_id = %s", (o["id"],))
-                o["items"] = cur.fetchall()
             return {"orders": orders, "total": total, "counts": counts, "page": page, "page_size": page_size}
+
+
+PRE_DISPATCH_ORDER_STATUSES = ("placed", "confirmed", "packed")
+ORDER_STATUS_TRANSITIONS = {
+    "placed": ("confirmed", "cancelled"),
+    "confirmed": ("packed", "cancelled"),
+    "packed": ("out_for_delivery", "cancelled"),
+    "out_for_delivery": ("delivered", "cancelled"),
+    "delivered": (),
+    "cancelled": (),
+}
+
+
+def _lock_shop_order(cur, shop_id: int, order_id: int) -> dict:
+    cur.execute("SELECT * FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE", (order_id, shop_id))
+    order = cur.fetchone()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
+def _check_order_version(order: dict, expected_version: int) -> None:
+    if order["item_cancellation_version"] != expected_version:
+        raise HTTPException(status_code=409, detail="This order has changed. Review the latest quantities and COD amount.")
 
 
 class OrderStatusUpdate(BaseModel):
     status: str
+    expected_item_cancellation_version: Optional[int] = Field(default=None, ge=0, strict=True)
 
 
 @router.patch("/orders/{order_id}/status")
 def update_order_status(order_id: int, body: OrderStatusUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
-    valid = ("placed", "confirmed", "packed", "out_for_delivery", "delivered", "cancelled")
-    if body.status not in valid:
+    if body.status not in ORDER_STATUS_TRANSITIONS:
         raise HTTPException(status_code=400, detail="Invalid order status")
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            order = _lock_shop_order(cur, shop["id"], order_id)
+            if body.expected_item_cancellation_version is not None:
+                _check_order_version(order, body.expected_item_cancellation_version)
+            if body.status == order["status"]:
+                return {"order": order}
+            if body.status not in ORDER_STATUS_TRANSITIONS[order["status"]]:
+                raise HTTPException(status_code=409, detail="Order cannot move to that status")
             cur.execute(
-                "UPDATE orders SET status = %s, updated_at = NOW() WHERE id = %s AND shop_id = %s RETURNING *",
-                (body.status, order_id, shop["id"]),
+                "UPDATE orders SET status = %s, updated_at = NOW() WHERE id = %s RETURNING *",
+                (body.status, order_id),
             )
             order = cur.fetchone()
-            if not order:
-                raise HTTPException(status_code=404, detail="Order not found")
             conn.commit()
             return {"order": order}
+
+
+class OrderItemCancellation(BaseModel):
+    quantity: int = Field(gt=0, strict=True)
+    expected_item_cancellation_version: int = Field(ge=0, strict=True)
+
+
+@router.post("/orders/{order_id}/items/{item_id}/cancel-unavailable")
+def cancel_unavailable_order_item(
+    order_id: int, item_id: int, body: OrderItemCancellation,
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            order = _lock_shop_order(cur, shop["id"], order_id)
+            if order["status"] not in PRE_DISPATCH_ORDER_STATUSES or order["payment_method"] != "COD":
+                raise HTTPException(status_code=409, detail="Unavailable items can only be cancelled on COD orders before dispatch")
+            _check_order_version(order, body.expected_item_cancellation_version)
+
+            cur.execute(
+                """
+                SELECT oi.id, oi.shop_listing_id, oi.unit_price_inr,
+                       oi.quantity - COALESCE(SUM(c.quantity), 0) AS remaining_quantity
+                FROM order_items oi
+                LEFT JOIN order_item_cancellations c ON c.order_item_id = oi.id
+                WHERE oi.order_id = %s
+                GROUP BY oi.id
+                """,
+                (order_id,),
+            )
+            items = cur.fetchall()
+            item = next((row for row in items if row["id"] == item_id), None)
+            if not item:
+                raise HTTPException(status_code=404, detail="Order item not found")
+            if body.quantity > item["remaining_quantity"]:
+                raise HTTPException(status_code=409, detail="Cancellation exceeds the remaining quantity")
+
+            all_cancelled = sum(row["remaining_quantity"] for row in items) == body.quantity
+            waived_delivery = order["delivery_charge_inr"] if all_cancelled else 0
+            cur.execute(
+                """
+                INSERT INTO order_item_cancellations
+                    (order_item_id, quantity, reason, delivery_charge_waived_inr, created_by)
+                VALUES (%s, %s, 'unavailable_stock', %s, %s)
+                """,
+                (item_id, body.quantity, waived_delivery, user["id"]),
+            )
+
+            cur.execute(
+                "SELECT stock_qty FROM shop_listings WHERE id = %s AND shop_id = %s FOR UPDATE",
+                (item["shop_listing_id"], shop["id"]),
+            )
+            listing = cur.fetchone()
+            if listing:
+                cur.execute(
+                    "UPDATE shop_listings SET stock_qty = 0, updated_at = NOW() WHERE id = %s",
+                    (item["shop_listing_id"],),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO stock_movements
+                        (shop_listing_id, shop_id, change_qty, previous_qty, new_qty, reason, note, created_by)
+                    VALUES (%s, %s, %s, %s, 0, 'order_item_unavailable', %s, %s)
+                    """,
+                    (
+                        item["shop_listing_id"], shop["id"], -listing["stock_qty"], listing["stock_qty"],
+                        f"Order {order['order_number']}: {body.quantity} unavailable reserved unit(s) not returned to stock",
+                        user["id"],
+                    ),
+                )
+
+            subtotal = 0 if all_cancelled else order["subtotal_inr"] - item["unit_price_inr"] * body.quantity
+            delivery_charge = order["delivery_charge_inr"] - waived_delivery
+            cur.execute(
+                """
+                UPDATE orders SET subtotal_inr = %s, delivery_charge_inr = %s, total_inr = %s, status = %s,
+                                  item_cancellation_version = item_cancellation_version + 1, updated_at = NOW()
+                WHERE id = %s RETURNING *
+                """,
+                (subtotal, delivery_charge, subtotal + delivery_charge, "cancelled" if all_cancelled else order["status"], order_id),
+            )
+            updated_order = cur.fetchone()
+            conn.commit()
+    if listing:
+        for prefix in ("storefront:product:", "storefront:products:", "storefront:home:"):
+            cache.invalidate_prefix(prefix)
+    return {"order": updated_order}
 
 
 @router.get("/custom-requests")

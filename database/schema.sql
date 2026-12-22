@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     phone VARCHAR(30),
+    phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    verified_email VARCHAR(255),
     role VARCHAR(20) NOT NULL CHECK (role IN ('customer', 'shop_owner', 'admin')),
     default_locality VARCHAR(120) DEFAULT 'Anna Nagar, Madurai',
     default_pincode VARCHAR(10) DEFAULT '625020',
@@ -17,6 +19,8 @@ CREATE TABLE IF NOT EXISTS users (
     default_lng DOUBLE PRECISION DEFAULT 78.1490,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS users_verified_email_role
+    ON users (lower(verified_email), role) WHERE verified_email IS NOT NULL;
 
 -- 2. Pet Types & Catalog Taxonomy
 CREATE TABLE IF NOT EXISTS pet_types (
@@ -250,6 +254,8 @@ CREATE TABLE IF NOT EXISTS orders (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS item_cancellation_version INT NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS order_items (
     id SERIAL PRIMARY KEY,
     order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -262,6 +268,19 @@ CREATE TABLE IF NOT EXISTS order_items (
     unit_price_inr NUMERIC(10, 2) NOT NULL,
     line_total_inr NUMERIC(10, 2) NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS order_item_cancellations (
+    id SERIAL PRIMARY KEY,
+    order_item_id INT NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+    quantity INT NOT NULL CHECK (quantity > 0),
+    reason VARCHAR(60) NOT NULL,
+    delivery_charge_waived_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    created_by INT NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_item_cancellations_item ON order_item_cancellations(order_item_id);
 
 -- 7. Services Directory (Pet-First Filtering)
 CREATE TABLE IF NOT EXISTS services (
