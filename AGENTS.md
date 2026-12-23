@@ -13,3 +13,7 @@
 - Platform-admin email/password login is separate from customer/shop OTP login. A verified number gets separate customer and shop-owner user records; OTP never grants the platform-admin role.
 - Admin demo login (BUG-006 fix): the "Instant Demo Login" button in `admin-portal` renders only when `NEXT_PUBLIC_ADMIN_DEMO_LOGIN=true`. The account is provisioned on backend startup by `ADMIN_BOOTSTRAP_EMAIL` + `ADMIN_BOOTSTRAP_PASSWORD` (optional `ADMIN_BOOTSTRAP_NAME`) in `app/config.py`; it upserts the password each boot, so leave both unset in production.
 - Storefront `GET /api/storefront/products` accepts `shop_id` to scope results to one seller's live listings (used by the pet profile "Visit Shop Products" link via `/products?shop_id=..&shop=..`).
+
+## Documentation
+
+- Start at the [documentation index](docs/README.md). Use the [AI-native SDLC playbook](docs/AI_NATIVE_SDLC_PLAYBOOK.md) to plan, verify, review, and release changes.
