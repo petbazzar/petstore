@@ -1,3 +1,5 @@
+import http.client
+import json
 import os
 import unittest
 from contextlib import contextmanager
@@ -13,7 +15,11 @@ from app.routers import auth, shop
 
 class OtpTests(unittest.TestCase):
     def setUp(self):
-        for patcher in (patch.object(otp, "ensure_otp_schema"), patch.object(otp, "OTP_CHANNEL", "sms")):
+        for patcher in (
+            patch.object(otp, "ensure_otp_schema"),
+            patch.object(otp, "OTP_CHANNEL", "sms"),
+            patch.object(otp, "RESEND_API_KEY", ""),
+        ):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -186,21 +192,108 @@ class OtpTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 503)
 
     def test_email_provider_errors_do_not_expose_secrets(self):
-        with patch.object(otp, "SMTP_HOST", "smtp.example.com"), patch.object(otp, "SMTP_FROM", "Uyimo <no-reply@example.com>"), patch.object(otp, "SMTP_PASSWORD", "private-password"), patch.object(otp.smtplib, "SMTP", side_effect=OSError("private-password")):
+        with patch.object(otp, "SMTP_HOST", "smtp.example.com"), patch.object(otp, "SMTP_PORT", 587), patch.object(otp, "SMTP_FROM", "Uyimo <no-reply@example.com>"), patch.object(otp, "SMTP_PASSWORD", "private-password"), patch.object(otp.smtplib, "SMTP", side_effect=OSError("private-password")):
             with self.assertRaises(HTTPException) as error:
                 otp.send_email("owner@example.com", "123456")
         self.assertEqual(error.exception.status_code, 502)
         self.assertNotIn("private-password", str(error.exception.detail))
 
     def test_email_sent_over_starttls_with_code(self):
-        with patch.object(otp, "SMTP_HOST", "smtp.example.com"), patch.object(otp, "SMTP_PORT", 587), patch.object(otp, "SMTP_FROM", "no-reply@example.com"), patch.object(otp, "SMTP_USERNAME", "user"), patch.object(otp, "SMTP_PASSWORD", "pass"), patch.object(otp.smtplib, "SMTP") as smtp:
+        with patch.object(otp, "SMTP_HOST", "smtp.example.com"), patch.object(otp, "SMTP_PORT", 587), patch.object(otp, "SMTP_FROM", "no-reply@example.com"), patch.object(otp, "SMTP_USERNAME", "user"), patch.object(otp, "SMTP_PASSWORD", "pass"), patch.object(otp.smtplib, "SMTP") as smtp, patch.object(otp.http.client, "HTTPSConnection") as https:
             otp.send_email("owner@example.com", "123456")
+        https.assert_not_called()
         server = smtp.return_value
         server.starttls.assert_called_once()
         server.login.assert_called_once_with("user", "pass")
         message = server.send_message.call_args.args[0]
         self.assertEqual(message["To"], "owner@example.com")
         self.assertIn("123456", message.get_body(("plain",)).get_content())
+
+    def test_email_sent_over_implicit_tls_for_non_resend_host(self):
+        with patch.multiple(otp, SMTP_HOST="smtp.example.com", SMTP_PORT=465, SMTP_FROM="no-reply@example.com", SMTP_USERNAME=""), \
+             patch.object(otp.smtplib, "SMTP_SSL") as smtp, patch.object(otp.http.client, "HTTPSConnection") as https:
+            otp.send_email("owner@example.com", "123456")
+        https.assert_not_called()
+        self.assertEqual(smtp.call_args.args, ("smtp.example.com", 465))
+        server = smtp.return_value
+        server.starttls.assert_not_called()
+        server.login.assert_not_called()
+        server.send_message.assert_called_once()
+
+    def test_resend_https_uses_explicit_key_or_legacy_smtp_settings(self):
+        sender = "Uyimo <no-reply@example.com>"
+        for host, key, password, expected_key in (
+            ("", "re_dedicated", "", "re_dedicated"),
+            ("smtp.resend.com", "re_dedicated", "re_legacy", "re_dedicated"),
+            ("SMTP.RESEND.COM", "", "re_legacy", "re_legacy"),
+        ):
+            with self.subTest(host=host, has_dedicated_key=bool(key)), \
+                 patch.multiple(otp, SMTP_HOST=host, SMTP_PORT=465, SMTP_FROM=sender, SMTP_USERNAME="resend",
+                                RESEND_API_KEY=key, SMTP_PASSWORD=password), \
+                 patch.object(otp.http.client, "HTTPSConnection") as https, \
+                 patch.object(otp.smtplib, "SMTP") as smtp, patch.object(otp.smtplib, "SMTP_SSL") as smtp_ssl:
+                connection = https.return_value
+                connection.getresponse.return_value.__enter__.return_value.status = 200
+                otp.send_email("owner@example.com", "123456")
+                https.assert_called_once_with("api.resend.com", timeout=15)
+                connection.request.assert_called_once()
+                self.assertEqual(connection.request.call_args.args, ("POST", "/emails"))
+                request = connection.request.call_args.kwargs
+                self.assertEqual(request["headers"]["Authorization"], f"Bearer {expected_key}")
+                self.assertEqual(request["headers"]["Content-Type"], "application/json")
+                payload = json.loads(request["body"])
+                self.assertEqual(payload["from"], sender)
+                self.assertEqual(payload["to"], ["owner@example.com"])
+                self.assertEqual(payload["subject"], "123456 is your Uyimo login code")
+                for content in (payload["text"], payload["html"]):
+                    self.assertIn("123456", content)
+                    self.assertIn("valid for 5 minutes", content)
+                connection.close.assert_called_once()
+                smtp.assert_not_called()
+                smtp_ssl.assert_not_called()
+
+    def test_resend_requires_key_and_sender(self):
+        for key, sender in (("", "no-reply@example.com"), ("re_test", "")):
+            with self.subTest(has_key=bool(key)), \
+                 patch.multiple(otp, RESEND_API_KEY=key, SMTP_HOST="smtp.resend.com", SMTP_PASSWORD="", SMTP_FROM=sender), \
+                 patch.object(otp.http.client, "HTTPSConnection") as https, \
+                 patch.object(otp.smtplib, "SMTP") as smtp, patch.object(otp.smtplib, "SMTP_SSL") as smtp_ssl:
+                with self.assertRaises(HTTPException) as error:
+                    otp.send_email("owner@example.com", "123456")
+                self.assertEqual(error.exception.status_code, 503)
+                https.assert_not_called()
+                smtp.assert_not_called()
+                smtp_ssl.assert_not_called()
+
+    def test_resend_non_success_responses_return_generic_error_without_reading_body(self):
+        for status in (302, 401, 429, 500):
+            with self.subTest(status=status), \
+                 patch.multiple(otp, RESEND_API_KEY="re_test", SMTP_FROM="no-reply@example.com"), \
+                 patch.object(otp.http.client, "HTTPSConnection") as https:
+                connection = https.return_value
+                response = connection.getresponse.return_value.__enter__.return_value
+                response.status = status
+                with self.assertRaises(HTTPException) as error:
+                    otp.send_email("owner@example.com", "123456")
+                self.assertEqual(error.exception.status_code, 502)
+                self.assertEqual(error.exception.detail, "Unable to send OTP email. Please try again later")
+                response.read.assert_not_called()
+                connection.request.assert_called_once()
+                connection.close.assert_called_once()
+
+    def test_resend_transport_errors_do_not_expose_secrets(self):
+        for failure in (TimeoutError("re_private"), http.client.BadStatusLine("re_private"), ValueError("re_private")):
+            with self.subTest(error_type=type(failure)), \
+                 patch.multiple(otp, RESEND_API_KEY="re_private", SMTP_FROM="no-reply@example.com"), \
+                 patch.object(otp.http.client, "HTTPSConnection") as https:
+                connection = https.return_value
+                connection.request.side_effect = failure
+                with self.assertRaises(HTTPException) as error:
+                    otp.send_email("owner@example.com", "123456")
+                self.assertEqual(error.exception.status_code, 502)
+                self.assertEqual(error.exception.detail, "Unable to send OTP email. Please try again later")
+                self.assertIsNone(error.exception.__context__)
+                connection.close.assert_called_once()
 
     def test_admin_role_not_available_through_otp(self):
         with self.assertRaises(ValidationError):

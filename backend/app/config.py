@@ -16,6 +16,7 @@ TWO_FACTOR_TEMPLATE_NAME = os.getenv("TWO_FACTOR_TEMPLATE_NAME", "")
 OTP_TEST_ENABLED = APP_ENV in ("development", "test") and os.getenv("OTP_TEST_ENABLED", "false").lower() == "true"
 # OTP delivery channel for customer/shop login: "email" (default) or "sms".
 OTP_CHANNEL = "sms" if os.getenv("OTP_CHANNEL", "email").strip().lower() == "sms" else "email"
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")

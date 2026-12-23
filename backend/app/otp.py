@@ -1,10 +1,12 @@
 import hashlib
 import hmac
+import http.client
 import json
 import re
 import secrets
 import smtplib
 import ssl
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.error import URLError
@@ -13,8 +15,8 @@ from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
 from app.config import (
-    JWT_SECRET, OTP_CHANNEL, OTP_TEST_ENABLED, SMTP_FROM, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USERNAME,
-    TWO_FACTOR_API_KEY, TWO_FACTOR_TEMPLATE_NAME,
+    JWT_SECRET, OTP_CHANNEL, OTP_TEST_ENABLED, RESEND_API_KEY, SMTP_FROM, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT,
+    SMTP_USERNAME, TWO_FACTOR_API_KEY, TWO_FACTOR_TEMPLATE_NAME,
 )
 from app.db import get_db
 
@@ -106,19 +108,45 @@ def send_sms(phone: str, code: str):
         raise HTTPException(502, "Unable to send OTP. Please try again later") from None
 
 
+def _send_resend_email(email: str, subject: str, text: str, html: str, api_key: str):
+    body = json.dumps({"from": SMTP_FROM, "to": [email], "subject": subject, "text": text, "html": html}).encode()
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "User-Agent": "Uyimo-OTP/1.0",
+    }
+    try:
+        with closing(http.client.HTTPSConnection("api.resend.com", timeout=15)) as connection:
+            connection.request("POST", "/emails", body=body, headers=headers)
+            with connection.getresponse() as response:
+                if 200 <= response.status < 300:
+                    return
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+    raise HTTPException(502, "Unable to send OTP email. Please try again later")
+
+
 def send_email(email: str, code: str):
-    if not (SMTP_HOST and SMTP_FROM):
+    use_resend = bool(RESEND_API_KEY) or SMTP_HOST.strip().lower().rstrip(".") == "smtp.resend.com"
+    resend_api_key = (RESEND_API_KEY or SMTP_PASSWORD) if use_resend else ""
+    if not SMTP_FROM or not (resend_api_key if use_resend else SMTP_HOST):
         raise HTTPException(503, "Email login is not configured")
+
+    subject = f"{code} is your Uyimo login code"
+    text = f"Your Uyimo login code is {code}. It is valid for 5 minutes.\n\nIf you did not request this code, you can ignore this email."
+    html = (
+        f'<p>Your Uyimo login code is</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">{code}</p>'
+        "<p>It is valid for 5 minutes. If you did not request this code, you can ignore this email.</p>"
+    )
+    if use_resend:
+        return _send_resend_email(email, subject, text, html, resend_api_key)
+
     message = EmailMessage()
-    message["Subject"] = f"{code} is your Uyimo login code"
+    message["Subject"] = subject
     message["From"] = SMTP_FROM
     message["To"] = email
-    message.set_content(f"Your Uyimo login code is {code}. It is valid for 5 minutes.\n\nIf you did not request this code, you can ignore this email.")
-    message.add_alternative(
-        f'<p>Your Uyimo login code is</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">{code}</p>'
-        "<p>It is valid for 5 minutes. If you did not request this code, you can ignore this email.</p>",
-        subtype="html",
-    )
+    message.set_content(text)
+    message.add_alternative(html, subtype="html")
     context = ssl.create_default_context()
     try:
         if SMTP_PORT == 465:
