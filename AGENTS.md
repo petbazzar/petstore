@@ -15,6 +15,7 @@
 - Platform-admin email/password login is separate from customer/shop OTP login. A verified number gets separate customer and shop-owner user records; OTP never grants the platform-admin role.
 - Admin demo login (BUG-006 fix): the "Instant Demo Login" button in `admin-portal` renders only when `NEXT_PUBLIC_ADMIN_DEMO_LOGIN=true`. The account is provisioned on backend startup by `ADMIN_BOOTSTRAP_EMAIL` + `ADMIN_BOOTSTRAP_PASSWORD` (optional `ADMIN_BOOTSTRAP_NAME`) in `app/config.py`; it upserts the password each boot, so leave both unset in production.
 - Storefront `GET /api/storefront/products` accepts `shop_id` to scope results to one seller's live listings (used by the pet profile "Visit Shop Products" link via `/products?shop_id=..&shop=..`).
+- Storefront filtering: `GET /api/storefront/products` supports `subcategory`, `tags` (CSV), `life_stage`/`breed_size`/`diet`/`concern` (typed facets via `product_facets`), `pack_size` bands, `min_discount`, `deliverable_only` (needs `lat`/`lng`/`pincode`), and `sort ∈ {featured, popular, discount, price_asc, price_desc, newest}`. Facet counts are disjunctive. `product_facets` is created and backfilled lazily (`ensure_product_facet_schema`); for restricted DB roles apply `database/migrations/005_product_facets.sql`, then rebuild after catalog changes with `python -m app.services.product_facets` from `backend`. Pure-derivation tests: `python -m unittest test_product_facets -v` (no DB needed).
 
 ## Documentation
 

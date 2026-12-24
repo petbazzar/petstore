@@ -1,5 +1,12 @@
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit & { token?: string | null } = {}
@@ -33,7 +40,7 @@ export async function apiFetch<T = any>(
       const err = await res.json();
       detail = err.detail || detail;
     } catch {}
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   return res.json();
 }

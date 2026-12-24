@@ -21,6 +21,7 @@ import {
   LogOut,
   Film,
   Search,
+  ClipboardCheck,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -523,6 +524,17 @@ export default function AdminPortalPage() {
             );
           })}
 
+          <Link
+            href="/catalog-review"
+            className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition hover:bg-neutral-50"
+            style={{ color: "var(--pb-on-surface-muted)" }}
+          >
+            <span className="flex items-center gap-2.5">
+              <ClipboardCheck className="h-4 w-4" />
+              Catalog Review
+            </span>
+          </Link>
+
           <div className="mt-6 border-t pt-4 space-y-1" style={{ borderColor: "var(--pb-border)" }}>
             <div className="px-3.5 pb-1 text-[11px] font-semibold opacity-65">
               Signed in as {user?.full_name}
@@ -728,7 +740,7 @@ export default function AdminPortalPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
                       <div className="text-sm font-bold">Recently Updated</div>
                       <span className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
-                        Latest catalog changes — click a product to inspect
+                        Latest catalog changes â€” click a product to inspect
                       </span>
                     </div>
                     <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
@@ -750,9 +762,9 @@ export default function AdminPortalPage() {
                             </div>
                             <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
                               {p.updated_by
-                                ? `${p.updated_by.name || p.updated_by.email} · ${(p.updated_by.action || "").replace(/_/g, " ")}${p.updated_by.details?.changed ? ` (${Object.keys(p.updated_by.details.changed).join(", ")})` : ""}`
+                                ? `${p.updated_by.name || p.updated_by.email} Â· ${(p.updated_by.action || "").replace(/_/g, " ")}${p.updated_by.details?.changed ? ` (${Object.keys(p.updated_by.details.changed).join(", ")})` : ""}`
                                 : "catalog sync"}
-                              {` · ${timeAgo(p.updated_at)}`}
+                              {` Â· ${timeAgo(p.updated_at)}`}
                             </div>
                           </div>
                         </Link>

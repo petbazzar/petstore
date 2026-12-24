@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 
@@ -244,6 +245,8 @@ export default function PetsDiscoveryPage() {
   const [muted, setMuted] = useState(true);
   const [pets, setPets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [filtersMeta, setFiltersMeta] = useState<any>({ species: [], breeds: [], shops: [], locations: [] });
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
@@ -271,6 +274,7 @@ export default function PetsDiscoveryPage() {
   const [hydrated, setHydrated] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const petsRef = useRef<any[]>([]);
   const fetchSeq = useRef(0);
   const restoredCount = useRef(0);
@@ -423,66 +427,66 @@ export default function PetsDiscoveryPage() {
   // already loaded so the user lands back where they were.
   useEffect(() => {
     if (!hydrated) return;
-    const seq = ++fetchSeq.current;
-    if (mode === "favorites") {
-      if (!user) {
-        setMode("feed");
-        return;
-      }
-      setLoading(true);
-      apiFetch("/api/pets/favorites")
-        .then((res) => {
-          if (seq !== fetchSeq.current) return;
-          setPets(res.pets || []);
-          setHasMore(false);
-        })
-        .catch(console.error)
-        .finally(() => { if (seq === fetchSeq.current) setLoading(false); });
+    if (mode === "favorites" && !user) {
+      setMode("feed");
       return;
     }
+    const seq = ++fetchSeq.current;
+    const controller = new AbortController();
+    const isShortlist = mode === "favorites";
     const firstLimit = Math.max(PAGE_SIZE, restoredCount.current);
-    restoredCount.current = 0;
     setLoading(true);
-    apiFetch(`/api/pets?${buildParams(firstLimit, 0)}`)
+    setLoadFailed(false);
+    setLoadingMore(false);
+    setLoadMoreFailed(false);
+    apiFetch(isShortlist ? "/api/pets/favorites" : `/api/pets?${buildParams(firstLimit, 0)}`, { signal: controller.signal })
       .then((res) => {
         if (seq !== fetchSeq.current) return;
         setPets(res.pets || []);
-        setHasMore(Boolean(res.has_more));
-        if (restoredScroll.current) {
+        setHasMore(!isShortlist && Boolean(res.has_more));
+        if (!isShortlist) restoredCount.current = 0;
+        if (!isShortlist && restoredScroll.current) {
           const y = restoredScroll.current;
           restoredScroll.current = 0;
           requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
         }
       })
-      .catch(console.error)
+      .catch(() => { if (seq === fetchSeq.current) setLoadFailed(true); })
       .finally(() => { if (seq === fetchSeq.current) setLoading(false); });
-  }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability, user]);
+    return () => {
+      fetchSeq.current++;
+      controller.abort();
+    };
+  }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability, user, attempt]);
 
-  const loadMore = () => {
+  const loadMore = async () => {
     if (!hasMore || loadingMore || loading) return;
     const seq = fetchSeq.current;
     setLoadingMore(true);
-    apiFetch(`/api/pets?${buildParams(PAGE_SIZE, petsRef.current.length)}`)
-      .then((res) => {
-        if (seq !== fetchSeq.current) return;
-        setPets((prev) => [...prev, ...(res.pets || [])]);
-        setHasMore(Boolean(res.has_more));
-      })
-      .catch(console.error)
-      .finally(() => { if (seq === fetchSeq.current) setLoadingMore(false); });
+    setLoadMoreFailed(false);
+    try {
+      const res = await apiFetch(`/api/pets?${buildParams(PAGE_SIZE, petsRef.current.length)}`);
+      if (seq !== fetchSeq.current) return;
+      setPets((prev) => [...prev, ...(res.pets || [])]);
+      setHasMore(Boolean(res.has_more));
+    } catch {
+      if (seq === fetchSeq.current) setLoadMoreFailed(true);
+    } finally {
+      if (seq === fetchSeq.current) setLoadingMore(false);
+    }
   };
 
   // Infinite scroll: fetch the next page when the sentinel nears the viewport
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el) return;
+    if (!el || loadMoreFailed || loadingMore || !hasMore) return;
     const obs = new IntersectionObserver(
       (entries) => { if (entries[0].isIntersecting) loadMore(); },
       { rootMargin: "800px 0px" }
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loadingMore, loading, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
+  }, [hasMore, loadingMore, loadMoreFailed, loading, loadFailed, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability]);
 
   const filteredBreeds = (filtersMeta.breeds || []).filter(
     (b: any) => !species || b.species_slug === species
@@ -728,7 +732,7 @@ export default function PetsDiscoveryPage() {
                 }`}
                 style={mode === "browse" ? { backgroundColor: "var(--pb-primary)" } : {}}
               >
-                <LayoutGrid className="h-4 w-4" /> Browse Grid ({pets.length})
+                <LayoutGrid className="h-4 w-4" /> Browse Grid{!loading && !loadFailed && mode !== "favorites" && pets.length > 0 ? ` (${pets.length})` : ""}
               </ActionButton>
               {user && (
                 <ActionButton
@@ -793,23 +797,31 @@ export default function PetsDiscoveryPage() {
           {/* Main Content Area */}
           <div className="lg:col-span-9">
             {loading ? (
-              <div className="h-[65vh] animate-pulse rounded-3xl bg-neutral-200/70" />
+              <div role="status" className="h-[65vh] animate-pulse rounded-3xl bg-neutral-200/70">
+                <span className="sr-only">{mode === "favorites" ? "Loading your shortlist" : "Loading pets"}</span>
+              </div>
+            ) : loadFailed ? (
+              <StorefrontLoadError title={mode === "favorites" ? "We couldn't load your shortlist" : "We couldn't load pet listings"} onRetry={() => setAttempt((value) => value + 1)} />
             ) : pets.length === 0 ? (
               <div className="pb-card p-12 text-center">
-                {mode === "favorites" ? (
-                  <Heart className="mx-auto h-10 w-10 opacity-30" />
-                ) : (
-                  <PlayCircle className="mx-auto h-10 w-10 opacity-30" />
-                )}
-                <h2 className="mt-3 text-lg font-bold">
-                  {mode === "favorites" ? "Your shortlist is empty" : "No available pets match your filters"}
-                </h2>
-                <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                  {mode === "favorites"
-                    ? "Tap the heart on any pet in the feed or grid to save it here for comparison."
-                    : "Try clearing some filters or exploring another species."}
-                </p>
-                {hasActiveFilters && (
+                <div role="status">
+                  {mode === "favorites" ? (
+                    <Heart className="mx-auto h-10 w-10 opacity-30" />
+                  ) : (
+                    <PlayCircle className="mx-auto h-10 w-10 opacity-30" />
+                  )}
+                  <h2 className="mt-3 text-lg font-bold">
+                    {mode === "favorites" ? "Your shortlist is empty" : hasActiveFilters ? "No available pets match your filters" : "No pets to browse yet"}
+                  </h2>
+                  <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                    {mode === "favorites"
+                      ? "Tap the heart on any pet in the feed or grid to save it here for comparison."
+                      : hasActiveFilters
+                        ? "Try clearing some filters or exploring another species."
+                        : "Please check back later for new pet listings."}
+                  </p>
+                </div>
+                {hasActiveFilters && mode !== "favorites" && (
                   <ActionButton onClick={clearFilters} className="pb-btn-primary mt-4 rounded-xl px-5 py-2 text-xs font-bold">
                     Clear All Filters
                   </ActionButton>
@@ -945,10 +957,12 @@ export default function PetsDiscoveryPage() {
             )}
 
             {/* Infinite scroll sentinel */}
-            {!loading && pets.length > 0 && (
+            {!loading && !loadFailed && pets.length > 0 && mode !== "favorites" && (
               <div ref={sentinelRef} className="mt-6 flex justify-center py-4 text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
                 {loadingMore ? (
                   <span className="h-6 w-6 animate-spin rounded-full border-2 border-neutral-300 border-t-neutral-700" />
+                ) : loadMoreFailed ? (
+                  <StorefrontLoadError title="We couldn't load more pets" onRetry={loadMore} />
                 ) : hasMore ? (
                   "Scroll for more pets"
                 ) : (
@@ -975,7 +989,7 @@ export default function PetsDiscoveryPage() {
               onClick={() => setShowMobileFilters(false)}
               className="pb-btn-primary mt-5 w-full rounded-xl py-2.5 text-xs font-bold"
             >
-              Show {pets.length} Pets
+              {!loading && !loadFailed && pets.length > 0 ? `Show ${pets.length} Pets` : "View Pets"}
             </ActionButton>
           </div>
         </div>

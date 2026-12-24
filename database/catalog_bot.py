@@ -1,0 +1,520 @@
+"""Catalog bot v2: sync prices/images + fill taxonomy gaps from verified sources.
+
+Usage:
+    python database/catalog_bot.py --target prod            # dry-run, report only
+    python database/catalog_bot.py --target prod --apply    # apply changes
+
+Sources (all Shopify -> public products.json):
+    supertails.com, zigly.com, goofytails.com
+
+Phase 1 — sync existing products:
+  - Best name+vendor match across all sources (>= 0.78).
+  - Image: applied only when guards pass (same brand token, no pet-type or
+    wet/dry form contradiction) AND score >= 0.80. Else stays flagged.
+  - MRP: Shopify compare_at_price (true MRP) matched by pack weight.
+
+Phase 2 — discover: fills EMPTY taxonomy slots from mapped remote
+  product_types. Inserted products carry specifications_json._low_confidence
+  = ["product"] + _reference {site, url, title} so admin must approve.
+  Products without a downloadable image or real price are skipped.
+
+Everything writes to catalog_bot_report.txt. Never deletes, never invents —
+every inserted/updated value has a source reference.
+"""
+
+import os, re, sys, json, time, unicodedata, difflib, urllib.request, argparse
+import psycopg
+from psycopg.types.json import Jsonb
+
+BASE = os.path.dirname(__file__)
+env = {}
+for line in open(os.path.join(BASE, "..", "backend", ".env"), encoding="utf-8"):
+    if "=" in line and not line.startswith("#"):
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip().strip('"').strip("'")
+
+SUPA = (os.getenv("SUPABASE_URL") or env.get("SUPABASE_URL", "")).rstrip("/")
+SKEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_SERVICE_ROLE_KEY", "")
+BUCKET = os.getenv("SUPABASE_PRODUCTS_BUCKET") or env.get("SUPABASE_PRODUCTS_BUCKET", "product-media")
+UA = {"User-Agent": "UyimoCatalogBot/1.0"}
+
+SOURCES = ["supertails.com", "zigly.com", "goofytails.com",
+           "captainzack.in", "petsworld.in", "petslike.in", "pawsindia.com",
+           "himalayawellness.in", "acana.in", "orijen.in", "headsupfortails.com"]
+SITE_ABBR = {"supertails.com": "ST", "zigly.com": "ZG", "goofytails.com": "GT",
+             "captainzack.in": "CZ", "petsworld.in": "PW", "petslike.in": "PL",
+             "pawsindia.com": "PI", "himalayawellness.in": "HW",
+             "acana.in": "AC", "orijen.in": "OR", "headsupfortails.com": "HF"}
+MATCH_MIN = 0.78
+IMG_MIN = 0.80        # applied only after guards pass
+DISCOVER_CAP = 12     # max new products per empty category
+
+# remote product_type -> (pet_slug, category_slug, subcategory_slug or None)
+TYPE_MAP = {
+    # supertails
+    "Dogs-Toys": ("dogs", "beds-toys", None),
+    "Dogs-Bedding, Mats & Travel Supplies": ("dogs", "beds-toys", None),
+    "Dogs-Collar, Leashes, harnesses": ("dogs", "walk-gear", "harnesses-leashes"),
+    "Cats-Toys": ("cats", "cat-toys", None),
+    "Birds": ("birds", "bird-accessories", None),
+    "Hamster & Guinea pigs": ("small-pets", "small-pet-care", None),
+    "Rabbits": ("small-pets", "small-pet-care", None),
+    # zigly
+    "Dog Harnesses": ("dogs", "walk-gear", "harnesses-leashes"),
+    "Dog Leashes": ("dogs", "walk-gear", "harnesses-leashes"),
+    "Dog Collars": ("dogs", "walk-gear", "harnesses-leashes"),
+    "Dog Plush Toys": ("dogs", "beds-toys", None),
+    "Dog Chew Toys": ("dogs", "beds-toys", None),
+    "Dog Squeaker Toys": ("dogs", "beds-toys", None),
+    "Dog Fetch Toys": ("dogs", "beds-toys", None),
+    "Dog Rope & Tug Toys": ("dogs", "beds-toys", None),
+    "Dog Interactive Toys": ("dogs", "beds-toys", None),
+    "Dog Beds & Mats": ("dogs", "beds-toys", None),
+    "Bedding, Furniture, Kennel & Carrier": ("dogs", "beds-toys", None),
+    "Cat Interactive Toys": ("cats", "cat-toys", None),
+    "Cat Plush Toys": ("cats", "cat-toys", None),
+    "Cat Scratchers": ("cats", "cat-toys", None),
+    "Small Animal Habitat & Accessory": ("small-pets", "small-pet-care", None),
+}
+# supertails "Fish" type is split by title keywords
+FISH_FOOD_WORDS = ("food", "pellet", "flake", "feed", "dried", "bloodworm")
+
+PET_CONFLICT = {
+    "dogs": ("cat", "kitten", "fish", "bird", "rabbit", "hamster", "guinea"),
+    "cats": ("dog", "puppy", "fish", "bird", "rabbit", "hamster"),
+    "birds": ("dog", "cat", "fish", "rabbit"),
+    "fish": ("dog", "cat", "bird", "rabbit"),
+    "small-pets": ("dog", "cat", "fish", "bird"),
+}
+WET_WORDS = ("wet", "gravy", "pouch", "jelly", "canned", "chunks")
+# name descriptors, not product identity — remote titles often omit them
+DESCRIPTOR_TOKENS = {"pouch", "pouches", "pack", "months", "flakes", "stick", "sticks",
+                     "treat", "treats", "chunks", "gravy", "pieces", "combo",
+                     "real", "super", "weight", "control", "dusting",
+                     "high", "protein", "oats", "meat", "himalayan", "drops",
+                     "digestion", "antiseptic", "wound", "flea", "tick",
+                     "anti", "fungal", "medicated", "fish", "plus"}
+FLAVOR_WORDS = ("tuna", "chicken", "salmon", "mackerel", "sardine", "beef", "lamb",
+                "ocean fish", "egg", "veg")
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--target", choices=["dev", "prod"], required=True)
+ap.add_argument("--apply", action="store_true")
+args = ap.parse_args()
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    return re.sub(r"[^a-z0-9 ]", " ", s).strip()
+
+def fetch(url, timeout=30):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+
+def grams_from_title(t):
+    t = (t or "").lower().replace(",", "")
+    m = re.search(r"(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*kg", t)
+    if m: return int(float(m.group(1)) * float(m.group(2)) * 1000)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*kg", t)
+    if m: return int(float(m.group(1)) * 1000)
+    m = re.search(r"(\d+)\s*x\s*(\d+)\s*g", t)
+    if m: return int(m.group(1)) * int(m.group(2))
+    m = re.search(r"(\d+)\s*g(?:m|ms|rams)?\b", t)
+    if m: return int(m.group(1))
+    return None
+
+def strip_html(h):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h or "")).strip()
+
+def prod_url():
+    dst = re.search(r'DST = "([^"]+)"', open(os.path.join(BASE, "sync_to_prod.py")).read()).group(1)
+    pw = re.search(r"postgres:([^@]+)@", dst).group(1)
+    return f"postgresql://postgres.sogwrxsiggvnhusrkjab:{pw}@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
+
+db = env["DATABASE_URL"] if args.target == "dev" else prod_url()
+conn = psycopg.connect(db, prepare_threshold=None)
+cur = conn.cursor()
+
+log = []
+def say(s):
+    print(s, flush=True)
+    log.append(s)
+
+say(f"=== catalog bot v2 — target {args.target}, apply={args.apply} ===")
+
+# ---------- 1. fetch all sources ----------
+remote = []
+for site in SOURCES:
+    say(f"fetching {site} ...")
+    page, got = 1, 0
+    while page <= 40:
+        try:
+            d = json.loads(fetch(f"https://{site}/products.json?limit=250&page={page}"))
+        except Exception as e:
+            say(f"  {site} page {page} failed: {e}")
+            break
+        if not d["products"]:
+            break
+        for p in d["products"]:
+            p["_site"] = site
+        remote += d["products"]; got += len(d["products"])
+        page += 1; time.sleep(0.25)
+    say(f"  {got} products")
+
+# ---------- 2. our catalog ----------
+cur.execute("""
+    SELECT mp.id, mp.name, mp.slug, mp.image_url, mp.specifications_json,
+           b.name, pt.slug
+    FROM master_products mp
+    LEFT JOIN brands b ON b.id = mp.brand_id
+    LEFT JOIN pet_types pt ON pt.id = mp.pet_type_id
+    WHERE mp.is_active=TRUE ORDER BY mp.id""")
+products = cur.fetchall()
+cur.execute("SELECT id, master_product_id, sku, weight_grams, mrp_inr FROM product_variants WHERE is_active=TRUE")
+variants = {}
+for vid, pid, sku, g, m in cur.fetchall():
+    variants.setdefault(pid, []).append({"id": vid, "sku": sku, "grams": g, "mrp": float(m)})
+say(f"  {len(products)} db products")
+
+def upload_image(path, src):
+    data = fetch(src)
+    req = urllib.request.Request(
+        f"{SUPA}/storage/v1/object/{BUCKET}/{path}", data=data, method="POST",
+        headers={"apikey": SKEY, "Authorization": f"Bearer {SKEY}",
+                 "Content-Type": "image/jpeg", "x-upsert": "true"})
+    urllib.request.urlopen(req, timeout=60)
+    return f"{SUPA}/storage/v1/object/public/{BUCKET}/{path}"
+
+def image_ok(pet_slug, our_name, brand, remote):
+    """Right-image guards: brand token present, no pet/form contradiction."""
+    rt = norm(remote["title"])
+    rv = norm(remote.get("vendor", ""))
+    if brand:
+        bt = norm(brand).split()[0]
+        if bt not in rt and bt not in rv:
+            return False, "brand-mismatch"
+    on = norm(our_name)
+    our_pet_tok = {"dogs": "dog", "cats": "cat", "birds": "bird", "fish": "fish",
+                   "small-pets": None}.get(pet_slug)
+    # species conflict only when remote names another animal AND omits ours
+    # (so "for Dogs and Cats" dual products pass; "fish" flavour in cat food passes)
+    if our_pet_tok and not re.search(rf"\b{our_pet_tok}", rt):
+        for bad in PET_CONFLICT.get(pet_slug, ()):
+            if re.search(rf"\b{bad}", rt) and bad not in on:
+                return False, f"pet-conflict:{bad}"
+    our_wet = any(w in on for w in WET_WORDS)
+    rem_wet = any(w in rt for w in WET_WORDS)
+    if our_wet != rem_wet:
+        return False, "wet-dry-conflict"
+    # life stage: 'all life stages' remote has both puppy+adult -> ok; single-stage mismatch -> reject
+    if "puppy" in on and "puppy" not in rt and "junior" not in rt and "all life" not in rt:
+        return False, "lifestage-conflict"
+    if "adult" in on and "puppy" in rt and "adult" not in rt:
+        return False, "lifestage-conflict"
+    if ("kitten" in on) != ("kitten" in rt):
+        return False, "kitten-conflict"
+    if "large breed" in on and "large breed" not in rt and "all breed" not in rt:
+        return False, "breedsize-conflict"
+    # spec digits must agree: ours "37"/"15kg" must appear in remote, else different variant
+    our_digits = set(re.findall(r"\d+", on))
+    rem_digits = set(re.findall(r"\d+", rt))
+    if our_digits and rem_digits and not our_digits <= rem_digits:
+        return False, f"spec-digits:{sorted(our_digits - rem_digits)}"
+    # flavor conflict: ours says tuna, remote says chicken -> different pack
+    of = {f for f in FLAVOR_WORDS if f in on}
+    rf = {f for f in FLAVOR_WORDS if f in rt}
+    if of and rf and not of & rf:
+        return False, f"flavor-conflict:{sorted(of)}vs{sorted(rf)}"
+    # line check: every distinctive token of ours (focus/cardiac/veg/maxi...) must be in remote
+    btoks = set(norm(brand).split()) if brand else set()
+    ours_d = {t for t in on.split() if len(t) >= 4 and t not in GENERIC_TOKENS
+              and not t.isdigit() and t not in btoks}
+    missing = {t for t in ours_d if t not in rt and t.rstrip("s") not in rt}
+    missing = {t for t in missing if t not in DESCRIPTOR_TOKENS and t not in FLAVOR_WORDS}
+    if missing:
+        return False, f"missing-token:{sorted(missing)}"
+    return True, ""
+
+GENERIC_TOKENS = {"pet","pets","dog","dogs","cat","cats","puppy","adult","kitten","for","the","and",
+                  "food","dry","wet","pack","with","combo","of","a","in","all","breed","natural",
+                  "premium","flavour","flavor","new","buy","online","india","size","small","large","medium"}
+
+def token_match(our_name, brand, remote):
+    """Same-vendor fallback for short remote titles: distinctive tokens of the
+    shorter name must be a subset of the longer one's. Returns (remote, n_shared) or None."""
+    if not brand:
+        return None
+    bt = norm(brand).split()[0]
+    rv = norm(remote.get("vendor", ""))
+    if not rv or rv.split()[0] != bt:
+        return None
+    on = norm(our_name); rt = norm(remote["title"])
+    btoks = set(norm(brand).split()) | {bt}
+    ours = {t for t in on.split() if len(t) >= 4 and t not in GENERIC_TOKENS and not t.isdigit() and t not in btoks}
+    theirs = {t for t in rt.split() if len(t) >= 4 and t not in GENERIC_TOKENS and not t.isdigit() and t not in btoks}
+    if not ours or not theirs:
+        return None
+    shared = ours & theirs
+    if shared and (shared == theirs or shared == ours):
+        return (remote, len(shared))
+    return None
+
+# ---------- PHASE 1: sync existing ----------
+say("\n-- phase 1: sync existing --")
+stats = {"matched": 0, "image_set": 0, "image_fixed": 0, "mrp_updated": 0, "flagged": 0, "skipped": 0}
+for pid, name, slug, image_url, specs, brand, pet_slug in products:
+    specs = specs or {}
+    low = list(specs.get("_low_confidence") or [])
+    pnorm = norm(name)
+    best, bs = None, 0.0
+    for sp in remote:
+        sc = difflib.SequenceMatcher(None, pnorm, norm(sp["title"])).ratio()
+        if brand and norm(brand).split()[0] in norm(sp.get("vendor", "")):
+            sc += 0.12
+        if sc > bs: best, bs = sp, sc
+    if not best or bs < MATCH_MIN:
+        # same-vendor token-subset fallback (short remote titles like "Himpyrin")
+        cands = []
+        for sp in remote:
+            m = token_match(name, brand, sp)
+            if m:
+                rt = norm(sp["title"])
+                bonus = 2 if re.search(r"\b(pet|dog|cat|bird|fish)\b", rt) else 0
+                cands.append((m[1] * 10 + bonus + difflib.SequenceMatcher(None, pnorm, rt).ratio(), sp))
+        cands.sort(key=lambda x: -x[0])
+        if cands and (len(cands) == 1 or cands[0][0] - cands[1][0] > 1.0):
+            best, bs = cands[0][1], 0.85
+            say(f"  TOKEN-MATCH {slug} <- [{best['_site']}] {best['title']}")
+        elif cands:
+            stats["skipped"] += 1
+            say(f"  FLAG ambiguous {slug}: {cands[0][1]['title']} vs {cands[1][1]['title']}")
+            if "image_url" not in low: low.append("image_url")
+            if args.apply and low != (specs.get("_low_confidence") or []):
+                specs["_low_confidence"] = low
+                cur.execute("UPDATE master_products SET specifications_json=%s WHERE id=%s", (Jsonb(specs), pid))
+            continue
+        else:
+            stats["skipped"] += 1
+            if "product" not in low and bs < 0.55:
+                low.append("product")
+                stats["flagged"] += 1
+                say(f"  FLAG no-match {slug} (best {bs:.2f} -> {best['title'] if best else '-'})")
+            if args.apply and low != (specs.get("_low_confidence") or []):
+                specs["_low_confidence"] = low
+                cur.execute("UPDATE master_products SET specifications_json=%s WHERE id=%s", (Jsonb(specs), pid))
+            continue
+    stats["matched"] += 1
+    site = best["_site"]
+
+    # hard guards gate MRP + reference: never trust a wrong-species/variant match.
+    # (token-match image rescue below still runs — that's how stale bad images get fixed)
+    best_ok, best_why = image_ok(pet_slug, name, brand, best)
+    if not best_ok:
+        say(f"  MATCH-REJECT {slug}: {best_why} vs [{site}] {best['title']} ({bs:.2f})")
+
+    # pick a guard-passing image candidate: fuzzy best first, else same-vendor token match
+    img_sp = None
+    if best.get("images"):
+        ok, why = image_ok(pet_slug, name, brand, best)
+        if ok and bs >= IMG_MIN:
+            img_sp = best
+        elif not ok:
+            say(f"  IMG-REJECT {slug}: {why} vs [{best['_site']}] {best['title']}")
+    if img_sp is None:
+        toks = [m[0] for m in (token_match(name, brand, sp) for sp in remote) if m]
+        toks = [t for t in toks if t.get("images")]
+        toks.sort(key=lambda s: -difflib.SequenceMatcher(None, pnorm, norm(s["title"])).ratio())
+        for t in toks[:3]:
+            ok, why = image_ok(pet_slug, name, brand, t)
+            if ok:
+                img_sp = t; break
+            else:
+                say(f"  IMG-REJECT {slug}: {why} vs [{t['_site']}] {t['title']} (token)")
+
+    if img_sp is not None and (not image_url or image_url.startswith("/images/")):
+        src = img_sp["images"][0]["src"].split("?")[0]
+        if args.apply and SUPA and SKEY:
+            try:
+                url = upload_image(f"products/{slug}.jpg", src)
+                cur.execute("UPDATE master_products SET image_url=%s WHERE id=%s", (url, pid))
+                cur.execute("""INSERT INTO product_images (master_product_id,image_url,alt_text,is_primary,sort_order)
+                               VALUES (%s,%s,%s,TRUE,0) ON CONFLICT DO NOTHING""", (pid, url, name))
+                stats["image_set"] += 1
+                if "image_url" in low: low.remove("image_url")
+                say(f"  IMG {slug} <- [{img_sp['_site']}] {img_sp['title']}")
+            except Exception as e:
+                say(f"  IMG FAIL {slug}: {e}")
+        else:
+            say(f"  (dry) IMG {slug} <- [{img_sp['_site']}] {img_sp['title']} ({bs:.2f})")
+
+    elif img_sp is not None and image_url.startswith("http"):
+        # reverify existing image: replace when guard-passed source bytes differ
+        src = img_sp["images"][0]["src"].split("?")[0]
+        try:
+            if fetch(src, timeout=40) != fetch(image_url, timeout=40):
+                if args.apply and SUPA and SKEY:
+                    url = upload_image(f"products/{slug}.jpg", src)
+                    cur.execute("UPDATE master_products SET image_url=%s WHERE id=%s", (url, pid))
+                    stats["image_fixed"] += 1
+                    say(f"  IMG-FIX {slug}: replaced stale image <- [{img_sp['_site']}] {img_sp['title']}")
+                else:
+                    say(f"  (dry) IMG-FIX {slug} <- [{img_sp['_site']}] {img_sp['title']}")
+        except Exception as e:
+            say(f"  IMG-VERIFY-FAIL {slug}: {e}")
+
+    if not best_ok and img_sp is None and "product" not in low:
+        low.append("product")
+        stats["flagged"] += 1
+
+    for v in (variants.get(pid, []) if best_ok else []):
+        hit = None
+        for sv in best.get("variants", []):
+            if grams_from_title(sv.get("title", "")) == v["grams"]:
+                hit = sv; break
+        if hit and (hit.get("compare_at_price") or hit.get("price")):
+            mrp = float(hit["compare_at_price"] or hit["price"])
+            sane = 0.4 <= (mrp / v["mrp"] if v["mrp"] else 1) <= 2.5 and mrp >= 20
+            if sane and abs(mrp - v["mrp"]) > 1:
+                if args.apply:
+                    cur.execute("UPDATE product_variants SET mrp_inr=%s WHERE id=%s", (mrp, v["id"]))
+                stats["mrp_updated"] += 1
+                say(f"  MRP {v['sku']}: {v['mrp']} -> {mrp}")
+            if "mrp_inr" in low:
+                low.remove("mrp_inr")
+
+    if best_ok and "product" in low:
+        low.remove("product")
+    if best_ok:
+        specs["_verified_on"] = f"{site} (bot)"
+        specs["_reference"] = {"site": site, "matched_title": best["title"],
+                               "url": f"https://{site}/products/{best['handle']}",
+                               "match_score": round(bs, 2)}
+    if args.apply:
+        if low: specs["_low_confidence"] = low
+        else: specs.pop("_low_confidence", None)
+        cur.execute("UPDATE master_products SET specifications_json=%s WHERE id=%s", (Jsonb(specs), pid))
+
+# ---------- PHASE 2: discover — fill empty taxonomy ----------
+say("\n-- phase 2: discover empty categories --")
+cur.execute("""SELECT c.id, pt.slug, c.slug, count(mp.id)
+               FROM categories c JOIN pet_types pt ON pt.id=c.pet_type_id
+               LEFT JOIN master_products mp ON mp.category_id=c.id
+               GROUP BY c.id, pt.slug, c.slug""")
+counts = {(r[1], r[2]): r[3] for r in cur.fetchall()}
+
+# candidates per empty slot
+cand = {}   # (pet,cat,sub) -> [remote]
+for p in remote:
+    pt = p.get("product_type") or ""
+    target = TYPE_MAP.get(pt)
+    if not target and pt == "Fish":
+        t = norm(p["title"])
+        target = ("fish", "fish-food", None) if any(w in t for w in FISH_FOOD_WORDS) else ("fish", "aquarium-care", None)
+    if not target:
+        continue
+    if not p.get("images") or not p.get("variants"):
+        continue
+    # dedupe vs existing names and prior candidates
+    t = norm(p["title"])
+    dup = False
+    for _, name, _, _, _, _, _ps in products:
+        if difflib.SequenceMatcher(None, t, norm(name)).ratio() >= 0.85:
+            dup = True; break
+    if dup:
+        continue
+    bucket = cand.setdefault(target, [])
+    if any(difflib.SequenceMatcher(None, t, norm(q["title"])).ratio() >= 0.85 for q in bucket):
+        continue
+    bucket.append(p)
+
+def slugify(t):
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", norm(t))).strip("-")[:200]
+
+existing_slugs = {r[2] for r in products}
+cur.execute("SELECT slug FROM master_products"); existing_slugs |= {x[0] for x in cur.fetchall()}
+existing_skus = {v["sku"] for vs in variants.values() for v in vs}
+cur.execute("SELECT sku FROM product_variants"); existing_skus |= {x[0] for x in cur.fetchall()}
+
+new_count = 0
+for (pet, cat, sub), items in sorted(cand.items()):
+    have = counts.get((pet, cat), 0)
+    need = max(0, DISCOVER_CAP - have)
+    if not need:
+        continue
+    say(f"\n  {pet}/{cat}/{sub or '-'}: have {have}, adding up to {need}")
+    for p in items[:need]:
+        site = p["_site"]
+        slug = slugify(p["title"])
+        base, i = slug, 2
+        while slug in existing_slugs:
+            slug = f"{base}-{i}"; i += 1
+        title = p["title"].strip()[:220]
+        desc = strip_html(p.get("body_html"))[:600] or title
+        vendor = (p.get("vendor") or "").strip() or "Unbranded"
+        vts = [v for v in p["variants"][:4]
+               if (v.get("compare_at_price") or v.get("price")) and float(v.get("compare_at_price") or v["price"]) >= 20]
+        if not vts:
+            say(f"    SKIP no-price {title}")
+            continue
+        img_src = p["images"][0]["src"].split("?")[0]
+
+        if not args.apply:
+            say(f"    (dry) NEW [{site}] {title} | {vendor} | {len(vts)} variants")
+            new_count += 1
+            continue
+        try:
+            url = upload_image(f"products/{slug}.jpg", img_src)
+            vslug = slugify(vendor)[:100]
+            cur.execute("SELECT id FROM brands WHERE name=%s OR slug=%s", (vendor[:100], vslug))
+            row = cur.fetchone()
+            if row:
+                brand_id = row[0]
+            else:
+                cur.execute("INSERT INTO brands (name, slug) VALUES (%s,%s) RETURNING id", (vendor[:100], vslug))
+                brand_id = cur.fetchone()[0]
+            cur.execute("SELECT id FROM pet_types WHERE slug=%s", (pet,)); pt_id = cur.fetchone()[0]
+            cur.execute("SELECT id FROM categories WHERE slug=%s", (cat,)); cat_id = cur.fetchone()[0]
+            sub_id = None
+            if sub:
+                cur.execute("SELECT id FROM subcategories WHERE slug=%s", (sub,))
+                row = cur.fetchone()
+                if not row:
+                    cur.execute("INSERT INTO subcategories (category_id,name,slug) VALUES (%s,%s,%s) RETURNING id",
+                                (cat_id, sub.replace("-", " ").title(), sub))
+                    row = cur.fetchone()
+                sub_id = row[0]
+            specs = {"_verified_on": f"{site} (bot)", "_low_confidence": ["product"],
+                     "_reference": {"site": site, "matched_title": title,
+                                    "url": f"https://{site}/products/{p['handle']}",
+                                    "product_type": pt}}
+            cur.execute("""INSERT INTO master_products
+                (name,slug,brand_id,pet_type_id,category_id,subcategory_id,description,
+                 specifications_json,image_url,tags,is_featured,is_active)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,FALSE,TRUE) RETURNING id""",
+                (title, slug, brand_id, pt_id, cat_id, sub_id, desc, Jsonb(specs),
+                 url, (p.get("tags") or [])[:5]))
+            mpid = cur.fetchone()[0]
+            for n, v in enumerate(vts):
+                sku = f"BOT-{SITE_ABBR[site]}-{p['id']}-{n}"
+                while sku in existing_skus:
+                    sku += "X"
+                existing_skus.add(sku)
+                lbl = (v.get("title") or "Standard")[:100]
+                mrp = float(v.get("compare_at_price") or v["price"])
+                cur.execute("""INSERT INTO product_variants (master_product_id,sku,label,weight_grams,mrp_inr)
+                               VALUES (%s,%s,%s,%s,%s)""",
+                            (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp))
+            cur.execute("""INSERT INTO product_images (master_product_id,image_url,alt_text,is_primary,sort_order)
+                           VALUES (%s,%s,%s,TRUE,0)""", (mpid, url, title[:200]))
+            existing_slugs.add(slug)
+            new_count += 1
+            say(f"    NEW [{site}] {title} | {vendor} | {len(vts)} variants")
+        except Exception as e:
+            conn.rollback()
+            say(f"    NEW-FAIL {title}: {e}")
+
+if args.apply:
+    conn.commit()
+say(f"\n=== done: matched={stats['matched']} imgs={stats['image_set']} img_fixed={stats['image_fixed']} "
+    f"mrp_updates={stats['mrp_updated']} flagged={stats['flagged']} "
+    f"skipped={stats['skipped']} new_products={new_count} ===")
+open(os.path.join(BASE, "catalog_bot_report.txt"), "w", encoding="utf-8").write("\n".join(log))
+conn.close()

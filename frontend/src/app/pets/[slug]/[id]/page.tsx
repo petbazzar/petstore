@@ -23,8 +23,10 @@ import {
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { useApp } from "@/context/AppContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
+import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 
 export default function PetDetailPage() {
   const params = useParams();
@@ -32,8 +34,7 @@ export default function PetDetailPage() {
   const id = String(params?.id || "");
   const { user, showToast } = useApp();
 
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const { data, loading, failed, error, retry } = useStorefrontRequest(id ? `/api/pets/${slug}/${id}` : null);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
 
   const [enqName, setEnqName] = useState("");
@@ -42,17 +43,7 @@ export default function PetDetailPage() {
   const [submitting, setSubmitting] = useState(false);
   const [enqSent, setEnqSent] = useState(false);
 
-  useEffect(() => {
-    if (!id) return;
-    setLoading(true);
-    apiFetch(`/api/pets/${slug}/${id}`)
-      .then((res) => {
-        setData(res);
-        setActiveMediaIdx(0);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [slug, id]);
+  useEffect(() => setActiveMediaIdx(0), [data]);
 
   useEffect(() => {
     if (user) {
@@ -85,12 +76,14 @@ export default function PetDetailPage() {
     }
   };
 
-  if (loading) {
+  if (id && loading) {
     return (
       <div className="min-h-screen flex flex-col">
         <StorefrontHeader />
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">
-          <div className="h-96 animate-pulse rounded-3xl bg-neutral-200/70" />
+          <div role="status" className="h-96 animate-pulse rounded-3xl bg-neutral-200/70">
+            <span className="sr-only">Loading pet listing</span>
+          </div>
         </main>
         <StorefrontFooter />
       </div>
@@ -102,7 +95,11 @@ export default function PetDetailPage() {
       <div className="min-h-screen flex flex-col">
         <StorefrontHeader />
         <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-16 text-center">
-          <h1 className="text-2xl font-extrabold">Pet listing not found</h1>
+          {failed && !(error instanceof ApiError && error.status === 404) ? (
+            <StorefrontLoadError title="We couldn't load this pet listing" onRetry={retry} />
+          ) : (
+            <h1 className="text-2xl font-extrabold">Pet listing not found</h1>
+          )}
           <Link href="/pets" className="pb-btn-primary mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-bold">
             Back to Pet Discovery
           </Link>

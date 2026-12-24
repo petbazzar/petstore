@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -17,22 +17,20 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { LocationGate } from "@/components/LocationModal";
-import { apiFetch, formatINR } from "@/lib/api";
+import { StorefrontLoadError } from "@/components/StorefrontLoadError";
+import { formatINR } from "@/lib/api";
+import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 
 export default function HomePage() {
   const { locality } = useApp();
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!locality) return;
-    setLoading(true);
-    apiFetch(`/api/storefront/home?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`)
-      .then((res) => setData(res))
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [locality]);
+  const { data, loading, failed, retry } = useStorefrontRequest(locality
+    ? `/api/storefront/home?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`
+    : null);
+  const petTypes = data?.pet_types || [];
+  const categories = data?.categories || [];
+  const products = data?.featured_products || [];
+  const shops = data?.shops || [];
 
   if (!locality) {
     return (
@@ -115,8 +113,18 @@ export default function HomePage() {
           </div>
         </section>
 
+        {failed ? (
+          <div className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
+            <StorefrontLoadError title="We couldn't load the storefront" onRetry={retry} />
+          </div>
+        ) : !loading && !products.length && !shops.length ? (
+          <p role="status" className="mx-auto max-w-7xl px-4 pt-12 text-center text-sm text-[var(--pb-on-surface-muted)] sm:px-6">
+            There are no products or shops to browse yet. Please check back later.
+          </p>
+        ) : null}
+
         {/* SHOP BY PET — Visual Pet Portrait Cards */}
-        <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
+        {petTypes.length > 0 && <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
           <div className="mb-6 flex items-end justify-between">
             <div>
               <span
@@ -139,7 +147,7 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            {(data?.pet_types || []).map((pt: any) => (
+            {petTypes.map((pt: any) => (
               <Link
                 key={pt.id}
                 href={`/products?pet=${pt.slug}`}
@@ -166,15 +174,15 @@ export default function HomePage() {
               </Link>
             ))}
           </div>
-        </section>
+        </section>}
 
         {/* POPULAR CATEGORIES */}
-        <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
+        {categories.length > 0 && <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
           <div className="mb-6">
             <h2 className="text-2xl font-extrabold tracking-tight">Popular Categories</h2>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {(data?.categories || []).slice(0, 10).map((cat: any) => (
+            {categories.slice(0, 10).map((cat: any) => (
               <Link
                 key={cat.id}
                 href={`/products?category=${cat.slug}`}
@@ -197,10 +205,10 @@ export default function HomePage() {
               </Link>
             ))}
           </div>
-        </section>
+        </section>}
 
         {/* FEATURED PRODUCTS — Multi-Vendor Price Comparison */}
-        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
+        {(loading || products.length > 0) && <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <span
@@ -222,14 +230,15 @@ export default function HomePage() {
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div role="status" className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <span className="sr-only">Loading storefront</span>
               {[1, 2, 3, 4].map((n) => (
                 <div key={n} className="h-80 animate-pulse rounded-2xl bg-neutral-200/70" />
               ))}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {(data?.featured_products || []).map((prod: any) => (
+              {products.map((prod: any) => (
                 <Link
                   key={prod.id}
                   href={`/products/${prod.slug}`}
@@ -297,10 +306,10 @@ export default function HomePage() {
               ))}
             </div>
           )}
-        </section>
+        </section>}
 
         {/* POPULAR LOCAL MADURAI SHOPS — Distance-Based Delivery */}
-        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
+        {shops.length > 0 && <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <span
@@ -316,7 +325,7 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
-            {(data?.shops || []).map((shop: any) => (
+            {shops.map((shop: any) => (
               <div key={shop.id} className="pb-card overflow-hidden flex flex-col">
                 <div className="relative h-36 overflow-hidden">
                   <img
@@ -383,7 +392,7 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-        </section>
+        </section>}
 
         {/* SERVICES & MY PETS FEATURED MODULES */}
         <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">

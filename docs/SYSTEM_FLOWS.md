@@ -168,12 +168,16 @@ existing JWTs are rejected (§1.3).
 
 ### 2.5 Email OTP channel
 
-`OTP_CHANNEL=email` (default) collects email + mobile, emails the OTP via
-SMTP and identifies accounts by `users.verified_email` + role (one customer
+`OTP_CHANNEL=email` (default) collects email + mobile, emails the OTP and
+identifies accounts by `users.verified_email` + role (one customer
 and one shop-owner account per email). The mobile number is stored with
 `phone_verified = FALSE` and is never used for SMS-OTP lookup.
 `OTP_CHANNEL=sms` restores the mobile-only flow. Portals read the channel from
 `GET /api/auth/otp/config`. Schema: `database/migrations/003_email_otp_login.sql`.
+
+Email delivery requires `SMTP_FROM`. Resend uses HTTPS (port 443) with
+`RESEND_API_KEY`, or with `SMTP_PASSWORD` when `SMTP_HOST=smtp.resend.com`
+and no dedicated key is set. Other providers use SMTP.
 
 ---
 
@@ -350,20 +354,39 @@ weight, MRP) → `shop_listings` (per-shop price, stock, active flag).
 
 ### 6.2 `GET /api/storefront/products`
 
-Filters: `pet` (slug), `category`, `brand` (comma-separated slugs), `tag`,
-`q` (ILIKE across product/brand/description/category), `min_price`/
-`max_price` (on min offer price via HAVING), `in_stock` (≥1 active listing
-with stock), `sort ∈ {featured, price_asc, price_desc, newest}`,
-`page`/`page_size` (≤60).
+Filters: `pet` (slug), `category`, `subcategory`, `brand` (comma-separated
+slugs), `tags` (comma-separated; legacy `tag` single value still honored),
+typed facet CSV params `life_stage`, `breed_size`, `diet`, `concern`
+(matched against `product_facets`), `pack_size` (weight bands on variant
+`weight_grams`: `u1`, `1_3`, `3_10`, `10plus`), `q` (ILIKE across
+product/brand/description/category), `min_price`/`max_price` (on min offer
+price via HAVING), `min_discount` (% off MRP via HAVING), `in_stock` (≥1
+active listing with stock), `deliverable_only` (listings restricted to
+shops that pass `check_serviceability` for `lat`/`lng`/`pincode`),
+`shop_id`, `sort ∈ {featured, popular, discount, price_asc, price_desc,
+newest}`, `page`/`page_size` (≤60).
 
 Notable behaviors:
 - **Pet inference**: selecting a category without a pet infers
   `effective_pet` from the category's `pet_type`, so facets stay scoped.
 - Aggregates per product: `min/max price` across active in-stock listings,
-  `shop_count`, `variant_count`, `min_mrp`.
-- Response includes facet lists with product counts: pet_types, categories
-  (scoped to effective pet), brands (scoped to pet+category), top-12 tags.
-- Cached 120 s on the full filter tuple.
+  `shop_count`, `variant_count`, `min_mrp`, `discount_pct` (min offer price
+  vs min MRP).
+- `sort=popular` counts distinct orders via `order_items`; `sort=discount`
+  orders by `discount_pct`.
+- **Disjunctive facet counts**: every facet list is computed with all other
+  filters applied but its own selection excluded — options never lead to a
+  zero-result dead end.
+- Response `filters`: pet_types, categories (scoped to effective pet),
+  subcategories (when a category is selected), brands, tags (top 30),
+  `facet_groups` (`life_stage`, `breed_size`, `special_diet`, `concern`
+  value counts), `pack_sizes` bands, and the global `price_range`.
+- `product_facets` is created/backfilled lazily by
+  `ensure_product_facet_schema` on first request per process (derivation
+  rules in `app/services/product_facets.py`; rebuild after catalog changes
+  via `python -m app.services.product_facets` or migration
+  `005_product_facets.sql`).
+- Cached 120 s on the full param tuple.
 
 ### 6.3 `GET /api/storefront/products/{slug}?lat&lng&pincode`
 

@@ -26,7 +26,9 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { LocationGate } from "@/components/LocationModal";
+import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { apiFetch, formatINR } from "@/lib/api";
+import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 
 const SERVICE_TABS = [
@@ -40,12 +42,9 @@ const SERVICE_TABS = [
 
 export default function ServicesPage() {
   const { user, setAuthModalOpen, locality, showToast } = useApp();
-  const [petTypes, setPetTypes] = useState<any[]>([]);
   const [selectedPet, setSelectedPet] = useState<string>("dogs");
   const [serviceType, setServiceType] = useState<string>("grooming");
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
-  const [services, setServices] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedPkgByShop, setSelectedPkgByShop] = useState<Record<number, number>>({});
   const [pickupByShop, setPickupByShop] = useState<Record<number, boolean>>({});
   const [myBookings, setMyBookings] = useState<any[]>([]);
@@ -135,34 +134,22 @@ export default function ServicesPage() {
     }
   };
 
-  useEffect(() => {
-    if (!locality) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const params = new URLSearchParams({
+  const { data, latestData, loading, failed, retry } = useStorefrontRequest(locality
+    ? `/api/storefront/services?${new URLSearchParams({
       pet: selectedPet,
       service_type: serviceType,
       lat: String(locality.lat),
       lng: String(locality.lng),
-    });
-    apiFetch(`/api/storefront/services?${params.toString()}`)
-      .then((res) => {
-        const list = res.services || [];
-        setServices(list);
-        const defaults: Record<number, number> = {};
-        for (const s of list) {
-          if (s.packages?.length) defaults[s.shop_id] = s.packages[0].id;
-        }
-        setSelectedPkgByShop(defaults);
-        if (res.pet_types?.length) setPetTypes(res.pet_types);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [selectedPet, serviceType, locality]);
+    })}`
+    : null);
 
+  useEffect(() => setSelectedPkgByShop({}), [data]);
+
+  const petTypes: any[] = latestData?.pet_types || [];
+  const services: any[] = data?.services || [];
   const activePetObj = petTypes.find((p) => p.slug === selectedPet);
+  const petNameLabel = activePetObj?.name || selectedPet.replaceAll("-", " ");
+  const serviceLabel = SERVICE_TABS.find((tab) => tab.key === serviceType)?.label;
 
   if (!locality) {
     return (
@@ -207,7 +194,7 @@ export default function ServicesPage() {
         </div>
 
         {/* STEP 1: SELECT YOUR PET FIRST */}
-        <section className="mb-8">
+        {petTypes.length > 0 && <section className="mb-8">
           <div className="mb-3 flex items-center gap-2">
             <span
               className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white"
@@ -252,7 +239,7 @@ export default function ServicesPage() {
               );
             })}
           </div>
-        </section>
+        </section>}
 
         {/* STEP 2: SERVICE CATEGORY + VIEW MODE */}
         <section className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -261,7 +248,7 @@ export default function ServicesPage() {
               className="mr-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white"
               style={{ backgroundColor: "var(--pb-secondary)" }}
             >
-              2
+              {petTypes.length > 0 ? 2 : 1}
             </span>
             {SERVICE_TABS.map((tab) => {
               const active = serviceType === tab.key;
@@ -285,7 +272,7 @@ export default function ServicesPage() {
             })}
           </div>
 
-          <div className="inline-flex rounded-xl border bg-white p-1" style={{ borderColor: "var(--pb-border)" }}>
+          {services.length > 0 && <div className="inline-flex rounded-xl border bg-white p-1" style={{ borderColor: "var(--pb-border)" }}>
             <ActionButton
               onClick={() => setViewMode("list")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${
@@ -304,41 +291,51 @@ export default function ServicesPage() {
             >
               <Map className="h-3.5 w-3.5" /> Map
             </ActionButton>
-          </div>
+          </div>}
         </section>
 
         {/* Results summary */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 text-sm">
+        {services.length > 0 && <div className="mb-5 flex flex-wrap items-center justify-between gap-2 text-sm">
           <div style={{ color: "var(--pb-on-surface-muted)" }}>
-            Showing <strong className="text-[var(--pb-on-surface)]">{services.length}</strong> registered{" "}
-            {serviceType === "all" ? "pet care" : serviceType} shops for{" "}
-            <strong className="text-[var(--pb-on-surface)]">{activePetObj?.name || selectedPet}</strong> sorted by exact distance from{" "}
+            Showing <strong className="text-[var(--pb-on-surface)]">{services.length}</strong>{" "}
+            {services.length === 1 ? "shop" : "shops"} offering {serviceType === "all" ? "pet care" : serviceLabel} for{" "}
+            <strong className="text-[var(--pb-on-surface)]">{petNameLabel}</strong> sorted by distance from{" "}
             <strong className="text-[var(--pb-on-surface)]">{locality.name}</strong>
           </div>
-        </div>
+        </div>}
 
         {/* Registered Shop Service Cards */}
         {loading ? (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div role="status" className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <span className="sr-only">Loading nearby services</span>
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="pb-card h-80 animate-pulse bg-neutral-100" />
             ))}
           </div>
+        ) : failed ? (
+          <StorefrontLoadError title="We couldn't load nearby services" onRetry={retry} />
         ) : services.length === 0 ? (
           <div className="pb-card p-12 text-center">
-            <Store className="mx-auto h-10 w-10 opacity-40" />
-            <h3 className="mt-3 text-lg font-extrabold">
-              No registered {serviceType === "all" ? "service" : serviceType} shops for {activePetObj?.name || selectedPet} yet
-            </h3>
-            <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-              We only display verified, registered Uyimo shops — no dummy listings. Try switching the service tab or pet type.
-            </p>
-            <ActionButton
+            <div role="status">
+              <Store className="mx-auto h-10 w-10 opacity-40" />
+              <h2 className="mt-3 text-lg font-extrabold">
+                {serviceType === "all" ? `No pet care services found for ${petNameLabel}` : `No ${serviceLabel} services found for ${petNameLabel}`}
+              </h2>
+              <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                {serviceType !== "all"
+                  ? "Try viewing all services to see other care options for your pet."
+                  : petTypes.length > 1
+                    ? "Choose a different pet type above, or check back later."
+                    : "Please check back later as more services become available."}
+              </p>
+            </div>
+            {serviceType !== "all" && <ActionButton
+              type="button"
               onClick={() => setServiceType("all")}
               className="pb-btn-primary mt-5 rounded-xl px-5 py-2.5 text-sm font-bold"
             >
-              Show All Registered Services for {activePetObj?.name || selectedPet}
-            </ActionButton>
+              Show All Services
+            </ActionButton>}
           </div>
         ) : viewMode === "map" ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

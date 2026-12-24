@@ -7,6 +7,12 @@ from app.config import MADURAI_LOCALITIES
 from app.db import get_db, calc_distance_km, compute_delivery_quote
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.services.serviceability import serviceability_by_id, check_serviceability
+from app.services.product_facets import (
+    ensure_product_facet_schema,
+    pack_size_bands,
+    pack_size_case_sql,
+    pack_size_predicate,
+)
 from app.services.tables import ensure_location_tables
 from app.cache import cache
 from app.auth import get_current_user
@@ -114,27 +120,50 @@ def storefront_home(
             return payload
 
 
+def _csv_list(value: Optional[str]) -> list:
+    return [s.strip() for s in (value or "").split(",") if s.strip()]
+
+
 @router.get("/storefront/products")
 def list_products(
     pet: Optional[str] = None,
     category: Optional[str] = None,
+    subcategory: Optional[str] = None,
     brand: Optional[str] = None,
     tag: Optional[str] = None,
+    tags: Optional[str] = None,
+    life_stage: Optional[str] = None,
+    breed_size: Optional[str] = None,
+    diet: Optional[str] = None,
+    concern: Optional[str] = None,
+    pack_size: Optional[str] = None,
     min_price: Optional[float] = None,
     max_price: Optional[float] = None,
+    min_discount: Optional[float] = None,
     in_stock: bool = False,
+    deliverable_only: bool = False,
     q: Optional[str] = None,
     shop_id: Optional[int] = None,
+    lat: float = Query(9.9252),
+    lng: float = Query(78.1490),
+    pincode: str = Query(""),
     sort: str = "featured",
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=60),
 ):
-    cache_key = f"storefront:products:{pet}:{category}:{brand}:{tag}:{min_price}:{max_price}:{in_stock}:{q}:{shop_id}:{sort}:{page}:{page_size}"
+    cache_key = (
+        f"storefront:products:{pet}:{category}:{subcategory}:{brand}:{tag}:{tags}"
+        f":{life_stage}:{breed_size}:{diet}:{concern}:{pack_size}"
+        f":{min_price}:{max_price}:{min_discount}:{in_stock}:{deliverable_only}"
+        f":{q}:{shop_id}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{sort}:{page}:{page_size}"
+    )
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
     with get_db() as conn:
         with conn.cursor() as cur:
+            ensure_product_facet_schema()
+
             # If category is selected without pet, infer pet_slug so sibling categories are scoped cleanly
             effective_pet = pet
             if category and not effective_pet:
@@ -150,70 +179,142 @@ def list_products(
                 if row:
                     effective_pet = row["slug"]
 
-            where = ["mp.is_active = TRUE"]
-            params: list = []
-            if effective_pet:
-                where.append("pt.slug = %s")
-                params.append(effective_pet)
-            if category:
-                where.append("c.slug = %s")
-                params.append(category)
-            if brand:
-                brand_list = [b.strip() for b in brand.split(",") if b.strip()]
-                if len(brand_list) == 1:
-                    where.append("b.slug = %s")
-                    params.append(brand_list[0])
-                elif brand_list:
-                    where.append("b.slug = ANY(%s)")
-                    params.append(brand_list)
-            if tag:
-                where.append("%s = ANY(mp.tags)")
-                params.append(tag)
-            if q:
-                where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR mp.description ILIKE %s OR c.name ILIKE %s)")
-                like = f"%{q}%"
-                params.extend([like, like, like, like])
+            brand_list = _csv_list(brand)
+            tag_list = _csv_list(tags)
+            if tag and tag.strip() and tag.strip() not in tag_list:
+                tag_list.append(tag.strip())
+            facet_selections = {
+                ftype: _csv_list(param_value)
+                for ftype, param_value in (
+                    ("life_stage", life_stage),
+                    ("breed_size", breed_size),
+                    ("special_diet", diet),
+                    ("concern", concern),
+                )
+            }
+            pack_bands = _csv_list(pack_size)
+            pack_pred = pack_size_predicate(pack_bands)
 
-            # Scoped to a single shop's live listings (seller storefront view):
-            # restrict the listing join so price/stock aggregates reflect that shop.
+            # Scoped to a single shop's live listings (seller storefront view),
+            # or restricted to shops that can deliver to the given locality.
             join_params: list = []
             sl_join = "LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0"
             if shop_id is not None:
                 sl_join += " AND sl.shop_id = %s"
                 join_params.append(shop_id)
-                where.append("sl.shop_id IS NOT NULL")
+            elif deliverable_only:
+                cur.execute("SELECT * FROM shops WHERE status = 'approved'")
+                deliverable_ids = sorted(
+                    s["id"]
+                    for s in cur.fetchall()
+                    if check_serviceability(cur, s, lat, lng, pincode)["deliverable"]
+                )
+                sl_join += " AND sl.shop_id = ANY(%s)"
+                join_params.append(deliverable_ids or [-1])
 
-            having = []
-            having_params: list = []
-            if in_stock:
-                having.append("COUNT(DISTINCT sl.shop_id) > 0")
-            if min_price is not None:
-                having.append("MIN(sl.price_inr) >= %s")
-                having_params.append(min_price)
-            if max_price is not None:
-                having.append("MIN(sl.price_inr) <= %s")
-                having_params.append(max_price)
+            base_from = f"""
+                FROM master_products mp
+                JOIN brands b ON b.id = mp.brand_id
+                JOIN pet_types pt ON pt.id = mp.pet_type_id
+                JOIN categories c ON c.id = mp.category_id
+                LEFT JOIN subcategories sc ON sc.id = mp.subcategory_id
+                JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
+                {sl_join}
+            """
 
+            def build_where(exclude=None):
+                where = ["mp.is_active = TRUE"]
+                params: list = []
+                if effective_pet and exclude != "pet":
+                    where.append("pt.slug = %s")
+                    params.append(effective_pet)
+                if category and exclude != "category":
+                    where.append("c.slug = %s")
+                    params.append(category)
+                if subcategory and exclude != "subcategory":
+                    where.append("sc.slug = %s")
+                    params.append(subcategory)
+                if brand_list and exclude != "brand":
+                    where.append("b.slug = ANY(%s)")
+                    params.append(brand_list)
+                if tag_list and exclude != "tags":
+                    where.append("mp.tags && %s::text[]")
+                    params.append(tag_list)
+                for ftype, vals in facet_selections.items():
+                    if vals and exclude != ftype:
+                        where.append(
+                            "EXISTS (SELECT 1 FROM product_facets pf WHERE pf.master_product_id = mp.id "
+                            "AND pf.facet_type = %s AND pf.facet_value = ANY(%s))"
+                        )
+                        params.extend([ftype, vals])
+                if pack_pred and exclude != "pack_size":
+                    where.append(
+                        "EXISTS (SELECT 1 FROM product_variants pvb WHERE pvb.master_product_id = mp.id "
+                        f"AND pvb.is_active = TRUE AND pvb.weight_grams > 0 AND ({pack_pred}))"
+                    )
+                if q:
+                    where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR mp.description ILIKE %s OR c.name ILIKE %s)")
+                    like = f"%{q}%"
+                    params.extend([like, like, like, like])
+                return where, params
+
+            discount_expr = "(MIN(pv.mrp_inr) - MIN(sl.price_inr)) * 100.0 / NULLIF(MIN(pv.mrp_inr), 0)"
+
+            def build_having():
+                having = []
+                having_params: list = []
+                if in_stock or shop_id is not None or deliverable_only:
+                    having.append("COUNT(DISTINCT sl.shop_id) > 0")
+                if min_price is not None:
+                    having.append("MIN(sl.price_inr) >= %s")
+                    having_params.append(min_price)
+                if max_price is not None:
+                    having.append("MIN(sl.price_inr) <= %s")
+                    having_params.append(max_price)
+                if min_discount is not None:
+                    having.append(
+                        "MIN(sl.price_inr) IS NOT NULL AND MIN(pv.mrp_inr) > 0 "
+                        f"AND {discount_expr} >= %s"
+                    )
+                    having_params.append(min_discount)
+                return having, having_params
+
+            having, having_params = build_having()
             having_sql = f"HAVING {' AND '.join(having)}" if having else ""
 
-            order_sql = "mp.is_featured DESC, mp.id ASC"
-            if sort == "price_asc":
-                order_sql = "MIN(sl.price_inr) ASC NULLS LAST"
-            elif sort == "price_desc":
-                order_sql = "MIN(sl.price_inr) DESC NULLS LAST"
-            elif sort == "newest":
-                order_sql = "mp.created_at DESC, mp.id DESC"
+            def facet_query(dim_col, dim_from, dim_label_cols, dim_alias, exclude, scope_where="", scope_params=None):
+                """Disjunctive facet counts: all filters applied except `exclude`'s own dimension.
+
+                Returns rows of dim metadata + product_count keyed on the dim's id column.
+                """
+                w, p = build_where(exclude)
+                cur.execute(
+                    f"""
+                    SELECT {dim_label_cols}, COALESCE(t.product_count, 0) AS product_count
+                    FROM {dim_from}
+                    LEFT JOIN (
+                        SELECT g.{dim_col} AS dim_id, COUNT(*) AS product_count FROM (
+                            SELECT mp.id, mp.{dim_col}
+                            {base_from}
+                            WHERE {' AND '.join(w)}
+                            GROUP BY mp.id
+                            {having_sql}
+                        ) g GROUP BY g.{dim_col}
+                    ) t ON t.dim_id = {dim_alias}.id
+                    {f'WHERE {scope_where}' if scope_where else ''}
+                    """,
+                    join_params + p + having_params + (scope_params or []),
+                )
+                return cur.fetchall()
+
+            # ---- total + page of products ----
+            where, params = build_where()
 
             cur.execute(
                 f"""
                 SELECT COUNT(*) AS cnt FROM (
                     SELECT mp.id
-                    FROM master_products mp
-                    JOIN brands b ON b.id = mp.brand_id
-                    JOIN pet_types pt ON pt.id = mp.pet_type_id
-                    JOIN categories c ON c.id = mp.category_id
-                    JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
-                    {sl_join}
+                    {base_from}
                     WHERE {' AND '.join(where)}
                     GROUP BY mp.id
                     {having_sql}
@@ -223,6 +324,25 @@ def list_products(
             )
             total = cur.fetchone()["cnt"]
 
+            order_sql = "mp.is_featured DESC, mp.id ASC"
+            oi_join = ""
+            if sort == "price_asc":
+                order_sql = "MIN(sl.price_inr) ASC NULLS LAST"
+            elif sort == "price_desc":
+                order_sql = "MIN(sl.price_inr) DESC NULLS LAST"
+            elif sort == "newest":
+                order_sql = "mp.created_at DESC, mp.id DESC"
+            elif sort == "discount":
+                order_sql = "discount_pct DESC NULLS LAST, mp.is_featured DESC, mp.id ASC"
+            elif sort == "popular":
+                # Popularity counts orders across all historical listings, not
+                # just listings currently in stock.
+                oi_join = (
+                    "LEFT JOIN shop_listings sl_hist ON sl_hist.variant_id = pv.id "
+                    "LEFT JOIN order_items oi ON oi.shop_listing_id = sl_hist.id"
+                )
+                order_sql = "COUNT(DISTINCT oi.order_id) DESC, mp.is_featured DESC, mp.id ASC"
+
             cur.execute(
                 f"""
                 SELECT
@@ -230,19 +350,19 @@ def list_products(
                     b.name AS brand_name, b.slug AS brand_slug,
                     pt.name AS pet_type_name, pt.slug AS pet_type_slug,
                     c.name AS category_name, c.slug AS category_slug,
+                    sc.name AS subcategory_name, sc.slug AS subcategory_slug,
                     MIN(sl.price_inr) AS min_price_inr,
                     MAX(sl.price_inr) AS max_price_inr,
                     MIN(pv.mrp_inr) AS min_mrp_inr,
+                    CASE WHEN MIN(pv.mrp_inr) > 0 AND MIN(sl.price_inr) IS NOT NULL
+                              AND MIN(sl.price_inr) < MIN(pv.mrp_inr)
+                         THEN ROUND({discount_expr})::int ELSE 0 END AS discount_pct,
                     COUNT(DISTINCT sl.shop_id) AS shop_count,
                     COUNT(DISTINCT pv.id) AS variant_count
-                FROM master_products mp
-                JOIN brands b ON b.id = mp.brand_id
-                JOIN pet_types pt ON pt.id = mp.pet_type_id
-                JOIN categories c ON c.id = mp.category_id
-                JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
-                {sl_join}
+                {base_from}
+                {oi_join}
                 WHERE {' AND '.join(where)}
-                GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug
+                GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug
                 {having_sql}
                 ORDER BY {order_sql}
                 LIMIT %s OFFSET %s
@@ -251,88 +371,110 @@ def list_products(
             )
             products = cur.fetchall()
 
-            # Pet types with product counts
-            cur.execute(
-                """
-                SELECT pt.*, COUNT(mp.id) AS product_count
-                FROM pet_types pt
-                LEFT JOIN master_products mp ON mp.pet_type_id = pt.id AND mp.is_active = TRUE
-                GROUP BY pt.id
-                ORDER BY pt.display_order
-                """
+            # ---- disjunctive facets: counts ignore their own dimension's selection ----
+            pet_types = facet_query(
+                "pet_type_id", "pet_types pt", "pt.*", "pt", "pet",
             )
-            pet_types = cur.fetchall()
+            pet_types.sort(key=lambda r: r["display_order"])
 
-            # Categories strictly scoped to effective_pet (if chosen) with product counts!
-            if effective_pet:
-                cur.execute(
-                    """
-                    SELECT c.*, pt.slug AS pet_type_slug, COUNT(mp.id) AS product_count
-                    FROM categories c
-                    JOIN pet_types pt ON pt.id = c.pet_type_id
-                    LEFT JOIN master_products mp ON mp.category_id = c.id AND mp.is_active = TRUE
-                    WHERE pt.slug = %s
-                    GROUP BY c.id, pt.slug
-                    ORDER BY c.display_order
-                    """,
-                    (effective_pet,),
-                )
-            else:
-                cur.execute(
-                    """
-                    SELECT c.*, pt.slug AS pet_type_slug, COUNT(mp.id) AS product_count
-                    FROM categories c
-                    JOIN pet_types pt ON pt.id = c.pet_type_id
-                    LEFT JOIN master_products mp ON mp.category_id = c.id AND mp.is_active = TRUE
-                    GROUP BY c.id, pt.slug
-                    ORDER BY c.display_order
-                    """
-                )
-            categories = cur.fetchall()
+            categories = facet_query(
+                "category_id", "categories c JOIN pet_types pt ON pt.id = c.pet_type_id",
+                "c.*, pt.slug AS pet_type_slug", "c", "category",
+                "pt.slug = %s" if effective_pet else "", [effective_pet] if effective_pet else [],
+            )
+            categories.sort(key=lambda r: r["display_order"])
 
-            # Brands scoped to effective_pet + category
-            facet_where = ["mp.is_active = TRUE"]
-            facet_params: list = []
-            if effective_pet:
-                facet_where.append("pt.slug = %s")
-                facet_params.append(effective_pet)
+            subcategories = []
             if category:
-                facet_where.append("c.slug = %s")
-                facet_params.append(category)
+                subcategories = facet_query(
+                    "subcategory_id", "subcategories sc",
+                    "sc.*", "sc", "subcategory",
+                    "sc.category_id = (SELECT id FROM categories WHERE slug = %s)", [category],
+                )
+                subcategories.sort(key=lambda r: r["name"])
 
+            brands = [
+                b for b in facet_query("brand_id", "brands b", "b.*", "b", "brand")
+                if b["product_count"] > 0
+            ]
+            brands.sort(key=lambda r: (-r["product_count"], r["name"]))
+
+            # Tags facet (multi-valued): unnest in the inner query.
+            tw, tp = build_where("tags")
             cur.execute(
                 f"""
-                SELECT b.id, b.name, b.slug, COUNT(DISTINCT mp.id) AS product_count
-                FROM brands b
-                JOIN master_products mp ON mp.brand_id = b.id
-                JOIN pet_types pt ON pt.id = mp.pet_type_id
-                JOIN categories c ON c.id = mp.category_id
-                WHERE {' AND '.join(facet_where)}
-                GROUP BY b.id, b.name, b.slug
-                ORDER BY product_count DESC, b.name ASC
-                """,
-                facet_params,
-            )
-            brands = cur.fetchall()
-
-            # Tags scoped to effective_pet + category
-            cur.execute(
-                f"""
-                SELECT tag_name, COUNT(*) AS product_count
-                FROM (
-                    SELECT unnest(mp.tags) AS tag_name
-                    FROM master_products mp
-                    JOIN pet_types pt ON pt.id = mp.pet_type_id
-                    JOIN categories c ON c.id = mp.category_id
-                    WHERE {' AND '.join(facet_where)}
+                SELECT tag_name, COUNT(*) AS product_count FROM (
+                    SELECT mp.id, tag.tag_name
+                    {base_from}
+                    CROSS JOIN LATERAL unnest(mp.tags) AS tag(tag_name)
+                    WHERE {' AND '.join(tw)}
+                    GROUP BY mp.id, tag.tag_name
+                    {having_sql}
                 ) t
                 GROUP BY tag_name
                 ORDER BY product_count DESC, tag_name ASC
-                LIMIT 12
+                LIMIT 30
                 """,
-                facet_params,
+                join_params + tp + having_params,
             )
-            tags = cur.fetchall()
+            tags_rows = cur.fetchall()
+
+            # Typed facet groups — each excludes only its own group's selection.
+            facet_groups = {}
+            for ftype in ("life_stage", "breed_size", "special_diet", "concern"):
+                fw, fp = build_where(ftype)
+                cur.execute(
+                    f"""
+                    SELECT t.facet_value AS value, COUNT(*) AS product_count FROM (
+                        SELECT mp.id, pf.facet_value
+                        {base_from}
+                        JOIN product_facets pf ON pf.master_product_id = mp.id AND pf.facet_type = %s
+                        WHERE {' AND '.join(fw)}
+                        GROUP BY mp.id, pf.facet_value
+                        {having_sql}
+                    ) t
+                    GROUP BY t.facet_value
+                    ORDER BY product_count DESC, t.facet_value ASC
+                    """,
+                    join_params + [ftype] + fp + having_params,
+                )
+                facet_groups[ftype] = cur.fetchall()
+
+            # Pack-size bands derived from variant weights.
+            pw, pp = build_where("pack_size")
+            cur.execute(
+                f"""
+                SELECT band, COUNT(DISTINCT t.id) AS product_count FROM (
+                    SELECT mp.id, {pack_size_case_sql()} AS band
+                    {base_from}
+                    WHERE {' AND '.join(pw)} AND pv.weight_grams > 0
+                    GROUP BY mp.id, {pack_size_case_sql()}
+                    {having_sql}
+                ) t
+                GROUP BY band
+                """,
+                join_params + pp + having_params,
+            )
+            band_counts = {r["band"]: r["product_count"] for r in cur.fetchall()}
+            pack_sizes = [
+                {"band": b["band"], "label": b["label"], "product_count": band_counts.get(b["band"], 0)}
+                for b in pack_size_bands()
+            ]
+
+            # Global price range over the filtered set (for slider/presets).
+            cur.execute(
+                f"""
+                SELECT MIN(t.lo) AS min_price, MAX(t.hi) AS max_price FROM (
+                    SELECT mp.id, MIN(sl.price_inr) AS lo, MAX(sl.price_inr) AS hi
+                    {base_from}
+                    WHERE {' AND '.join(where)}
+                    GROUP BY mp.id
+                    {having_sql}
+                ) t
+                """,
+                join_params + params + having_params,
+            )
+            price_range = cur.fetchone()
 
             payload = {
                 "products": products,
@@ -343,8 +485,15 @@ def list_products(
                 "filters": {
                     "pet_types": pet_types,
                     "categories": categories,
+                    "subcategories": subcategories,
                     "brands": brands,
-                    "tags": tags,
+                    "tags": tags_rows,
+                    "facet_groups": facet_groups,
+                    "pack_sizes": pack_sizes,
+                    "price_range": {
+                        "min": float(price_range["min_price"]) if price_range["min_price"] is not None else None,
+                        "max": float(price_range["max_price"]) if price_range["max_price"] is not None else None,
+                    },
                 },
             }
             cache.set(cache_key, payload, ttl=120)

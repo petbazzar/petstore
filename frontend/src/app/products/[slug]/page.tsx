@@ -22,7 +22,9 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { LocationGate } from "@/components/LocationModal";
-import { apiFetch, formatINR } from "@/lib/api";
+import { StorefrontLoadError } from "@/components/StorefrontLoadError";
+import { ApiError, formatINR } from "@/lib/api";
+import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 
 export default function ProductDetailPage() {
@@ -30,25 +32,16 @@ export default function ProductDetailPage() {
   const slug = params.slug as string;
   const { locality, cart, addToCart, updateCartQty } = useApp();
 
-  const [data, setData] = useState<any>(null);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!locality) return;
-    setLoading(true);
-    apiFetch(`/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`)
-      .then((res) => {
-        setData(res);
-        setSelectedVariantIdx(0);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [slug, locality]);
+  const { data, loading, failed, error, retry } = useStorefrontRequest(locality
+    ? `/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`
+    : null);
+  useEffect(() => setSelectedVariantIdx(0), [data]);
 
   const product = data?.product;
   const variants = data?.variants || [];
   const activeVariant = variants[selectedVariantIdx];
+  const offers = activeVariant?.offers || [];
 
   if (!locality) {
     return (
@@ -68,7 +61,11 @@ export default function ProductDetailPage() {
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
         {loading ? (
-          <div className="h-96 animate-pulse rounded-3xl bg-neutral-200/70" />
+          <div role="status" className="h-96 animate-pulse rounded-3xl bg-neutral-200/70">
+            <span className="sr-only">Loading product</span>
+          </div>
+        ) : failed && !(error instanceof ApiError && error.status === 404) ? (
+          <StorefrontLoadError title="We couldn't load this product" onRetry={retry} />
         ) : !product ? (
           <div className="pb-card p-12 text-center">
             <h1 className="text-xl font-bold">Product not found</h1>
@@ -108,7 +105,7 @@ export default function ProductDetailPage() {
                     {product.description}
                   </p>
                   <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-4 text-xs" style={{ borderColor: "var(--pb-border)" }}>
-                    {Object.entries(product.specifications_json || {}).map(([k, v]: any) => (
+                    {Object.entries(product.specifications_json || {}).filter(([k]: any) => !k.startsWith("_")).map(([k, v]: any) => (
                       <div key={k} className="rounded-xl p-2.5" style={{ backgroundColor: "var(--pb-surface)" }}>
                         <div className="font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>{k}</div>
                         <div className="mt-0.5 font-bold">{String(v)}</div>
@@ -144,7 +141,7 @@ export default function ProductDetailPage() {
                   </h1>
 
                   {/* Variant Selector */}
-                  <div className="mt-5">
+                  {variants.length > 0 && <div className="mt-5">
                     <div className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
                       Select Pack Size / Variant
                     </div>
@@ -173,15 +170,22 @@ export default function ProductDetailPage() {
                         </ActionButton>
                       ))}
                     </div>
-                  </div>
+                  </div>}
                 </div>
 
                 {/* Multi-Shop Offer Comparison */}
-                <div className="pb-card p-6">
+                {offers.length === 0 ? (
+                  <div role="status" className="pb-card p-6">
+                    <p className="font-extrabold">No shop offers available</p>
+                    <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      {variants.length > 1 ? "Try another pack size or check back later." : "Check back later or browse the catalog for other products."}
+                    </p>
+                  </div>
+                ) : <div className="pb-card p-6">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-extrabold">
-                        Compare Madurai Shop Offers ({activeVariant?.offers?.length || 0})
+                        Compare Madurai Shop Offers ({offers.length})
                       </h2>
                       <p className="mt-0.5 flex items-center gap-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                         <MapPin className="h-3.5 w-3.5" style={{ color: "var(--pb-secondary)" }} />
@@ -195,7 +199,7 @@ export default function ProductDetailPage() {
                   </div>
 
                   <div className="space-y-3.5">
-                    {(activeVariant?.offers || []).map((offer: any, idx: number) => {
+                    {offers.map((offer: any, idx: number) => {
                       const canDeliver = offer.delivery.can_deliver;
                       const inStock = offer.stock_qty > 0;
                       const isBest = idx === 0 && canDeliver && inStock;
@@ -370,7 +374,7 @@ export default function ProductDetailPage() {
                       );
                     })}
                   </div>
-                </div>
+                </div>}
               </div>
             </div>
           </>
