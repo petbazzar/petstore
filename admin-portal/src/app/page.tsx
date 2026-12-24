@@ -3,6 +3,7 @@
 import { ActionButton, ActionForm } from "@/components/ActionControls";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -84,6 +85,15 @@ function Pager({
   );
 }
 
+function timeAgo(iso: string): string {
+  const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
 export default function AdminPortalPage() {
   const { user, login, logout, showToast } = useApp();
   const [tab, setTab] = useState<AdminTab>("approvals");
@@ -106,6 +116,10 @@ export default function AdminPortalPage() {
   const [prodPage, setProdPage] = useState(1);
   const [prodTotal, setProdTotal] = useState(0);
   const [prodQ, setProdQ] = useState("");
+  const [prodSubId, setProdSubId] = useState<number | null>(null);
+  const [prodSort, setProdSort] = useState<string>("newest");
+  const [filterOpts, setFilterOpts] = useState<any>(null);
+  const [recentUpdated, setRecentUpdated] = useState<any[]>([]);
   const [prodPetId, setProdPetId] = useState<number | null>(null);
   const [prodCatId, setProdCatId] = useState<number | null>(null);
   const [prodBrandId, setProdBrandId] = useState<number | null>(null);
@@ -135,19 +149,44 @@ export default function AdminPortalPage() {
     setDashboard(await apiFetch("/api/admin/dashboard"));
   };
 
+  const prodFilterQuery = (
+    q = prodQ,
+    petId = prodPetId,
+    catId = prodCatId,
+    subId = prodSubId,
+    brandId = prodBrandId,
+    status = prodStatus
+  ) =>
+    `q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${subId ? `&subcategory_id=${subId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${status !== "all" ? `&status=${status}` : ""}`;
+
   const fetchProducts = async (
     page = prodPage,
     q = prodQ,
     petId = prodPetId,
     catId = prodCatId,
+    subId = prodSubId,
     brandId = prodBrandId,
-    status = prodStatus
+    status = prodStatus,
+    sort = prodSort
   ) => {
-    const res = await apiFetch(
-      `/api/admin/products?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${status !== "all" ? `&status=${status}` : ""}&page=${page}&page_size=${PAGE_SIZES.products}`
-    );
+    const query = prodFilterQuery(q, petId, catId, subId, brandId, status);
+    const [res, opts] = await Promise.all([
+      apiFetch(`/api/admin/products?${query}&sort=${sort}&page=${page}&page_size=${PAGE_SIZES.products}`),
+      apiFetch(`/api/admin/products/filter-options?${query}`),
+    ]);
     setProducts(res.products || []);
     setProdTotal(res.total || 0);
+    setFilterOpts(opts);
+  };
+
+  const fetchRecent = async () => {
+    try {
+      const res = await apiFetch("/api/admin/products/recently-updated?limit=10");
+      setRecentUpdated(res.products || []);
+    } catch (e) {
+      console.error(e);
+      setRecentUpdated([]);
+    }
   };
 
   const fetchOrders = async (page = ordPage) => {
@@ -168,7 +207,7 @@ export default function AdminPortalPage() {
           setCprData(await apiFetch("/api/admin/custom-requests"));
           break;
         case "products":
-          await Promise.all([fetchProducts(), fetchTaxonomy()]);
+          await Promise.all([fetchProducts(), fetchTaxonomy(), fetchRecent()]);
           break;
         case "taxonomy":
           await fetchTaxonomy();
@@ -203,44 +242,69 @@ export default function AdminPortalPage() {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => {
       setProdPage(1);
-      fetchProducts(1, q, prodPetId, prodCatId, prodBrandId, prodStatus);
+      fetchProducts(1, q, prodPetId, prodCatId, prodSubId, prodBrandId, prodStatus, prodSort);
     }, 300);
   };
 
-  const changeProdFilter = (key: "pet" | "cat" | "brand" | "status", value: number | string | null) => {
+  const changeProdFilter = (
+    key: "pet" | "cat" | "sub" | "brand" | "status" | "sort",
+    value: number | string | null
+  ) => {
     const petId = key === "pet" ? (value as number | null) : prodPetId;
     let catId = key === "cat" ? (value as number | null) : prodCatId;
+    let subId = key === "sub" ? (value as number | null) : prodSubId;
     const brandId = key === "brand" ? (value as number | null) : prodBrandId;
     const status = key === "status" ? (value as string) : prodStatus;
+    const sort = key === "sort" ? (value as string) : prodSort;
     if (key === "pet") {
       setProdPetId(petId);
       // Categories are pet-scoped: drop a category that no longer applies.
       if (catId && !(taxonomy?.categories || []).some((c: any) => c.id === catId && (!petId || c.pet_type_id === petId))) {
         catId = null;
         setProdCatId(null);
+        subId = null;
+        setProdSubId(null);
       }
     }
-    if (key === "cat") setProdCatId(catId);
+    if (key === "cat") {
+      setProdCatId(catId);
+      if (subId && !(taxonomy?.subcategories || []).some((s: any) => s.id === subId && (!catId || s.category_id === catId))) {
+        subId = null;
+        setProdSubId(null);
+      }
+    }
+    if (key === "sub") setProdSubId(subId);
     if (key === "brand") setProdBrandId(brandId);
     if (key === "status") setProdStatus(status);
+    if (key === "sort") setProdSort(sort);
     setProdPage(1);
-    fetchProducts(1, prodQ, petId, catId, brandId, status);
+    fetchProducts(1, prodQ, petId, catId, subId, brandId, status, sort);
   };
 
   const clearProdFilters = () => {
     setProdQ("");
     setProdPetId(null);
     setProdCatId(null);
+    setProdSubId(null);
     setProdBrandId(null);
     setProdStatus("all");
+    setProdSort("newest");
     setProdPage(1);
-    fetchProducts(1, "", null, null, null, "all");
+    fetchProducts(1, "", null, null, null, null, "all", "newest");
   };
 
   const goOrdPage = (p: number) => {
     setOrdPage(p);
     fetchOrders(p);
   };
+
+  // Honor ?tab= deep links (e.g. back navigation from the product editor).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && ["dashboard", "approvals", "pet_discovery", "products", "taxonomy", "shops", "orders"].includes(t)) {
+      setTab(t as AdminTab);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -659,6 +723,44 @@ export default function AdminPortalPage() {
                   <ActionButton type="submit" className="pb-btn-primary rounded-xl py-2 text-sm font-bold">+ Create Product</ActionButton>
                 </ActionForm>
 
+                {recentUpdated.length > 0 && (
+                  <div className="pb-card overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
+                      <div className="text-sm font-bold">Recently Updated</div>
+                      <span className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        Latest catalog changes — click a product to inspect
+                      </span>
+                    </div>
+                    <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                      {recentUpdated.map((p: any) => (
+                        <Link
+                          key={p.id}
+                          href={`/products/${p.id}`}
+                          className="flex items-center gap-3 px-5 py-2.5 hover:bg-neutral-50"
+                        >
+                          <img src={p.image_url} alt={p.name} className="h-9 w-9 rounded-lg object-cover" />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-bold">
+                              {p.name}
+                              {!p.is_active && (
+                                <span className="ml-2 rounded-full bg-neutral-200 px-2 py-0.5 text-[10px] font-bold text-neutral-600">
+                                  inactive
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                              {p.updated_by
+                                ? `${p.updated_by.name || p.updated_by.email} · ${(p.updated_by.action || "").replace(/_/g, " ")}${p.updated_by.details?.changed ? ` (${Object.keys(p.updated_by.details.changed).join(", ")})` : ""}`
+                                : "catalog sync"}
+                              {` · ${timeAgo(p.updated_at)}`}
+                            </div>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="pb-card overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
                     <div className="font-bold">Master Products ({prodTotal})</div>
@@ -680,8 +782,10 @@ export default function AdminPortalPage() {
                       style={{ borderColor: "var(--pb-border)" }}
                     >
                       <option value="">All Pets</option>
-                      {(taxonomy?.pet_types || []).map((pt: any) => (
-                        <option key={pt.id} value={pt.id}>{pt.name}</option>
+                      {(filterOpts?.pet_types || taxonomy?.pet_types || []).map((pt: any) => (
+                        <option key={pt.id} value={pt.id} disabled={pt.count === 0 && prodPetId !== pt.id}>
+                          {pt.name}{pt.count !== undefined ? ` (${pt.count})` : ""}
+                        </option>
                       ))}
                     </select>
                     <select
@@ -691,10 +795,27 @@ export default function AdminPortalPage() {
                       style={{ borderColor: "var(--pb-border)" }}
                     >
                       <option value="">All Categories</option>
-                      {(taxonomy?.categories || [])
+                      {(filterOpts?.categories || taxonomy?.categories || [])
                         .filter((c: any) => !prodPetId || c.pet_type_id === prodPetId)
                         .map((c: any) => (
-                          <option key={c.id} value={c.id}>{c.name}</option>
+                          <option key={c.id} value={c.id} disabled={c.count === 0 && prodCatId !== c.id}>
+                            {c.name}{c.count !== undefined ? ` (${c.count})` : ""}
+                          </option>
+                        ))}
+                    </select>
+                    <select
+                      value={prodSubId ?? ""}
+                      onChange={(e) => changeProdFilter("sub", e.target.value ? Number(e.target.value) : null)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="">All Subcategories</option>
+                      {(filterOpts?.subcategories || taxonomy?.subcategories || [])
+                        .filter((s: any) => !prodCatId || s.category_id === prodCatId)
+                        .map((s: any) => (
+                          <option key={s.id} value={s.id} disabled={s.count === 0 && prodSubId !== s.id}>
+                            {s.name}{s.count !== undefined ? ` (${s.count})` : ""}
+                          </option>
                         ))}
                     </select>
                     <select
@@ -704,8 +825,10 @@ export default function AdminPortalPage() {
                       style={{ borderColor: "var(--pb-border)" }}
                     >
                       <option value="">All Brands</option>
-                      {(taxonomy?.brands || []).map((b: any) => (
-                        <option key={b.id} value={b.id}>{b.name}</option>
+                      {(filterOpts?.brands || taxonomy?.brands || []).map((b: any) => (
+                        <option key={b.id} value={b.id} disabled={b.count === 0 && prodBrandId !== b.id}>
+                          {b.name}{b.count !== undefined ? ` (${b.count})` : ""}
+                        </option>
                       ))}
                     </select>
                     <select
@@ -715,10 +838,25 @@ export default function AdminPortalPage() {
                       style={{ borderColor: "var(--pb-border)" }}
                     >
                       <option value="all">All Statuses</option>
-                      <option value="active">Active</option>
-                      <option value="inactive">Inactive</option>
+                      {(filterOpts?.statuses || [
+                        { value: "active", label: "Active" },
+                        { value: "inactive", label: "Inactive" },
+                      ]).map((s: any) => (
+                        <option key={s.value} value={s.value} disabled={s.count === 0 && prodStatus !== s.value}>
+                          {s.label}{s.count !== undefined ? ` (${s.count})` : ""}
+                        </option>
+                      ))}
                     </select>
-                    {(prodQ || prodPetId || prodCatId || prodBrandId || prodStatus !== "all") && (
+                    <select
+                      value={prodSort}
+                      onChange={(e) => changeProdFilter("sort", e.target.value)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="newest">Newest first</option>
+                      <option value="recent">Recently updated</option>
+                    </select>
+                    {(prodQ || prodPetId || prodCatId || prodSubId || prodBrandId || prodStatus !== "all" || prodSort !== "newest") && (
                       <ActionButton
                         onClick={clearProdFilters}
                         className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
@@ -736,15 +874,15 @@ export default function AdminPortalPage() {
                     )}
                     {products.map((p) => (
                       <div key={p.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-                        <div className="flex items-center gap-3">
+                        <Link href={`/products/${p.id}`} className="flex items-center gap-3 hover:opacity-80">
                           <img src={p.image_url} alt={p.name} className="h-12 w-12 rounded-xl object-cover" />
                           <div>
-                            <div className="text-sm font-bold">{p.name}</div>
+                            <div className="text-sm font-bold underline-offset-2 hover:underline">{p.name}</div>
                             <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                               {p.brand_name} &middot; {p.pet_type_name} &middot; {p.category_name}
                             </div>
                           </div>
-                        </div>
+                        </Link>
                         <div className="flex flex-wrap gap-1.5">
                           {(p.variants || []).map((v: any) => (
                             <span key={v.id} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>

@@ -1,13 +1,50 @@
 import json
 import re
+from datetime import timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from app.db import get_db
 from app.auth import require_role
+from app.cache import cache
 from app.services import delivery_config as dc
+from app.services.product_facets import derive_facets, ensure_product_facet_schema
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+_AUDIT_SCHEMA_SQL = (
+    "ALTER TABLE master_products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
+    "ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
+    "UPDATE master_products SET updated_at = created_at WHERE updated_at IS NULL",
+    """UPDATE product_variants pv SET updated_at = mp.created_at
+       FROM master_products mp WHERE mp.id = pv.master_product_id AND pv.updated_at IS NULL""",
+    "ALTER TABLE master_products ALTER COLUMN updated_at SET DEFAULT NOW()",
+    "ALTER TABLE product_variants ALTER COLUMN updated_at SET DEFAULT NOW()",
+    """CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
+       BEGIN NEW.updated_at := NOW(); RETURN NEW; END; $$ LANGUAGE plpgsql""",
+    """DROP TRIGGER IF EXISTS trg_master_products_updated_at ON master_products""",
+    """CREATE TRIGGER trg_master_products_updated_at BEFORE UPDATE ON master_products
+       FOR EACH ROW EXECUTE FUNCTION touch_updated_at()""",
+    """DROP TRIGGER IF EXISTS trg_product_variants_updated_at ON product_variants""",
+    """CREATE TRIGGER trg_product_variants_updated_at BEFORE UPDATE ON product_variants
+       FOR EACH ROW EXECUTE FUNCTION touch_updated_at()""",
+)
+_audit_schema_ready = False
+
+
+def ensure_catalog_audit_schema() -> None:
+    """Create updated_at columns + triggers lazily (same pattern as
+    ensure_product_facet_schema) so recently-updated/sort=recent work even when
+    database/migrations/006_product_updated_at.sql was not applied manually."""
+    global _audit_schema_ready
+    if _audit_schema_ready:
+        return
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            for stmt in _AUDIT_SCHEMA_SQL:
+                cur.execute(stmt)
+        conn.commit()
+    _audit_schema_ready = True
 
 
 def _slugify(text: str) -> str:
@@ -20,6 +57,31 @@ def _similarity_score(a: str, b: str) -> float:
     if not ta or not tb:
         return 0.0
     return round(len(ta & tb) / len(ta | tb), 2)
+
+
+def _audit(cur, user: dict, action: str, entity_type: str, entity_id: int, details: dict) -> None:
+    cur.execute(
+        "INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details_json) VALUES (%s, 'admin', %s, %s, %s, %s)",
+        (user["id"], action, entity_type, entity_id, json.dumps(details, default=str)),
+    )
+
+
+def _refresh_product_facets(cur, product: dict) -> None:
+    """Re-derive this product's facet rows after name/tags/specs/category/active
+    changes; mirrors rebuild_product_facets() for a single product."""
+    cur.execute("DELETE FROM product_facets WHERE master_product_id = %s", (product["id"],))
+    if not product["is_active"]:
+        return
+    cur.execute("SELECT slug FROM categories WHERE id = %s", (product["category_id"],))
+    row = cur.fetchone()
+    specs = product["specifications_json"] if isinstance(product["specifications_json"], dict) else {}
+    derived = derive_facets(product["name"], product["tags"], specs, row["slug"] if row else "")
+    for ftype, values in derived.items():
+        for value in sorted(values):
+            cur.execute(
+                "INSERT INTO product_facets (master_product_id, facet_type, facet_value) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                (product["id"], ftype, value),
+            )
 
 
 @router.get("/dashboard")
@@ -92,42 +154,65 @@ def admin_taxonomy(user: dict = Depends(require_role("admin"))):
             }
 
 
+def _product_where(
+    q: Optional[str],
+    pet_type_id: Optional[int],
+    category_id: Optional[int],
+    subcategory_id: Optional[int],
+    brand_id: Optional[int],
+    status: Optional[str],
+    exclude: Optional[str] = None,
+) -> tuple[str, list]:
+    """Shared WHERE builder for admin product queries. `exclude` drops one
+    dimension so filter-option counts are disjunctive (each facet counted with
+    all *other* filters applied)."""
+    where = ["TRUE"]
+    params: list = []
+    if q:
+        where.append(
+            "(mp.name ILIKE %s OR b.name ILIKE %s OR mp.slug ILIKE %s OR EXISTS ("
+            "SELECT 1 FROM product_variants v WHERE v.master_product_id = mp.id AND v.sku ILIKE %s))"
+        )
+        like = f"%{q}%"
+        params.extend([like, like, like, like])
+    if pet_type_id and exclude != "pet":
+        where.append("mp.pet_type_id = %s")
+        params.append(pet_type_id)
+    if category_id and exclude != "cat":
+        where.append("mp.category_id = %s")
+        params.append(category_id)
+    if subcategory_id and exclude != "sub":
+        where.append("mp.subcategory_id = %s")
+        params.append(subcategory_id)
+    if brand_id and exclude != "brand":
+        where.append("mp.brand_id = %s")
+        params.append(brand_id)
+    if status == "active" and exclude != "status":
+        where.append("mp.is_active = TRUE")
+    elif status == "inactive" and exclude != "status":
+        where.append("mp.is_active = FALSE")
+    return " AND ".join(where), params
+
+
 @router.get("/products")
 def admin_products(
     q: Optional[str] = None,
     pet_type_id: Optional[int] = None,
     category_id: Optional[int] = None,
+    subcategory_id: Optional[int] = None,
     brand_id: Optional[int] = None,
     status: Optional[str] = None,
+    sort: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(15, ge=1, le=100),
     user: dict = Depends(require_role("admin")),
 ):
+    if sort == "recent":
+        ensure_catalog_audit_schema()
+    order_sql = "mp.updated_at DESC NULLS LAST" if sort == "recent" else "mp.created_at DESC"
     with get_db() as conn:
         with conn.cursor() as cur:
-            where = ["TRUE"]
-            params: list = []
-            if q:
-                where.append(
-                    "(mp.name ILIKE %s OR b.name ILIKE %s OR mp.slug ILIKE %s OR EXISTS ("
-                    "SELECT 1 FROM product_variants v WHERE v.master_product_id = mp.id AND v.sku ILIKE %s))"
-                )
-                like = f"%{q}%"
-                params.extend([like, like, like, like])
-            if pet_type_id:
-                where.append("mp.pet_type_id = %s")
-                params.append(pet_type_id)
-            if category_id:
-                where.append("mp.category_id = %s")
-                params.append(category_id)
-            if brand_id:
-                where.append("mp.brand_id = %s")
-                params.append(brand_id)
-            if status == "active":
-                where.append("mp.is_active = TRUE")
-            elif status == "inactive":
-                where.append("mp.is_active = FALSE")
-            where_sql = " AND ".join(where)
+            where_sql, params = _product_where(q, pet_type_id, category_id, subcategory_id, brand_id, status)
 
             cur.execute(
                 f"""
@@ -147,7 +232,7 @@ def admin_products(
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
                 WHERE {where_sql}
-                ORDER BY mp.created_at DESC
+                ORDER BY {order_sql}
                 LIMIT %s OFFSET %s
                 """,
                 [*params, page_size, (page - 1) * page_size],
@@ -167,6 +252,496 @@ def admin_products(
                 )
                 p["variants"] = cur.fetchall()
             return {"products": products, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/products/filter-options")
+def admin_product_filter_options(
+    q: Optional[str] = None,
+    pet_type_id: Optional[int] = None,
+    category_id: Optional[int] = None,
+    subcategory_id: Optional[int] = None,
+    brand_id: Optional[int] = None,
+    status: Optional[str] = None,
+    user: dict = Depends(require_role("admin")),
+):
+    """Disjunctive filter options for the master catalog list: each dimension's
+    options are counted with all *other* filters applied, so picking a pet type
+    shrinks the category/brand lists to values that actually have products."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            def counts(group_col: str, exclude: str) -> dict:
+                where_sql, params = _product_where(
+                    q, pet_type_id, category_id, subcategory_id, brand_id, status, exclude=exclude
+                )
+                cur.execute(
+                    f"""
+                    SELECT mp.{group_col} AS id, COUNT(*) AS cnt
+                    FROM master_products mp
+                    JOIN brands b ON b.id = mp.brand_id
+                    WHERE {where_sql} AND mp.{group_col} IS NOT NULL
+                    GROUP BY mp.{group_col}
+                    """,
+                    params,
+                )
+                return {r["id"]: r["cnt"] for r in cur.fetchall()}
+
+            pet_counts = counts("pet_type_id", "pet")
+            cat_counts = counts("category_id", "cat")
+            sub_counts = counts("subcategory_id", "sub")
+            brand_counts = counts("brand_id", "brand")
+
+            where_sql, params = _product_where(
+                q, pet_type_id, category_id, subcategory_id, brand_id, status, exclude="status"
+            )
+            cur.execute(
+                f"""
+                SELECT mp.is_active, COUNT(*) AS cnt
+                FROM master_products mp
+                JOIN brands b ON b.id = mp.brand_id
+                WHERE {where_sql}
+                GROUP BY mp.is_active
+                """,
+                params,
+            )
+            status_counts = {bool(r["is_active"]): r["cnt"] for r in cur.fetchall()}
+
+            cur.execute("SELECT id, name FROM pet_types ORDER BY display_order")
+            pet_types = [{**r, "count": pet_counts.get(r["id"], 0)} for r in cur.fetchall()]
+            cur.execute("SELECT id, name, pet_type_id FROM categories ORDER BY display_order")
+            categories = [{**r, "count": cat_counts.get(r["id"], 0)} for r in cur.fetchall()]
+            cur.execute("SELECT id, name, category_id FROM subcategories ORDER BY name")
+            subcategories = [{**r, "count": sub_counts.get(r["id"], 0)} for r in cur.fetchall()]
+            cur.execute("SELECT id, name FROM brands ORDER BY name")
+            brands = [{**r, "count": brand_counts.get(r["id"], 0)} for r in cur.fetchall()]
+
+            return {
+                "pet_types": pet_types,
+                "categories": categories,
+                "subcategories": subcategories,
+                "brands": brands,
+                "statuses": [
+                    {"value": "active", "label": "Active", "count": status_counts.get(True, 0)},
+                    {"value": "inactive", "label": "Inactive", "count": status_counts.get(False, 0)},
+                ],
+            }
+
+
+@router.get("/products/recently-updated")
+def admin_recently_updated_products(
+    limit: int = Query(20, ge=1, le=100),
+    user: dict = Depends(require_role("admin")),
+):
+    """Products whose row (or one of their variants) was touched after creation.
+    `updated_by` resolves to the admin's latest audit row when its timestamp
+    matches the write; bot/seed writes have no audit row → null → 'catalog sync'."""
+    ensure_catalog_audit_schema()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT mp.id, mp.name, mp.slug, mp.image_url, mp.is_active, mp.created_at,
+                       GREATEST(mp.updated_at, COALESCE(v.max_updated, mp.updated_at)) AS updated_at
+                FROM master_products mp
+                LEFT JOIN LATERAL (
+                    SELECT MAX(pv.updated_at) AS max_updated
+                    FROM product_variants pv WHERE pv.master_product_id = mp.id
+                ) v ON TRUE
+                WHERE GREATEST(mp.updated_at, COALESCE(v.max_updated, mp.updated_at))
+                      > mp.created_at + INTERVAL '1 second'
+                ORDER BY updated_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            products = cur.fetchall()
+            if not products:
+                return {"products": []}
+            ids = [p["id"] for p in products]
+            cur.execute(
+                """
+                SELECT DISTINCT ON (al.entity_id)
+                       al.entity_id, al.action, al.details_json, al.created_at,
+                       u.full_name AS actor_name, u.email AS actor_email
+                FROM audit_logs al
+                LEFT JOIN users u ON u.id = al.actor_user_id
+                WHERE al.entity_type = 'master_product' AND al.entity_id = ANY(%s)
+                ORDER BY al.entity_id, al.created_at DESC
+                """,
+                (ids,),
+            )
+            audits = {r["entity_id"]: r for r in cur.fetchall()}
+            for p in products:
+                audit = audits.get(p["id"])
+                close = audit and abs(audit["created_at"] - p["updated_at"]) < timedelta(seconds=90)
+                p["updated_by"] = (
+                    {
+                        "name": audit["actor_name"],
+                        "email": audit["actor_email"],
+                        "action": audit["action"],
+                        "details": audit["details_json"],
+                        "at": audit["created_at"],
+                    }
+                    if close
+                    else None
+                )
+            return {"products": products}
+
+
+@router.get("/products/{product_id}")
+def admin_product_detail(product_id: int, user: dict = Depends(require_role("admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT mp.*, b.name AS brand_name, pt.name AS pet_type_name,
+                       c.name AS category_name, sc.name AS subcategory_name
+                FROM master_products mp
+                LEFT JOIN brands b ON b.id = mp.brand_id
+                LEFT JOIN pet_types pt ON pt.id = mp.pet_type_id
+                LEFT JOIN categories c ON c.id = mp.category_id
+                LEFT JOIN subcategories sc ON sc.id = mp.subcategory_id
+                WHERE mp.id = %s
+                """,
+                (product_id,),
+            )
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Product not found")
+            cur.execute(
+                """
+                SELECT pv.*, COUNT(sl.id) AS total_listings,
+                       COUNT(sl.id) FILTER (WHERE sl.is_active) AS active_shops
+                FROM product_variants pv
+                LEFT JOIN shop_listings sl ON sl.variant_id = pv.id
+                WHERE pv.master_product_id = %s
+                GROUP BY pv.id
+                ORDER BY pv.weight_grams ASC
+                """,
+                (product_id,),
+            )
+            product["variants"] = cur.fetchall()
+            cur.execute(
+                "SELECT * FROM product_images WHERE master_product_id = %s ORDER BY sort_order, id",
+                (product_id,),
+            )
+            product["images"] = cur.fetchall()
+            ensure_product_facet_schema()
+            cur.execute(
+                "SELECT facet_type, facet_value FROM product_facets WHERE master_product_id = %s ORDER BY facet_type, facet_value",
+                (product_id,),
+            )
+            facets: dict = {}
+            for r in cur.fetchall():
+                facets.setdefault(r["facet_type"], []).append(r["facet_value"])
+            product["facets"] = facets
+            return {"product": product}
+
+
+class UpdateMasterProductRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    image_url: Optional[str] = None
+    brand_id: Optional[int] = None
+    pet_type_id: Optional[int] = None
+    category_id: Optional[int] = None
+    subcategory_id: Optional[int] = None
+    tags: Optional[list[str]] = None
+    specifications_json: Optional[dict] = None
+    is_featured: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+_EDITABLE_PRODUCT_FIELDS = (
+    "name", "description", "image_url", "brand_id", "pet_type_id", "category_id",
+    "subcategory_id", "tags", "specifications_json", "is_featured", "is_active",
+)
+
+
+@router.patch("/products/{product_id}")
+def update_master_product(
+    product_id: int,
+    body: UpdateMasterProductRequest,
+    user: dict = Depends(require_role("admin")),
+):
+    updates = body.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM master_products WHERE id = %s FOR UPDATE", (product_id,))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Product not found")
+
+            pet_id = updates.get("pet_type_id", existing["pet_type_id"])
+            cat_id = updates.get("category_id", existing["category_id"])
+            sub_id = updates.get("subcategory_id", existing["subcategory_id"])
+
+            for required in ("name", "description", "image_url"):
+                if required in updates and not (updates[required] or "").strip():
+                    raise HTTPException(status_code=400, detail=f"{required} cannot be empty")
+            if "pet_type_id" in updates and updates["pet_type_id"] is not None:
+                cur.execute("SELECT id FROM pet_types WHERE id = %s", (updates["pet_type_id"],))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=400, detail="Pet type not found")
+            if "brand_id" in updates and updates["brand_id"] is not None:
+                cur.execute("SELECT id FROM brands WHERE id = %s", (updates["brand_id"],))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=400, detail="Brand not found")
+            if cat_id is not None:
+                cur.execute("SELECT pet_type_id FROM categories WHERE id = %s", (cat_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(status_code=400, detail="Category not found")
+                if pet_id is not None and row["pet_type_id"] is not None and row["pet_type_id"] != pet_id:
+                    raise HTTPException(status_code=400, detail="Category does not belong to the selected pet type")
+            if sub_id is not None:
+                cur.execute("SELECT category_id FROM subcategories WHERE id = %s", (sub_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(status_code=400, detail="Subcategory not found")
+                if cat_id is not None and row["category_id"] != cat_id:
+                    raise HTTPException(status_code=400, detail="Subcategory does not belong to the selected category")
+
+            set_parts: list = []
+            params: list = []
+            changed: dict = {}
+            for field in _EDITABLE_PRODUCT_FIELDS:
+                if field not in updates:
+                    continue
+                value = updates[field]
+                if field == "name":
+                    value = value.strip()
+                if field == "specifications_json" and value is not None and not isinstance(value, dict):
+                    raise HTTPException(status_code=400, detail="specifications_json must be an object")
+                if existing[field] != value:
+                    changed[field] = {"from": existing[field], "to": value}
+                set_parts.append(f"{field} = %s")
+                params.append(json.dumps(value) if field == "specifications_json" else value)
+
+            if not set_parts:
+                raise HTTPException(status_code=400, detail="No fields to update")
+            params.append(product_id)
+            cur.execute(
+                f"UPDATE master_products SET {', '.join(set_parts)} WHERE id = %s RETURNING *",
+                params,
+            )
+            updated = cur.fetchone()
+
+            if any(k in updates for k in ("name", "tags", "specifications_json", "category_id", "is_active")):
+                ensure_product_facet_schema()
+                _refresh_product_facets(cur, updated)
+            _audit(cur, user, "master_product_updated", "master_product", product_id,
+                   {"name": updated["name"], "changed": changed})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"product": updated}
+
+
+class UpdateVariantRequest(BaseModel):
+    sku: Optional[str] = None
+    label: Optional[str] = None
+    weight_grams: Optional[int] = None
+    mrp_inr: Optional[float] = None
+    is_active: Optional[bool] = None
+
+
+@router.patch("/variants/{variant_id}")
+def update_product_variant(
+    variant_id: int,
+    body: UpdateVariantRequest,
+    user: dict = Depends(require_role("admin")),
+):
+    updates = body.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM product_variants WHERE id = %s FOR UPDATE", (variant_id,))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Variant not found")
+
+            if "sku" in updates:
+                sku = (updates["sku"] or "").strip().upper()
+                if not sku:
+                    raise HTTPException(status_code=400, detail="SKU cannot be empty")
+                cur.execute("SELECT id FROM product_variants WHERE sku = %s AND id <> %s", (sku, variant_id))
+                if cur.fetchone():
+                    raise HTTPException(status_code=409, detail=f"SKU {sku} is already used by another variant")
+                updates["sku"] = sku
+            if "label" in updates and not (updates["label"] or "").strip():
+                raise HTTPException(status_code=400, detail="Label cannot be empty")
+            if "weight_grams" in updates and (updates["weight_grams"] is None or updates["weight_grams"] < 0):
+                raise HTTPException(status_code=400, detail="Weight cannot be negative")
+            if "mrp_inr" in updates and (updates["mrp_inr"] is None or updates["mrp_inr"] <= 0):
+                raise HTTPException(status_code=400, detail="MRP must be greater than 0")
+
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM shop_listings WHERE variant_id = %s AND is_active = TRUE",
+                (variant_id,),
+            )
+            active_listings = cur.fetchone()["cnt"]
+
+            set_parts: list = []
+            params: list = []
+            changed: dict = {}
+            for field in ("sku", "label", "weight_grams", "mrp_inr", "is_active"):
+                if field not in updates:
+                    continue
+                value = updates[field].strip() if field == "label" else updates[field]
+                same = float(existing[field]) == float(value) if field == "mrp_inr" else existing[field] == value
+                if not same:
+                    changed[field] = {"from": existing[field], "to": value}
+                set_parts.append(f"{field} = %s")
+                params.append(value)
+            params.append(variant_id)
+            cur.execute(
+                f"UPDATE product_variants SET {', '.join(set_parts)} WHERE id = %s RETURNING *",
+                params,
+            )
+            updated = cur.fetchone()
+            _audit(cur, user, "variant_updated", "master_product", existing["master_product_id"],
+                   {"variant_id": variant_id, "sku": updated["sku"], "changed": changed})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"variant": updated, "active_listings": active_listings}
+
+
+class AddProductImageRequest(BaseModel):
+    image_url: str
+    alt_text: str = ""
+    is_primary: bool = False
+
+
+@router.post("/products/{product_id}/images")
+def add_product_image(
+    product_id: int,
+    body: AddProductImageRequest,
+    user: dict = Depends(require_role("admin")),
+):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM master_products WHERE id = %s", (product_id,))
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Product not found")
+            if body.is_primary:
+                cur.execute(
+                    "UPDATE product_images SET is_primary = FALSE WHERE master_product_id = %s",
+                    (product_id,),
+                )
+            cur.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM product_images WHERE master_product_id = %s",
+                (product_id,),
+            )
+            sort_order = cur.fetchone()["next"]
+            cur.execute(
+                """
+                INSERT INTO product_images (master_product_id, image_url, alt_text, is_primary, sort_order)
+                VALUES (%s, %s, %s, %s, %s) RETURNING *
+                """,
+                (product_id, body.image_url, body.alt_text, body.is_primary, sort_order),
+            )
+            image = cur.fetchone()
+            if body.is_primary:
+                cur.execute(
+                    "UPDATE master_products SET image_url = %s WHERE id = %s",
+                    (body.image_url, product_id),
+                )
+            _audit(cur, user, "product_image_added", "master_product", product_id,
+                   {"name": product["name"], "image_id": image["id"], "is_primary": body.is_primary})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"image": image}
+
+
+class UpdateProductImageRequest(BaseModel):
+    image_url: Optional[str] = None
+    alt_text: Optional[str] = None
+    is_primary: Optional[bool] = None
+    sort_order: Optional[int] = None
+
+
+@router.patch("/images/{image_id}")
+def update_product_image(
+    image_id: int,
+    body: UpdateProductImageRequest,
+    user: dict = Depends(require_role("admin")),
+):
+    updates = body.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM product_images WHERE id = %s FOR UPDATE", (image_id,))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Image not found")
+            if updates.get("is_primary"):
+                cur.execute(
+                    "UPDATE product_images SET is_primary = FALSE WHERE master_product_id = %s AND id <> %s",
+                    (existing["master_product_id"], image_id),
+                )
+            set_parts: list = []
+            params: list = []
+            for field in ("image_url", "alt_text", "is_primary", "sort_order"):
+                if field not in updates:
+                    continue
+                set_parts.append(f"{field} = %s")
+                params.append(updates[field])
+            params.append(image_id)
+            cur.execute(
+                f"UPDATE product_images SET {', '.join(set_parts)} WHERE id = %s RETURNING *",
+                params,
+            )
+            image = cur.fetchone()
+            if image["is_primary"]:
+                cur.execute(
+                    "UPDATE master_products SET image_url = %s WHERE id = %s",
+                    (image["image_url"], existing["master_product_id"]),
+                )
+            _audit(cur, user, "product_image_updated", "master_product", existing["master_product_id"],
+                   {"image_id": image_id, "changed": {k: updates[k] for k in updates}})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"image": image}
+
+
+@router.delete("/images/{image_id}")
+def delete_product_image(image_id: int, user: dict = Depends(require_role("admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM product_images WHERE id = %s RETURNING id, master_product_id, is_primary",
+                (image_id,),
+            )
+            deleted = cur.fetchone()
+            if not deleted:
+                raise HTTPException(status_code=404, detail="Image not found")
+            if deleted["is_primary"]:
+                cur.execute(
+                    """
+                    SELECT image_url FROM product_images
+                    WHERE master_product_id = %s ORDER BY sort_order, id LIMIT 1
+                    """,
+                    (deleted["master_product_id"],),
+                )
+                row = cur.fetchone()
+                if row:
+                    cur.execute(
+                        "UPDATE product_images SET is_primary = TRUE WHERE master_product_id = %s AND image_url = %s",
+                        (deleted["master_product_id"], row["image_url"]),
+                    )
+                    cur.execute(
+                        "UPDATE master_products SET image_url = %s WHERE id = %s",
+                        (row["image_url"], deleted["master_product_id"]),
+                    )
+            _audit(cur, user, "product_image_deleted", "master_product", deleted["master_product_id"],
+                   {"image_id": image_id, "was_primary": deleted["is_primary"]})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"deleted": deleted["id"]}
 
 
 class CreateMasterProductRequest(BaseModel):
@@ -207,11 +782,12 @@ def create_master_product(body: CreateMasterProductRequest, user: dict = Depends
                 (product["id"], body.variant_sku.upper(), body.variant_label, body.variant_weight_grams, body.variant_mrp_inr),
             )
             variant = cur.fetchone()
-            cur.execute(
-                "INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details_json) VALUES (%s, 'admin', 'master_product_created', 'master_product', %s, %s)",
-                (user["id"], product["id"], json.dumps({"name": body.name, "sku": variant["sku"]})),
-            )
+            ensure_product_facet_schema()
+            _refresh_product_facets(cur, product)
+            _audit(cur, user, "master_product_created", "master_product", product["id"],
+                   {"name": body.name, "sku": variant["sku"]})
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             return {"product": product, "variant": variant}
 
 
@@ -232,7 +808,138 @@ def add_product_variant(product_id: int, body: CreateVariantRequest, user: dict 
             )
             variant = cur.fetchone()
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             return {"variant": variant}
+
+
+# ---------------------------------------------------------------------------
+# Seed catalog review: surface low-confidence master products per category
+# ---------------------------------------------------------------------------
+@router.get("/catalog/review")
+def admin_catalog_review(user: dict = Depends(require_role("admin"))):
+    """Per pet-type/category rollup of uploaded master products and the ones
+    still flagged for human review (non-empty _low_confidence or missing image)."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT mp.id, mp.name, mp.slug, mp.image_url, mp.is_active,
+                       mp.specifications_json -> '_low_confidence' AS low_confidence,
+                       mp.specifications_json ->> '_verified_on' AS verified_on,
+                       b.name AS brand_name,
+                       pt.id AS pet_type_id, pt.name AS pet_type_name, pt.slug AS pet_type_slug,
+                       c.id AS category_id, c.name AS category_name, c.slug AS category_slug,
+                       (SELECT COUNT(*) FROM product_variants pv WHERE pv.master_product_id = mp.id) AS variant_count
+                FROM master_products mp
+                JOIN brands b ON b.id = mp.brand_id
+                JOIN pet_types pt ON pt.id = mp.pet_type_id
+                JOIN categories c ON c.id = mp.category_id
+                ORDER BY pt.display_order, c.display_order, mp.name
+                """
+            )
+            rows = cur.fetchall()
+
+    pet_types: dict = {}
+    totals = {"products": 0, "needs_review": 0}
+    for r in rows:
+        pt = pet_types.setdefault(
+            r["pet_type_id"],
+            {
+                "pet_type_id": r["pet_type_id"],
+                "pet_type_name": r["pet_type_name"],
+                "pet_type_slug": r["pet_type_slug"],
+                "total_products": 0,
+                "needs_review": 0,
+                "categories": {},
+            },
+        )
+        cat = pt["categories"].setdefault(
+            r["category_id"],
+            {
+                "category_id": r["category_id"],
+                "category_name": r["category_name"],
+                "category_slug": r["category_slug"],
+                "total_products": 0,
+                "needs_review": 0,
+                "flagged_products": [],
+            },
+        )
+        low_conf = r["low_confidence"] if isinstance(r["low_confidence"], list) else []
+        has_image = bool((r["image_url"] or "").strip())
+        needs_review = bool(low_conf) or not has_image
+
+        pt["total_products"] += 1
+        cat["total_products"] += 1
+        totals["products"] += 1
+        if needs_review:
+            pt["needs_review"] += 1
+            cat["needs_review"] += 1
+            totals["needs_review"] += 1
+            cat["flagged_products"].append(
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "slug": r["slug"],
+                    "brand_name": r["brand_name"],
+                    "category_slug": r["category_slug"],
+                    "has_image": has_image,
+                    "image_url": r["image_url"],
+                    "low_confidence_fields": low_conf,
+                    "verified_on": r["verified_on"],
+                    "variant_count": r["variant_count"],
+                    "is_active": r["is_active"],
+                }
+            )
+
+    for pt in pet_types.values():
+        pt["categories"] = list(pt["categories"].values())
+
+    return {"pet_types": list(pet_types.values()), "totals": totals}
+
+
+@router.post("/products/{product_id}/approve")
+def approve_master_product(product_id: int, user: dict = Depends(require_role("admin"))):
+    """Human approval of a seeded product: clears the _low_confidence/_verified_on markers."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE master_products
+                SET specifications_json = COALESCE(specifications_json, '{}'::jsonb) - '_low_confidence' - '_verified_on'
+                WHERE id = %s
+                RETURNING id, name, slug, is_active
+                """,
+                (product_id,),
+            )
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Product not found")
+            _audit(cur, user, "master_product_approved", "master_product", product_id,
+                   {"name": product["name"], "slug": product["slug"]})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"product": product}
+
+
+@router.post("/products/{product_id}/deactivate")
+def deactivate_master_product(product_id: int, user: dict = Depends(require_role("admin"))):
+    """Hide a flagged product from the catalog (is_active = FALSE)."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE master_products SET is_active = FALSE WHERE id = %s RETURNING *",
+                (product_id,),
+            )
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Product not found")
+            ensure_product_facet_schema()
+            _refresh_product_facets(cur, product)
+            _audit(cur, user, "master_product_deactivated", "master_product", product_id,
+                   {"name": product["name"], "slug": product["slug"]})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"product": product}
 
 
 @router.get("/shops")

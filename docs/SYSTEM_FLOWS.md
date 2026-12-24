@@ -664,6 +664,27 @@ price_on_request, duration_label, is_active)`. `service_type` includes
 - `GET /taxonomy` — pet_types, categories, subcategories, attributes, brands.
 - `GET/POST /products`, `POST /products/{id}/variants` — create master
   products (slug collision → `…-{weight}g`) and variants; audit-logged.
+  `GET /products` also accepts `subcategory_id` and `sort=recent`
+  (`updated_at DESC`; needs migration 006, lazily ensured).
+- `GET /products/filter-options` — disjunctive filter counts for the
+  catalog list: each dimension (pet, category, subcategory, brand, status)
+  is counted with all *other* filters applied, so selections shrink the
+  remaining dropdowns to values that actually return products.
+- `GET /products/recently-updated` — products touched after creation
+  (product or variant `updated_at`; triggers from migration 006 catch all
+  writers incl. the catalog bot). `updated_by` resolves to the admin's
+  audit row when its timestamp matches, else null → "catalog sync".
+- `GET /products/{id}` — full detail: all product fields, variants with
+  listing counts, `product_images`, derived `product_facets`.
+- `PATCH /products/{id}` — field-level edits (name, description, image,
+  brand/pet/category/subcategory FKs validated, tags, specifications_json,
+  is_featured, is_active). Re-derives facets, invalidates the `storefront:`
+  cache prefix, audit-logs a changed-field diff.
+- `PATCH /variants/{id}` — sku (409 on collision), label, weight_grams,
+  mrp_inr, is_active; response includes `active_listings` for warnings.
+- `POST /products/{id}/images`, `PATCH/DELETE /images/{id}` — gallery
+  management; `is_primary` syncs `master_products.image_url`, deleting a
+  primary promotes the next image.
 - `GET /shops`, `PATCH /shops/{id}/status` —
   `pending|approved|suspended`; audit-logged.
 - `GET /orders` — global order list.
