@@ -2,13 +2,14 @@ import json
 import re
 from datetime import timedelta
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Form
 from pydantic import BaseModel
 from app.db import get_db
 from app.auth import require_role
 from app.cache import cache
 from app.services import delivery_config as dc
 from app.services.product_facets import derive_facets, ensure_product_facet_schema
+from app.storage import delete_from_supabase_storage, upload_to_supabase_storage
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -161,6 +162,7 @@ def _product_where(
     subcategory_id: Optional[int],
     brand_id: Optional[int],
     status: Optional[str],
+    needs_review: Optional[bool] = None,
     exclude: Optional[str] = None,
 ) -> tuple[str, list]:
     """Shared WHERE builder for admin product queries. `exclude` drops one
@@ -191,6 +193,11 @@ def _product_where(
         where.append("mp.is_active = TRUE")
     elif status == "inactive" and exclude != "status":
         where.append("mp.is_active = FALSE")
+    if needs_review:
+        where.append(
+            "(COALESCE(jsonb_array_length(mp.specifications_json -> '_low_confidence'), 0) > 0"
+            " OR COALESCE(mp.image_url, '') = '')"
+        )
     return " AND ".join(where), params
 
 
@@ -202,6 +209,7 @@ def admin_products(
     subcategory_id: Optional[int] = None,
     brand_id: Optional[int] = None,
     status: Optional[str] = None,
+    needs_review: Optional[bool] = None,
     sort: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(15, ge=1, le=100),
@@ -212,7 +220,9 @@ def admin_products(
     order_sql = "mp.updated_at DESC NULLS LAST" if sort == "recent" else "mp.created_at DESC"
     with get_db() as conn:
         with conn.cursor() as cur:
-            where_sql, params = _product_where(q, pet_type_id, category_id, subcategory_id, brand_id, status)
+            where_sql, params = _product_where(
+                q, pet_type_id, category_id, subcategory_id, brand_id, status, needs_review
+            )
 
             cur.execute(
                 f"""
@@ -226,7 +236,8 @@ def admin_products(
             total = cur.fetchone()["cnt"]
             cur.execute(
                 f"""
-                SELECT mp.*, b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name
+                SELECT mp.*, b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name,
+                       mp.specifications_json -> '_low_confidence' AS low_confidence
                 FROM master_products mp
                 JOIN brands b ON b.id = mp.brand_id
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
@@ -239,6 +250,7 @@ def admin_products(
             )
             products = cur.fetchall()
             for p in products:
+                p["needs_review"] = bool(p["low_confidence"]) or not (p["image_url"] or "").strip()
                 cur.execute(
                     """
                     SELECT pv.*, COUNT(sl.id) AS active_shops
@@ -262,6 +274,7 @@ def admin_product_filter_options(
     subcategory_id: Optional[int] = None,
     brand_id: Optional[int] = None,
     status: Optional[str] = None,
+    needs_review: Optional[bool] = None,
     user: dict = Depends(require_role("admin")),
 ):
     """Disjunctive filter options for the master catalog list: each dimension's
@@ -271,7 +284,7 @@ def admin_product_filter_options(
         with conn.cursor() as cur:
             def counts(group_col: str, exclude: str) -> dict:
                 where_sql, params = _product_where(
-                    q, pet_type_id, category_id, subcategory_id, brand_id, status, exclude=exclude
+                    q, pet_type_id, category_id, subcategory_id, brand_id, status, needs_review, exclude=exclude
                 )
                 cur.execute(
                     f"""
@@ -291,7 +304,7 @@ def admin_product_filter_options(
             brand_counts = counts("brand_id", "brand")
 
             where_sql, params = _product_where(
-                q, pet_type_id, category_id, subcategory_id, brand_id, status, exclude="status"
+                q, pet_type_id, category_id, subcategory_id, brand_id, status, needs_review, exclude="status"
             )
             cur.execute(
                 f"""
@@ -656,6 +669,66 @@ def add_product_image(
             return {"image": image}
 
 
+@router.post("/products/{product_id}/image-upload")
+async def upload_product_image(
+    product_id: int,
+    file: UploadFile = File(...),
+    is_primary: bool = Form(False),
+    user: dict = Depends(require_role("admin")),
+):
+    """Direct file upload (drag & drop in the product editor): pushes bytes to
+    Supabase Storage and registers them as a product_images row."""
+    file_bytes = await file.read()
+    if not file_bytes or len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image must be between 1 byte and 10 MB")
+    content_type = file.content_type or ""
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Only image files are allowed")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM master_products WHERE id = %s", (product_id,))
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Product not found")
+            try:
+                uploaded = upload_to_supabase_storage(
+                    file_bytes=file_bytes,
+                    filename=file.filename or f"product-{product_id}",
+                    content_type=content_type,
+                    folder=f"products/{product_id}",
+                )
+            except RuntimeError as e:
+                raise HTTPException(status_code=502, detail=str(e))
+            if is_primary:
+                cur.execute(
+                    "UPDATE product_images SET is_primary = FALSE WHERE master_product_id = %s",
+                    (product_id,),
+                )
+            cur.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM product_images WHERE master_product_id = %s",
+                (product_id,),
+            )
+            sort_order = cur.fetchone()["next"]
+            cur.execute(
+                """
+                INSERT INTO product_images (master_product_id, image_url, alt_text, is_primary, sort_order)
+                VALUES (%s, %s, %s, %s, %s) RETURNING *
+                """,
+                (product_id, uploaded["url"], file.filename or "", is_primary, sort_order),
+            )
+            image = cur.fetchone()
+            if is_primary:
+                cur.execute(
+                    "UPDATE master_products SET image_url = %s WHERE id = %s",
+                    (uploaded["url"], product_id),
+                )
+            _audit(cur, user, "product_image_uploaded", "master_product", product_id,
+                   {"name": product["name"], "image_id": image["id"], "is_primary": is_primary})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"image": image, "url": uploaded["url"]}
+
+
 class UpdateProductImageRequest(BaseModel):
     image_url: Optional[str] = None
     alt_text: Optional[str] = None
@@ -713,7 +786,7 @@ def delete_product_image(image_id: int, user: dict = Depends(require_role("admin
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "DELETE FROM product_images WHERE id = %s RETURNING id, master_product_id, is_primary",
+                "DELETE FROM product_images WHERE id = %s RETURNING id, master_product_id, is_primary, image_url",
                 (image_id,),
             )
             deleted = cur.fetchone()
@@ -741,7 +814,8 @@ def delete_product_image(image_id: int, user: dict = Depends(require_role("admin
                    {"image_id": image_id, "was_primary": deleted["is_primary"]})
             conn.commit()
             cache.invalidate_prefix("storefront:")
-            return {"deleted": deleted["id"]}
+            storage_deleted = delete_from_supabase_storage(deleted["image_url"])
+            return {"deleted": deleted["id"], "storage_deleted": storage_deleted}
 
 
 class CreateMasterProductRequest(BaseModel):

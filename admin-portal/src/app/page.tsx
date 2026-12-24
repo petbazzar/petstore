@@ -118,6 +118,7 @@ export default function AdminPortalPage() {
   const [prodTotal, setProdTotal] = useState(0);
   const [prodQ, setProdQ] = useState("");
   const [prodSubId, setProdSubId] = useState<number | null>(null);
+  const [prodNeedsReview, setProdNeedsReview] = useState(false);
   const [prodSort, setProdSort] = useState<string>("newest");
   const [filterOpts, setFilterOpts] = useState<any>(null);
   const [recentUpdated, setRecentUpdated] = useState<any[]>([]);
@@ -156,9 +157,10 @@ export default function AdminPortalPage() {
     catId = prodCatId,
     subId = prodSubId,
     brandId = prodBrandId,
-    status = prodStatus
+    status = prodStatus,
+    needs = prodNeedsReview
   ) =>
-    `q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${subId ? `&subcategory_id=${subId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${status !== "all" ? `&status=${status}` : ""}`;
+    `q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${subId ? `&subcategory_id=${subId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${status !== "all" ? `&status=${status}` : ""}${needs ? "&needs_review=true" : ""}`;
 
   const fetchProducts = async (
     page = prodPage,
@@ -168,9 +170,10 @@ export default function AdminPortalPage() {
     subId = prodSubId,
     brandId = prodBrandId,
     status = prodStatus,
-    sort = prodSort
+    sort = prodSort,
+    needs = prodNeedsReview
   ) => {
-    const query = prodFilterQuery(q, petId, catId, subId, brandId, status);
+    const query = prodFilterQuery(q, petId, catId, subId, brandId, status, needs);
     const [res, opts] = await Promise.all([
       apiFetch(`/api/admin/products?${query}&sort=${sort}&page=${page}&page_size=${PAGE_SIZES.products}`),
       apiFetch(`/api/admin/products/filter-options?${query}`),
@@ -243,13 +246,13 @@ export default function AdminPortalPage() {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => {
       setProdPage(1);
-      fetchProducts(1, q, prodPetId, prodCatId, prodSubId, prodBrandId, prodStatus, prodSort);
+      fetchProducts(1, q, prodPetId, prodCatId, prodSubId, prodBrandId, prodStatus, prodSort, prodNeedsReview);
     }, 300);
   };
 
   const changeProdFilter = (
-    key: "pet" | "cat" | "sub" | "brand" | "status" | "sort",
-    value: number | string | null
+    key: "pet" | "cat" | "sub" | "brand" | "status" | "sort" | "needs",
+    value: number | string | boolean | null
   ) => {
     const petId = key === "pet" ? (value as number | null) : prodPetId;
     let catId = key === "cat" ? (value as number | null) : prodCatId;
@@ -257,6 +260,7 @@ export default function AdminPortalPage() {
     const brandId = key === "brand" ? (value as number | null) : prodBrandId;
     const status = key === "status" ? (value as string) : prodStatus;
     const sort = key === "sort" ? (value as string) : prodSort;
+    const needs = key === "needs" ? Boolean(value) : prodNeedsReview;
     if (key === "pet") {
       setProdPetId(petId);
       // Categories are pet-scoped: drop a category that no longer applies.
@@ -278,8 +282,9 @@ export default function AdminPortalPage() {
     if (key === "brand") setProdBrandId(brandId);
     if (key === "status") setProdStatus(status);
     if (key === "sort") setProdSort(sort);
+    if (key === "needs") setProdNeedsReview(needs);
     setProdPage(1);
-    fetchProducts(1, prodQ, petId, catId, subId, brandId, status, sort);
+    fetchProducts(1, prodQ, petId, catId, subId, brandId, status, sort, needs);
   };
 
   const clearProdFilters = () => {
@@ -290,8 +295,9 @@ export default function AdminPortalPage() {
     setProdBrandId(null);
     setProdStatus("all");
     setProdSort("newest");
+    setProdNeedsReview(false);
     setProdPage(1);
-    fetchProducts(1, "", null, null, null, null, "all", "newest");
+    fetchProducts(1, "", null, null, null, null, "all", "newest", false);
   };
 
   const goOrdPage = (p: number) => {
@@ -722,11 +728,23 @@ export default function AdminPortalPage() {
                   <select value={newBrandId} onChange={(e) => setNewBrandId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
                     {(taxonomy?.brands || []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
-                  <select value={newPetId} onChange={(e) => setNewPetId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
+                  <select
+                    value={newPetId}
+                    onChange={(e) => {
+                      const pid = Number(e.target.value);
+                      setNewPetId(pid);
+                      const first = (taxonomy?.categories || []).find((c: any) => c.pet_type_id === pid);
+                      if (first) setNewCatId(first.id);
+                    }}
+                    className="rounded-xl border px-3 py-2 text-sm"
+                    style={{ borderColor: "var(--pb-border)" }}
+                  >
                     {(taxonomy?.pet_types || []).map((pt: any) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
                   </select>
                   <select value={newCatId} onChange={(e) => setNewCatId(Number(e.target.value))} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }}>
-                    {(taxonomy?.categories || []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {(taxonomy?.categories || [])
+                      .filter((c: any) => c.pet_type_id === newPetId)
+                      .map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                   <input required placeholder="SKU (e.g. RC-LAB-3KG)" value={newSku} onChange={(e) => setNewSku(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <input required placeholder="Pack Variant (e.g. 3 kg)" value={newVarLabel} onChange={(e) => setNewVarLabel(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
@@ -868,7 +886,15 @@ export default function AdminPortalPage() {
                       <option value="newest">Newest first</option>
                       <option value="recent">Recently updated</option>
                     </select>
-                    {(prodQ || prodPetId || prodCatId || prodSubId || prodBrandId || prodStatus !== "all" || prodSort !== "newest") && (
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-700">
+                      <input
+                        type="checkbox"
+                        checked={prodNeedsReview}
+                        onChange={(e) => changeProdFilter("needs", e.target.checked)}
+                      />
+                      Needs review
+                    </label>
+                    {(prodQ || prodPetId || prodCatId || prodSubId || prodBrandId || prodStatus !== "all" || prodSort !== "newest" || prodNeedsReview) && (
                       <ActionButton
                         onClick={clearProdFilters}
                         className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
@@ -889,7 +915,14 @@ export default function AdminPortalPage() {
                         <Link href={`/products/${p.id}`} className="flex items-center gap-3 hover:opacity-80">
                           <img src={p.image_url} alt={p.name} className="h-12 w-12 rounded-xl object-cover" />
                           <div>
-                            <div className="text-sm font-bold underline-offset-2 hover:underline">{p.name}</div>
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-bold underline-offset-2 hover:underline">
+                              {p.name}
+                              {p.needs_review && (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700 no-underline">
+                                  Needs review{p.low_confidence?.length ? `: ${p.low_confidence.join(", ")}` : " (missing image)"}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                               {p.brand_name} &middot; {p.pet_type_name} &middot; {p.category_name}
                             </div>

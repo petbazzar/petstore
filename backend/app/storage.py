@@ -55,3 +55,33 @@ def upload_to_supabase_storage(
         "storage_path": storage_path,
         "bucket": STORAGE_BUCKET,
     }
+
+
+def delete_from_supabase_storage(public_url: str) -> bool:
+    """Best-effort delete of a storage object behind a public URL in our bucket.
+
+    Returns True when the object is gone (deleted or already missing). URLs that
+    do not point at this project's bucket (external/scraped images) return False
+    without issuing any request.
+    """
+    supa_url = (os.getenv("SUPABASE_URL") or SUPABASE_URL or "").rstrip("/")
+    supa_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or SUPABASE_SERVICE_ROLE_KEY or os.getenv("SUPABASE_PUBLISHABLE_KEY") or SUPABASE_PUBLISHABLE_KEY
+    if not supa_url or not supa_key or not public_url:
+        return False
+    prefix = f"{supa_url}/storage/v1/object/public/{STORAGE_BUCKET}/"
+    if not public_url.startswith(prefix):
+        return False
+    storage_path = public_url[len(prefix):]
+    endpoint = f"{supa_url}/storage/v1/object/{STORAGE_BUCKET}/{storage_path}"
+    req = urllib.request.Request(
+        endpoint,
+        method="DELETE",
+        headers={"apikey": supa_key, "Authorization": f"Bearer {supa_key}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status in (200, 204)
+    except urllib.error.HTTPError as e:
+        return e.code == 404
+    except Exception:
+        return False

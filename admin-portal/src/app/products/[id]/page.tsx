@@ -2,7 +2,7 @@
 
 import { ActionButton, ActionForm } from "@/components/ActionControls";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -15,10 +15,11 @@ import {
   ShieldCheck,
   Star,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { apiFetch, formatINR } from "@/lib/api";
+import { apiFetch, formatINR, API_BASE } from "@/lib/api";
 
 interface Variant {
   id: number;
@@ -146,6 +147,27 @@ export default function ProductDetailPage() {
     await load();
   };
 
+  const uploadImageFile = async (file: File, isPrimary: boolean) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("is_primary", String(isPrimary));
+    const token = typeof window !== "undefined" ? localStorage.getItem("pb_token") : null;
+    const res = await fetch(`${API_BASE}/api/admin/products/${productId}/image-upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      let detail = `Upload failed (${res.status})`;
+      try {
+        detail = (await res.json()).detail || detail;
+      } catch {}
+      throw new Error(detail);
+    }
+    showToast(isPrimary ? "Image uploaded and set as primary" : "Image uploaded");
+    await load();
+  };
+
   if (!isAdmin) {
     if (authLoading) {
       return (
@@ -172,6 +194,8 @@ export default function ProductDetailPage() {
 
   const specs = (product?.specifications_json || {}) as Record<string, any>;
   const lowConfidence: string[] = Array.isArray(specs._low_confidence) ? specs._low_confidence : [];
+  const missingImage = product ? !(product.image_url || "").trim() : false;
+  const needsReview = lowConfidence.length > 0 || missingImage;
 
   return (
     <div className="min-h-screen">
@@ -263,15 +287,16 @@ export default function ProductDetailPage() {
               </div>
             </div>
 
-            {lowConfidence.length > 0 && (
+            {needsReview && (
               <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                     <div>
-                      <div className="text-sm font-bold text-amber-800">Needs review</div>
+                      <div className="text-sm font-bold text-amber-800">Needs human review</div>
                       <div className="text-xs text-amber-700">
-                        Low-confidence fields: {lowConfidence.join(", ")}
+                        {lowConfidence.length > 0 && `Low-confidence fields: ${lowConfidence.join(", ")}`}
+                        {missingImage && `${lowConfidence.length > 0 ? " · " : ""}Missing product image`}
                         {specs._verified_on ? ` · verified on ${specs._verified_on}` : ""}
                       </div>
                     </div>
@@ -290,13 +315,13 @@ export default function ProductDetailPage() {
               </div>
             )}
 
-            <BasicInfoSection product={product} onSave={patchProduct} />
+            <BasicInfoSection product={product} onSave={patchProduct} onUpload={uploadImageFile} />
             <ClassificationSection product={product} taxonomy={taxonomy} onSave={patchProduct} />
             <TagsSection product={product} onSave={patchProduct} />
             <SpecsSection product={product} onSave={patchProduct} />
             <FacetsSection facets={product.facets} />
             <VariantsSection product={product} onPatchVariant={patchVariant} onChanged={load} />
-            <ImagesSection product={product} onChanged={load} />
+            <ImagesSection product={product} onChanged={load} onUpload={uploadImageFile} />
           </>
         )}
       </main>
@@ -304,12 +329,64 @@ export default function ProductDetailPage() {
   );
 }
 
+function ImageDropzone({
+  label,
+  onFile,
+}: {
+  label: string;
+  onFile: (file: File) => void;
+}) {
+  const [drag, setDrag] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDrag(true);
+      }}
+      onDragLeave={() => setDrag(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDrag(false);
+        const f = e.dataTransfer.files?.[0];
+        if (f) onFile(f);
+      }}
+      onClick={() => inputRef.current?.click()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") inputRef.current?.click();
+      }}
+      className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-4 text-xs font-semibold transition ${
+        drag ? "border-blue-400 bg-blue-50 text-blue-700" : ""
+      }`}
+      style={drag ? undefined : { borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}
+    >
+      <Upload className="h-4 w-4" />
+      {label}
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onFile(f);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
 function BasicInfoSection({
   product,
   onSave,
+  onUpload,
 }: {
   product: Product;
   onSave: (fields: Record<string, any>) => Promise<void>;
+  onUpload: (file: File, isPrimary: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState(product.name);
   const [description, setDescription] = useState(product.description);
@@ -349,6 +426,12 @@ function BasicInfoSection({
           </ActionButton>
         </div>
       </ActionForm>
+      <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
+        <ImageDropzone
+          label="Drag & drop an image or click to upload — sets the main image"
+          onFile={(f) => void onUpload(f, true)}
+        />
+      </div>
     </Section>
   );
 }
@@ -755,9 +838,11 @@ function VariantsSection({
 function ImagesSection({
   product,
   onChanged,
+  onUpload,
 }: {
   product: Product;
   onChanged: () => Promise<void>;
+  onUpload: (file: File, isPrimary: boolean) => Promise<void>;
 }) {
   const { showToast } = useApp();
   const [url, setUrl] = useState("");
@@ -812,6 +897,12 @@ function ImagesSection({
           ))}
         </div>
       )}
+      <div className="mt-4">
+        <ImageDropzone
+          label="Drag & drop an image or click to upload to gallery"
+          onFile={(f) => void onUpload(f, primary)}
+        />
+      </div>
       <ActionForm
         onSubmit={async () => {
           await apiFetch(`/api/admin/products/${product.id}/images`, {

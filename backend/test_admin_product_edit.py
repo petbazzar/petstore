@@ -64,6 +64,12 @@ class ProductWhereTests(unittest.TestCase):
         where, _ = admin._product_where(None, None, None, None, None, "active", exclude="status")
         self.assertNotIn("is_active", where)
 
+    def test_needs_review_clause(self):
+        where, params = admin._product_where(None, None, None, None, None, None, needs_review=True)
+        self.assertIn("_low_confidence", where)
+        self.assertIn("mp.image_url", where)
+        self.assertEqual(params, [])
+
     def test_no_filters(self):
         where, params = admin._product_where(None, None, None, None, None, None)
         self.assertEqual(where, "TRUE")
@@ -173,6 +179,35 @@ class ImageEndpointValidationTests(unittest.TestCase):
         with patch.object(admin, "get_db", db), self.assertRaises(HTTPException) as ctx:
             admin.add_product_image(10, admin.AddProductImageRequest(image_url="/a.jpg"), ADMIN)
         self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_upload_rejects_non_image(self):
+        import asyncio
+        import io
+
+        class FakeUpload:
+            filename = "doc.pdf"
+            content_type = "application/pdf"
+
+            async def read(self):
+                return b"pdf-bytes"
+
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(admin.upload_product_image(10, FakeUpload(), False, ADMIN))
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_upload_rejects_empty_file(self):
+        import asyncio
+
+        class FakeUpload:
+            filename = "a.jpg"
+            content_type = "image/jpeg"
+
+            async def read(self):
+                return b""
+
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(admin.upload_product_image(10, FakeUpload(), False, ADMIN))
+        self.assertEqual(ctx.exception.status_code, 400)
 
 
 @unittest.skipUnless(
