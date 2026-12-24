@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
 from app.config import (
-    JWT_SECRET, OTP_CHANNEL, OTP_TEST_ENABLED, RESEND_API_KEY, SMTP_FROM, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT,
+    JWT_SECRET, OTP_CHANNEL, OTP_TEST_ENABLED, OTP_TEST_UNIVERSAL_CODE, RESEND_API_KEY, SMTP_FROM, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT,
     SMTP_USERNAME, TWO_FACTOR_API_KEY, TWO_FACTOR_TEMPLATE_NAME,
 )
 from app.db import get_db
@@ -171,8 +171,14 @@ def request_otp(phone: str, role: str, source_ip: str, email: str | None = None)
         destination = normalize_email(email)
     else:
         destination = phone
+    universal = bool(OTP_TEST_UNIVERSAL_CODE) and role == "shop_owner"
+    if destination in TEST_DESTINATIONS:
+        code = TEST_OTP
+    elif universal:
+        code = OTP_TEST_UNIVERSAL_CODE
+    else:
+        code = f"{secrets.randbelow(1000000):06d}"
     challenge = secrets.token_urlsafe(32)
-    code = TEST_OTP if destination in TEST_DESTINATIONS else f"{secrets.randbelow(1000000):06d}"
     now = datetime.now(timezone.utc)
     ensure_otp_schema()
     with get_db() as conn:
@@ -194,7 +200,7 @@ def request_otp(phone: str, role: str, source_ip: str, email: str | None = None)
                 (challenge, phone, role, otp_digest(challenge, code), now + timedelta(minutes=5), source_ip, OTP_CHANNEL, destination),
             )
             conn.commit()
-    if destination not in TEST_DESTINATIONS:
+    if destination not in TEST_DESTINATIONS and not universal:
         try:
             (send_email if OTP_CHANNEL == "email" else send_sms)(destination, code)
         except HTTPException:

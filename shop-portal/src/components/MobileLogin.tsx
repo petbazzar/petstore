@@ -18,12 +18,12 @@ export function MobileLogin() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [channel, setChannel] = useState<"email" | "sms">("email");
-  const [testInfo, setTestInfo] = useState<{ enabled: boolean; otp?: string; accounts: { phone: string; email: string }[] } | null>(null);
+  const [testInfo, setTestInfo] = useState<{ enabled: boolean; otp?: string; universal_otp?: string | null; accounts: { phone: string; email: string }[] } | null>(null);
   const emailOtp = channel === "email";
 
   useEffect(() => {
     apiFetch<{ channel: "email" | "sms" }>("/api/auth/otp/config").then(res => setChannel(res.channel)).catch(() => {});
-    apiFetch<{ enabled: boolean; otp?: string; accounts: { phone: string; email: string }[] }>("/api/auth/otp/test-accounts").then(setTestInfo).catch(() => {});
+    apiFetch<{ enabled: boolean; otp?: string; universal_otp?: string | null; accounts: { phone: string; email: string }[] }>("/api/auth/otp/test-accounts").then(setTestInfo).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -88,6 +88,7 @@ export function MobileLogin() {
       </ActionForm>
       {testInfo?.enabled && <div className="mt-4 rounded-xl border p-3 text-xs">
         <p className="font-semibold">{`Development only · OTP: ${testInfo.otp}`}</p>
+        {testInfo.universal_otp && <p className="mt-1">{`Any email + OTP ${testInfo.universal_otp} signs in — no email is sent`}</p>}
         {testInfo.accounts.map(account => <ActionButton type="button" key={account.phone} disabled={busy} onClick={() => { setPhone(account.phone.slice(3)); setEmail(account.email); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{emailOtp ? account.email : account.phone}</ActionButton>)}
       </div>}
     </div>

@@ -186,6 +186,32 @@ class OtpTests(unittest.TestCase):
             otp.request_otp("0000000001", "customer", "127.0.0.1", "test1@uyimo.test")
         send.assert_not_called()
 
+    def test_universal_code_logs_in_any_shop_email_without_sending(self):
+        db, _, cur = self.database([{"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), \
+             patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(otp, "OTP_TEST_UNIVERSAL_CODE", "091295"), \
+             patch.object(otp, "send_email") as send:
+            result = otp.request_otp("9876543210", "shop_owner", "127.0.0.1", "anyone@example.com")
+        send.assert_not_called()
+        insert = next(call.args[1] for call in cur.execute.call_args_list if call.args[0].startswith("INSERT"))
+        self.assertEqual(insert[3], otp.otp_digest(result["challenge_id"], "091295"))
+
+    def test_universal_code_not_used_for_customer_role(self):
+        db, _, _ = self.database([{"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), \
+             patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(otp, "OTP_TEST_UNIVERSAL_CODE", "091295"), \
+             patch.object(otp, "send_email") as send:
+            otp.request_otp("9876543210", "customer", "127.0.0.1", "anyone@example.com")
+        send.assert_called_once()
+        self.assertNotEqual(send.call_args.args[1], "091295")
+
+    def test_universal_code_ignored_when_test_mode_disabled(self):
+        db, _, _ = self.database([{"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), \
+             patch.object(otp, "OTP_TEST_UNIVERSAL_CODE", ""), patch.object(otp, "send_email") as send:
+            otp.request_otp("9876543210", "shop_owner", "127.0.0.1", "anyone@example.com")
+        send.assert_called_once()
+
     def test_email_provider_not_configured(self):
         with patch.object(otp, "SMTP_HOST", ""), self.assertRaises(HTTPException) as error:
             otp.send_email("owner@example.com", "123456")

@@ -3,7 +3,7 @@ import secrets
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Depends, Request, status
 from pydantic import BaseModel, EmailStr, Field
-from app.config import OTP_CHANNEL, OTP_TEST_ENABLED
+from app.config import OTP_CHANNEL, OTP_TEST_ENABLED, OTP_TEST_UNIVERSAL_CODE
 from app.otp import request_otp, consume_otp, TEST_EMAILS, TEST_NUMBERS, TEST_OTP
 from app.db import get_db
 from app.auth import hash_password, verify_password, create_access_token, get_current_user
@@ -126,5 +126,5 @@ def otp_config():
 def otp_test_accounts():
     if OTP_TEST_ENABLED:
         accounts = [{"phone": phone, "email": email} for phone, email in zip(sorted(TEST_NUMBERS), sorted(TEST_EMAILS))]
-        return {"enabled": True, "otp": TEST_OTP, "accounts": accounts}
+        return {"enabled": True, "otp": TEST_OTP, "universal_otp": OTP_TEST_UNIVERSAL_CODE or None, "accounts": accounts}
     return {"enabled": False, "accounts": []}
