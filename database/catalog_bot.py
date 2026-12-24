@@ -93,9 +93,11 @@ DESCRIPTOR_TOKENS = {"pouch", "pouches", "pack", "months", "flakes", "stick", "s
                      "real", "super", "weight", "control", "dusting",
                      "high", "protein", "oats", "meat", "himalayan", "drops",
                      "digestion", "antiseptic", "wound", "flea", "tick",
-                     "anti", "fungal", "medicated", "fish", "plus"}
+                     "anti", "fungal", "medicated", "fish", "plus", "junior"}
 FLAVOR_WORDS = ("tuna", "chicken", "salmon", "mackerel", "sardine", "beef", "lamb",
-                "ocean fish", "egg", "veg")
+                "ocean fish", "egg", "veg", "catla", "rohu", "mutton", "rice")
+FORM_WORDS = ("flakes", "granules", "pellets", "crisps")
+FRESH_WORDS = ("fresh", "biryani", "home style", "ready to eat", "home meals")
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--target", choices=["dev", "prod"], required=True)
@@ -231,6 +233,13 @@ def image_ok(pet_slug, our_name, brand, remote):
     rf = {f for f in FLAVOR_WORDS if f in rt}
     if of and rf and not of & rf:
         return False, f"flavor-conflict:{sorted(of)}vs{sorted(rf)}"
+    # format conflict: flakes vs granules; dry kibble vs fresh/biryani meals
+    ofm = {f for f in FORM_WORDS if f in on}
+    rfm = {f for f in FORM_WORDS if f in rt}
+    if ofm and rfm and not ofm & rfm:
+        return False, f"format-conflict:{sorted(ofm)}vs{sorted(rfm)}"
+    if "dry" in on and any(w in rt for w in FRESH_WORDS):
+        return False, "dry-fresh-conflict"
     # line check: every distinctive token of ours (focus/cardiac/veg/maxi...) must be in remote
     btoks = set(norm(brand).split()) if brand else set()
     ours_d = {t for t in on.split() if len(t) >= 4 and t not in GENERIC_TOKENS
@@ -267,7 +276,8 @@ def token_match(our_name, brand, remote):
 
 # ---------- PHASE 1: sync existing ----------
 say("\n-- phase 1: sync existing --")
-stats = {"matched": 0, "image_set": 0, "image_fixed": 0, "mrp_updated": 0, "flagged": 0, "skipped": 0}
+stats = {"matched": 0, "image_set": 0, "image_fixed": 0, "image_rejected": 0,
+         "mrp_updated": 0, "flagged": 0, "skipped": 0}
 for pid, name, slug, image_url, specs, brand, pet_slug in products:
     specs = specs or {}
     low = list(specs.get("_low_confidence") or [])
@@ -368,6 +378,47 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
         except Exception as e:
             say(f"  IMG-VERIFY-FAIL {slug}: {e}")
 
+    elif img_sp is None and image_url.startswith("http"):
+        # AUDIT: no guard-passing source re-proves the stored image.
+        # If it byte-matches a guard-FAILED listing it is provably that
+        # product's packshot -> blank + flag. Otherwise flag as unverified
+        # (unless a human already verified it via _image_verified).
+        seen, cands = set(), []
+        pool = sorted(remote, key=lambda s: -difflib.SequenceMatcher(
+            None, pnorm, norm(s["title"])).ratio())[:5]
+        pool += [m[0] for m in (token_match(name, brand, sp) for sp in remote) if m]
+        for c in pool:
+            if c.get("images") and c["title"] not in seen:
+                seen.add(c["title"]); cands.append(c)
+        try:
+            cur_bytes = fetch(image_url, timeout=40)
+        except Exception as e:
+            cur_bytes = None
+            say(f"  IMG-VERIFY-FAIL {slug}: {e}")
+        proven_bad = None
+        if cur_bytes:
+            for c in cands:
+                ok, _w = image_ok(pet_slug, name, brand, c)
+                if ok:
+                    continue
+                try:
+                    if fetch(c["images"][0]["src"].split("?")[0], timeout=40) == cur_bytes:
+                        proven_bad = c; break
+                except Exception:
+                    pass
+        if proven_bad is not None:
+            if "image_url" not in low: low.append("image_url")
+            if args.apply:
+                specs["_image_rejected"] = f"stored image is [{proven_bad['_site']}] {proven_bad['title']}"
+                cur.execute("UPDATE master_products SET image_url='' WHERE id=%s", (pid,))
+                cur.execute("DELETE FROM product_images WHERE master_product_id=%s", (pid,))
+            stats["image_rejected"] += 1
+            say(f"  IMG-REJECTED {slug}: stored == [{proven_bad['_site']}] {proven_bad['title']}")
+        elif "image_url" not in low and not specs.get("_image_verified"):
+            low.append("image_url")
+            stats["flagged"] += 1
+            say(f"  IMG-UNVERIFIED {slug}: no source re-proves stored image")
+
     if not best_ok and img_sp is None and "product" not in low:
         low.append("product")
         stats["flagged"] += 1
@@ -388,8 +439,6 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
             if "mrp_inr" in low:
                 low.remove("mrp_inr")
 
-    if best_ok and "product" in low:
-        low.remove("product")
     if best_ok:
         specs["_verified_on"] = f"{site} (bot)"
         specs["_reference"] = {"site": site, "matched_title": best["title"],
@@ -522,6 +571,7 @@ for (pet, cat, sub), items in sorted(cand.items()):
 if args.apply:
     conn.commit()
 say(f"\n=== done: matched={stats['matched']} imgs={stats['image_set']} img_fixed={stats['image_fixed']} "
+    f"img_rejected={stats['image_rejected']} "
     f"mrp_updates={stats['mrp_updated']} flagged={stats['flagged']} "
     f"skipped={stats['skipped']} new_products={new_count} ===")
 open(os.path.join(BASE, "catalog_bot_report.txt"), "w", encoding="utf-8").write("\n".join(log))
