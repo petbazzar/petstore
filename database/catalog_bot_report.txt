@@ -46,6 +46,7 @@ fetching headsupfortails.com ...
   IMG-REJECT royal-canin-urinary-so: wet-dry-conflict vs [supertails.com] Royal Canin Veterinary Diet Urinary S/O Dog Wet Food (token)
   IMG-REJECT royal-canin-urinary-so: pet-conflict:cat vs [zigly.com]  Royal Canin Veterinary Diet Urinary S/O Dry Cat Food (token)
   (dry) IMG-FIX royal-canin-urinary-so <- [zigly.com] Royal Canin Veterinary Diet Urinary Small Dog Dry Dog Food
+  IMG-VERIFY-FAIL royal-canin-satiety: <urlopen error [WinError 10060] A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond>
   MATCH-REJECT royal-canin-maxi-adult-gravy: spec-digits:['10'] vs [headsupfortails.com] Royal Canin Maxi Adult Dog Wet Food - 140 g (0.82)
   IMG-REJECT royal-canin-maxi-adult-gravy: spec-digits:['10'] vs [headsupfortails.com] Royal Canin Maxi Adult Dog Wet Food - 140 g
   IMG-REJECT royal-canin-maxi-adult-gravy: spec-digits:['10'] vs [headsupfortails.com] Royal Canin Maxi Adult Dog Wet Food - 140 g (token)
@@ -100,42 +101,20 @@ fetching headsupfortails.com ...
   IMG-REJECT smartheart-puppy-chicken: lifestage-conflict vs [supertails.com] SmartHeart Chicken & Egg Adult Dog Dry Food (token)
   IMG-REJECT smartheart-puppy-chicken: lifestage-conflict vs [supertails.com] SmartHeart Chicken & Liver Adult Dog Dry Food (token)
   IMG-REJECT smartheart-puppy-chicken: lifestage-conflict vs [supertails.com] SmartHeart Chicken & Liver Adult Dog Dry Food (token)
-  MATCH-REJECT orijen-original: missing-token:['high', 'protein'] vs [zigly.com] Orijen Original Grain Free Dry Dog Food - All Breed & Ages (0.79)
-  IMG-REJECT orijen-original: missing-token:['high', 'protein'] vs [zigly.com] Orijen Original Grain Free Dry Dog Food - All Breed & Ages
   IMG-REJECT orijen-original: pet-conflict:cat vs [orijen.in] Orijen Original Cat (token)
-  IMG-REJECT orijen-original: missing-token:['high', 'protein'] vs [orijen.in] Orijen Original (token)
   MATCH-REJECT orijen-puppy-large: lifestage-conflict vs [zigly.com] Orijen Small Breed Grain Free Dry Dog Food (0.96)
   IMG-REJECT orijen-puppy-large: lifestage-conflict vs [zigly.com] Orijen Small Breed Grain Free Dry Dog Food
   IMG-REJECT orijen-puppy-large: lifestage-conflict vs [zigly.com] Orijen Small Breed Grain Free Dry Dog Food (token)
-  MATCH-REJECT acana-adult: missing-token:['fish', 'oats'] vs [petsworld.in] Acana Classic Wild Coast Dog Food (0.80)
-  IMG-REJECT acana-adult: missing-token:['fish', 'oats'] vs [petsworld.in] Acana Classic Wild Coast Dog Food
-  IMG-REJECT acana-adult: missing-token:['fish', 'oats'] vs [acana.in] Acana  Classics  Wild Coast (token)
-  MATCH-REJECT jerhigh-chicken-stick: missing-token:['meat'] vs [supertails.com] JerHigh Chicken Stick Dog Treats (0.97)
-  IMG-REJECT jerhigh-chicken-stick: missing-token:['meat'] vs [supertails.com] JerHigh Chicken Stick Dog Treats
+  (dry) IMG-FIX jerhigh-chicken-stick <- [supertails.com] JerHigh Chicken Stick Dog Treats
   (dry) IMG-FIX jerhigh-milky-stick <- [supertails.com] JerHigh Milky Sticks Dog Treats (20g)
-  MATCH-REJECT dogsee-chew-yak-bars: missing-token:['himalayan'] vs [supertails.com] Dogsee Chew 100% Natural Yak Milk Bars Small Breed Dog Treats (0.82)
-  IMG-REJECT dogsee-chew-yak-bars: missing-token:['himalayan'] vs [supertails.com] Dogsee Chew 100% Natural Yak Milk Bars Small Breed Dog Treats
-  MATCH-REJECT himalaya-digyton: missing-token:['digestion', 'drops'] vs [headsupfortails.com] Himalaya Digyton Plus For Dog & Cat (0.80)
-  IMG-REJECT himalaya-digyton: missing-token:['digestion', 'drops'] vs [headsupfortails.com] Himalaya Digyton Plus For Dog & Cat
-  IMG-REJECT himalaya-digyton: missing-token:['digestion', 'drops'] vs [headsupfortails.com] Himalaya Digyton Plus For Dog & Cat (token)
-  IMG-REJECT himalaya-digyton: missing-token:['digestion', 'plus'] vs [headsupfortails.com] Himalaya Digyton Drops For Pet - 30 ml (token)
-  IMG-REJECT himalaya-digyton: missing-token:['digestion', 'plus'] vs [himalayawellness.in] Digyton Drops (token)
+  (dry) IMG himalaya-digyton <- [headsupfortails.com] Himalaya Digyton Plus For Dog & Cat (0.80)
   FLAG ambiguous himalaya-himpyrin: Himalaya Liv 52 Drops for Dogs and Cats vs Himpyrin
   TOKEN-MATCH himalaya-scavon <- [himalayawellness.in] Scavon VET SPRAY
-  MATCH-REJECT himalaya-scavon: missing-token:['antiseptic', 'wound'] vs [himalayawellness.in] Scavon VET SPRAY (0.85)
-  IMG-REJECT himalaya-scavon: missing-token:['antiseptic', 'wound'] vs [himalayawellness.in] Scavon VET SPRAY
-  IMG-REJECT himalaya-scavon: missing-token:['antiseptic', 'wound'] vs [himalayawellness.in] Scavon VET SPRAY (token)
   TOKEN-MATCH himalaya-erina-ep-powder <- [himalayawellness.in] Erina-EP Powder
-  MATCH-REJECT himalaya-erina-ep-powder: missing-token:['flea', 'tick'] vs [himalayawellness.in] Erina-EP Powder (0.85)
-  IMG-REJECT himalaya-erina-ep-powder: missing-token:['flea', 'tick'] vs [himalayawellness.in] Erina-EP Powder
-  IMG-REJECT himalaya-erina-ep-powder: missing-token:['flea', 'tick'] vs [himalayawellness.in] Erina-EP Powder (token)
-  IMG-REJECT himalaya-erina-ep-powder: missing-token:['erina', 'flea', 'tick'] vs [himalayawellness.in] HUF Powder (token)
   (dry) IMG-FIX himalaya-erina-ep-shampoo <- [headsupfortails.com] Himalaya Erina EP Tick & Flea Shampoo For Dog - 200 ml
   FLAG ambiguous virbac-epiotic: Virbac Epiotic Ear Cleanser for Dogs and Cats - 100 ml vs Virbac Epiotic Ear Cleanser (Salicylic Acid) for Dogs & Cats
   TOKEN-MATCH virbac-clinar-m <- [headsupfortails.com] Virbac Clinar-M Pet Shampoo For Dog - 200 ml
-  MATCH-REJECT virbac-clinar-m: missing-token:['anti', 'fungal', 'medicated'] vs [headsupfortails.com] Virbac Clinar-M Pet Shampoo For Dog - 200 ml (0.85)
-  IMG-REJECT virbac-clinar-m: missing-token:['anti', 'fungal', 'medicated'] vs [headsupfortails.com] Virbac Clinar-M Pet Shampoo For Dog - 200 ml
-  IMG-REJECT virbac-clinar-m: missing-token:['anti', 'fungal', 'medicated'] vs [headsupfortails.com] Virbac Clinar-M Pet Shampoo For Dog - 200 ml (token)
+  (dry) IMG-FIX virbac-clinar-m <- [headsupfortails.com] Virbac Clinar-M Pet Shampoo For Dog - 200 ml
   MATCH-REJECT bayer-kiltix: missing-token:['collar', 'kiltix'] vs [supertails.com] Bayer Bolfo Anti Tick & Flea Powder for Dogs and Cats (0.85)
   IMG-REJECT bayer-kiltix: missing-token:['collar', 'kiltix'] vs [supertails.com] Bayer Bolfo Anti Tick & Flea Powder for Dogs and Cats
   MATCH-REJECT whiskas-mackerel-adult: flavor-conflict:['mackerel']vs['tuna'] vs [supertails.com] Whiskas Tuna Flavour Adult Cat Dry Food (1.00)
@@ -202,4 +181,4 @@ fetching headsupfortails.com ...
 
 -- phase 2: discover empty categories --
 
-=== done: matched=187 imgs=0 img_fixed=0 mrp_updates=8 flagged=22 skipped=24 new_products=0 ===
+=== done: matched=187 imgs=0 img_fixed=0 mrp_updates=8 flagged=14 skipped=24 new_products=0 ===

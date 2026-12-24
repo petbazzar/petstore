@@ -125,9 +125,17 @@ def strip_html(h):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h or "")).strip()
 
 def prod_url():
-    dst = re.search(r'DST = "([^"]+)"', open(os.path.join(BASE, "sync_to_prod.py")).read()).group(1)
-    pw = re.search(r"postgres:([^@]+)@", dst).group(1)
-    return f"postgresql://postgres.sogwrxsiggvnhusrkjab:{pw}@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
+    url = os.getenv("PROD_DATABASE_URL") or env.get("PROD_DATABASE_URL", "")
+    if not url:
+        sys.exit("Set PROD_DATABASE_URL (environment or backend/.env)")
+    if "pooler" in url and "postgres." not in url.split("@")[0].split("//")[-1]:
+        pass
+    if ".pooler." in url and "user=" not in url:
+        # ensure project-ref username form for pooler
+        m = re.match(r"(postgresql://postgres)[.:]", url)
+        if m and "postgres." not in m.group(0):
+            url = url.replace("postgresql://postgres:", "postgresql://postgres.sogwrxsiggvnhusrkjab:")
+    return url
 
 db = env["DATABASE_URL"] if args.target == "dev" else prod_url()
 conn = psycopg.connect(db, prepare_threshold=None)
