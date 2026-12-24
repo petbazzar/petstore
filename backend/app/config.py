@@ -14,9 +14,10 @@ APP_ENV = os.getenv("APP_ENV", "production").lower()
 TWO_FACTOR_API_KEY = os.getenv("TWO_FACTOR_API_KEY", "")
 TWO_FACTOR_TEMPLATE_NAME = os.getenv("TWO_FACTOR_TEMPLATE_NAME", "")
 OTP_TEST_ENABLED = APP_ENV in ("development", "test") and os.getenv("OTP_TEST_ENABLED", "false").lower() == "true"
-# Dev-only universal shop-owner OTP: when set (and OTP_TEST_ENABLED), any email/phone
-# can log in to the shop portal with this fixed code and nothing is delivered. Leave unset in production.
-OTP_TEST_UNIVERSAL_CODE = os.getenv("OTP_TEST_UNIVERSAL_CODE", "").strip() if OTP_TEST_ENABLED else ""
+# POC-only universal OTP: when set, any email/phone can log in (customer or shop
+# portal) with this fixed code and nothing is delivered — active in every
+# environment, including production. Leave unset once real users are onboard.
+OTP_TEST_UNIVERSAL_CODE = os.getenv("OTP_TEST_UNIVERSAL_CODE", "").strip()
 # OTP delivery channel for customer/shop login: "email" (default) or "sms".
 OTP_CHANNEL = "sms" if os.getenv("OTP_CHANNEL", "email").strip().lower() == "sms" else "email"
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()

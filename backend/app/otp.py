@@ -171,7 +171,7 @@ def request_otp(phone: str, role: str, source_ip: str, email: str | None = None)
         destination = normalize_email(email)
     else:
         destination = phone
-    universal = bool(OTP_TEST_UNIVERSAL_CODE) and role == "shop_owner"
+    universal = bool(OTP_TEST_UNIVERSAL_CODE)
     if destination in TEST_DESTINATIONS:
         code = TEST_OTP
     elif universal:
