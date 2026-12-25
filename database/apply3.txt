@@ -1,0 +1,39 @@
+=== catalog bot v2 — target prod, apply=True ===
+fetching supertails.com ...
+  10000 products
+fetching zigly.com ...
+  2631 products
+fetching goofytails.com ...
+  62 products
+fetching captainzack.in ...
+  95 products
+fetching petsworld.in ...
+  565 products
+fetching petslike.in ...
+  99 products
+fetching pawsindia.com ...
+  1065 products
+fetching himalayawellness.in ...
+  439 products
+fetching acana.in ...
+  13 products
+fetching orijen.in ...
+  13 products
+fetching headsupfortails.com ...
+  2192 products
+  211 db products
+
+-- phase 1: sync existing --
+  IMG-VERIFY-FAIL royal-canin-maxi-puppy: <urlopen error [Errno 11001] getaddrinfo failed>
+Traceback (most recent call last):
+  File "C:\Users\santh\Projects\Doggy\database\catalog_bot.py", line 464, in <module>
+    cur.execute("UPDATE master_products SET specifications_json=%s WHERE id=%s", (Jsonb(specs), pid))
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\santh\AppData\Roaming\Python\Python314\site-packages\psycopg\cursor.py", line 117, in execute
+    raise ex.with_traceback(None)
+psycopg.OperationalError: consuming input failed: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.

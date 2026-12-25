@@ -190,6 +190,12 @@ export default function ShopPortalPage() {
   // Server-side pagination state (per list)
   const [listingsPage, setListingsPage] = useState(1);
   const [listingsTotal, setListingsTotal] = useState(0);
+  const [invQ, setInvQ] = useState("");
+  const [invPetId, setInvPetId] = useState<number | null>(null);
+  const [invCatId, setInvCatId] = useState<number | null>(null);
+  const [invBrandId, setInvBrandId] = useState<number | null>(null);
+  const [invAvail, setInvAvail] = useState<string>("all"); // all | in | low | out | paused
+  const [invSort, setInvSort] = useState<string>("low_stock");
   const [masterPage, setMasterPage] = useState(1);
   const [masterTotal, setMasterTotal] = useState(0);
   const [movePage, setMovePage] = useState(1);
@@ -261,8 +267,22 @@ export default function ShopPortalPage() {
     }
   };
 
-  const fetchListings = async (page = listingsPage, size: number = PAGE_SIZES.listings) => {
-    const res = await apiFetch(`/api/shop/listings?page=${page}&page_size=${size}`);
+  const fetchListings = async (
+    page = listingsPage,
+    size: number = PAGE_SIZES.listings,
+    f: { q?: string; petId?: number | null; catId?: number | null; brandId?: number | null; avail?: string; sort?: string } = {}
+  ) => {
+    const q = f.q ?? invQ;
+    const petId = f.petId ?? invPetId;
+    const catId = f.catId ?? invCatId;
+    const brandId = f.brandId ?? invBrandId;
+    const avail = f.avail ?? invAvail;
+    const sort = f.sort ?? invSort;
+    const stockParam = avail === "in" || avail === "low" || avail === "out" ? `&stock=${avail}` : "";
+    const statusParam = avail === "paused" ? "&status=paused" : "";
+    const res = await apiFetch(
+      `/api/shop/listings?q=${encodeURIComponent(q)}${petId ? `&pet_type_id=${petId}` : ""}${catId ? `&category_id=${catId}` : ""}${brandId ? `&brand_id=${brandId}` : ""}${stockParam}${statusParam}${sort !== "low_stock" ? `&sort=${sort}` : ""}&page=${page}&page_size=${size}`
+    );
     setListings(res.listings || []);
     setListingsTotal(res.total || 0);
   };
@@ -317,7 +337,7 @@ export default function ShopPortalPage() {
           await Promise.all([fetchMaster(), fetchMasterFilters()]);
           break;
         case "inventory":
-          await fetchListings();
+          await Promise.all([fetchListings(), fetchMasterFilters()]);
           break;
         case "movements":
           await fetchMovements();
@@ -496,6 +516,60 @@ export default function ShopPortalPage() {
   const goMasterPage = (p: number) => {
     setMasterPage(p);
     fetchMaster(masterQ, masterPetId, masterCatId, masterBrandId, masterListed, p);
+  };
+
+  const searchListings = (q: string) => {
+    setInvQ(q);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setListingsPage(1);
+      fetchListings(1, PAGE_SIZES.listings, { q });
+    }, 300);
+  };
+
+  const selectInvPet = (petId: number | null) => {
+    setInvPetId(petId);
+    setListingsPage(1);
+    // Categories are pet-scoped: drop a category that no longer applies.
+    const stillValid = invCatId && (masterFilters.categories || []).some((c: any) => c.id === invCatId && (!petId || c.pet_type_id === petId));
+    const nextCat = stillValid ? invCatId : null;
+    setInvCatId(nextCat);
+    fetchListings(1, PAGE_SIZES.listings, { petId, catId: nextCat });
+  };
+
+  const selectInvCat = (catId: number | null) => {
+    setInvCatId(catId);
+    setListingsPage(1);
+    fetchListings(1, PAGE_SIZES.listings, { catId });
+  };
+
+  const selectInvBrand = (brandId: number | null) => {
+    setInvBrandId(brandId);
+    setListingsPage(1);
+    fetchListings(1, PAGE_SIZES.listings, { brandId });
+  };
+
+  const selectInvAvail = (avail: string) => {
+    setInvAvail(avail);
+    setListingsPage(1);
+    fetchListings(1, PAGE_SIZES.listings, { avail });
+  };
+
+  const selectInvSort = (sort: string) => {
+    setInvSort(sort);
+    setListingsPage(1);
+    fetchListings(1, PAGE_SIZES.listings, { sort });
+  };
+
+  const clearInvFilters = () => {
+    setInvQ("");
+    setInvPetId(null);
+    setInvCatId(null);
+    setInvBrandId(null);
+    setInvAvail("all");
+    setInvSort("low_stock");
+    setListingsPage(1);
+    fetchListings(1, PAGE_SIZES.listings, { q: "", petId: null, catId: null, brandId: null, avail: "all", sort: "low_stock" });
   };
 
   const goListingsPage = (p: number) => {
@@ -1216,8 +1290,106 @@ export default function ShopPortalPage() {
             {tab === "inventory" && (
               <div className="space-y-6">
                 <div className="pb-card overflow-hidden">
-                  <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                    Your Store Listings ({listingsTotal})
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
+                    <div className="font-bold">Your Store Listings ({listingsTotal})</div>
+                    <div className="flex items-center rounded-xl border bg-white px-3 py-1.5" style={{ borderColor: "var(--pb-border)" }}>
+                      <Search className="mr-2 h-4 w-4 opacity-50" />
+                      <input
+                        value={invQ}
+                        onChange={(e) => searchListings(e.target.value)}
+                        placeholder="Search your listings..."
+                        className="text-sm outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
+                    <span className="mr-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Pet:
+                    </span>
+                    <ActionButton
+                      onClick={() => selectInvPet(null)}
+                      className="rounded-full border px-3 py-1 text-xs font-bold transition"
+                      style={
+                        invPetId === null
+                          ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                          : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                      }
+                    >
+                      All Pets
+                    </ActionButton>
+                    {(masterFilters.pet_types || []).map((pt: any) => (
+                      <ActionButton
+                        key={pt.id}
+                        onClick={() => selectInvPet(pt.id)}
+                        className="rounded-full border px-3 py-1 text-xs font-bold transition"
+                        style={
+                          invPetId === pt.id
+                            ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" }
+                            : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }
+                        }
+                      >
+                        {pt.name}
+                      </ActionButton>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3" style={{ borderColor: "var(--pb-border)" }}>
+                    <select
+                      value={invCatId ?? ""}
+                      onChange={(e) => selectInvCat(e.target.value ? Number(e.target.value) : null)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="">All Categories</option>
+                      {(masterFilters.categories || [])
+                        .filter((c: any) => !invPetId || c.pet_type_id === invPetId)
+                        .map((c: any) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                    </select>
+                    <select
+                      value={invBrandId ?? ""}
+                      onChange={(e) => selectInvBrand(e.target.value ? Number(e.target.value) : null)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="">All Brands</option>
+                      {(masterFilters.brands || []).map((b: any) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={invAvail}
+                      onChange={(e) => selectInvAvail(e.target.value)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="all">All Listings</option>
+                      <option value="in">In Stock</option>
+                      <option value="low">Low Stock</option>
+                      <option value="out">Out of Stock</option>
+                      <option value="paused">Paused</option>
+                    </select>
+                    <select
+                      value={invSort}
+                      onChange={(e) => selectInvSort(e.target.value)}
+                      className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      <option value="low_stock">Low Stock First</option>
+                      <option value="name">Name A-Z</option>
+                      <option value="qty">Stock: Low to High</option>
+                      <option value="price">Price: Low to High</option>
+                      <option value="updated">Recently Updated</option>
+                    </select>
+                    {(invQ || invPetId || invCatId || invBrandId || invAvail !== "all" || invSort !== "low_stock") && (
+                      <ActionButton
+                        onClick={clearInvFilters}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Clear Filters
+                      </ActionButton>
+                    )}
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -1230,6 +1402,13 @@ export default function ShopPortalPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+                        {listings.length === 0 && (
+                          <tr>
+                            <td colSpan={4} className="px-5 py-10 text-center text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                              No listings match the current filters.
+                            </td>
+                          </tr>
+                        )}
                         {listings.map((l) => (
                           <tr key={l.id}>
                             <td className="px-5 py-3.5">
@@ -1242,7 +1421,7 @@ export default function ShopPortalPage() {
                                 )}
                               </div>
                               <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                                {l.variant_label} &middot; {l.sku}
+                                {l.brand_name} &middot; {l.category_name} &middot; {l.variant_label} &middot; {l.sku}
                               </div>
                             </td>
                             <td className="px-5 py-3.5 font-extrabold" style={{ color: "var(--pb-primary)" }}>

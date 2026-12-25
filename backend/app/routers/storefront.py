@@ -19,6 +19,10 @@ from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["storefront"])
 
+# Products whose whole listing is still flagged for human approval
+# (_low_confidence contains "product") must not surface to customers.
+APPROVED_FILTER = "(mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE"
+
 
 @router.get("/storefront/localities")
 def list_localities():
@@ -67,7 +71,9 @@ def storefront_home(
                 JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
                 WHERE mp.is_active = TRUE
+                  AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
                 GROUP BY mp.id, b.name, pt.name, pt.slug, c.name, c.slug
+                HAVING COUNT(DISTINCT sl.shop_id) > 0
                 ORDER BY mp.is_featured DESC, mp.id ASC
                 LIMIT 12
                 """
@@ -223,7 +229,7 @@ def list_products(
             """
 
             def build_where(exclude=None):
-                where = ["mp.is_active = TRUE"]
+                where = ["mp.is_active = TRUE", APPROVED_FILTER]
                 params: list = []
                 if effective_pet and exclude != "pet":
                     where.append("pt.slug = %s")
@@ -261,10 +267,10 @@ def list_products(
             discount_expr = "(MIN(pv.mrp_inr) - MIN(sl.price_inr)) * 100.0 / NULLIF(MIN(pv.mrp_inr), 0)"
 
             def build_having():
-                having = []
+                # Customers only see buyable products: require >=1 active
+                # in-stock shop listing.
+                having = ["COUNT(DISTINCT sl.shop_id) > 0"]
                 having_params: list = []
-                if in_stock or shop_id is not None or deliverable_only:
-                    having.append("COUNT(DISTINCT sl.shop_id) > 0")
                 if min_price is not None:
                     having.append("MIN(sl.price_inr) >= %s")
                     having_params.append(min_price)
@@ -522,6 +528,7 @@ def product_detail(
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
                 WHERE mp.slug = %s AND mp.is_active = TRUE
+                  AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
                 """,
                 (slug,),
             )
@@ -878,6 +885,7 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
                     JOIN master_products mp ON mp.id = pv.master_product_id
                     JOIN shops s ON s.id = sl.shop_id
                     WHERE sl.id = %s AND sl.is_active = TRUE
+                      AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
                     FOR UPDATE OF sl
                     """,
                     (listing_id,),

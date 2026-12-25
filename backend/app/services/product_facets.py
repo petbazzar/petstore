@@ -158,6 +158,7 @@ def rebuild_product_facets(cur) -> int:
         FROM master_products mp
         LEFT JOIN categories c ON c.id = mp.category_id
         WHERE mp.is_active = TRUE
+          AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
         """
     )
     rows = cur.fetchall()

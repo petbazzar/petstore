@@ -10,6 +10,9 @@ from app.services.orders import ORDER_ITEMS_JOIN
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
 
+# Hide products still flagged for admin approval (_low_confidence has "product").
+APPROVED_FILTER = "(mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE"
+
 
 def _get_owner_shop(cur, user: dict) -> dict:
     if user["role"] == "admin":
@@ -90,7 +93,7 @@ def search_master_catalog(
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
-            where = ["mp.is_active = TRUE", "pv.is_active = TRUE"]
+            where = ["mp.is_active = TRUE", "pv.is_active = TRUE", APPROVED_FILTER]
             params: list = []
             if q:
                 where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR pv.sku ILIKE %s)")
@@ -152,6 +155,13 @@ def search_master_catalog(
 
 @router.get("/listings")
 def get_shop_listings(
+    q: Optional[str] = None,
+    pet_type_id: Optional[int] = None,
+    category_id: Optional[int] = None,
+    brand_id: Optional[int] = None,
+    stock: Optional[str] = None,
+    status: Optional[str] = None,
+    sort: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(15, ge=1, le=100),
     user: dict = Depends(require_role("shop_owner", "admin")),
@@ -159,23 +169,68 @@ def get_shop_listings(
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
-            cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s", (shop["id"],))
+            where = ["sl.shop_id = %s"]
+            params: list = [shop["id"]]
+            if q:
+                where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR pv.sku ILIKE %s OR pv.label ILIKE %s)")
+                like = f"%{q}%"
+                params.extend([like, like, like, like])
+            if pet_type_id:
+                where.append("mp.pet_type_id = %s")
+                params.append(pet_type_id)
+            if category_id:
+                where.append("mp.category_id = %s")
+                params.append(category_id)
+            if brand_id:
+                where.append("mp.brand_id = %s")
+                params.append(brand_id)
+            if stock == "in":
+                where.append("sl.stock_qty > sl.low_stock_threshold")
+            elif stock == "low":
+                where.append("sl.stock_qty > 0 AND sl.stock_qty <= sl.low_stock_threshold")
+            elif stock == "out":
+                where.append("sl.stock_qty <= 0")
+            if status == "active":
+                where.append("sl.is_active = TRUE")
+            elif status == "paused":
+                where.append("sl.is_active = FALSE")
+            where_sql = " AND ".join(where)
+
+            order_sql = {
+                "name": "mp.name ASC, pv.weight_grams ASC",
+                "qty": "sl.stock_qty ASC, mp.name ASC",
+                "price": "sl.price_inr ASC, mp.name ASC",
+                "updated": "sl.updated_at DESC",
+            }.get(sort or "", "(sl.stock_qty <= sl.low_stock_threshold) DESC, sl.updated_at DESC")
+
+            cur.execute(
+                f"""
+                SELECT COUNT(*) AS cnt
+                FROM shop_listings sl
+                JOIN product_variants pv ON pv.id = sl.variant_id
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                JOIN brands b ON b.id = mp.brand_id
+                WHERE {where_sql}
+                """,
+                params,
+            )
             total = cur.fetchone()["cnt"]
             cur.execute(
-                """
+                f"""
                 SELECT sl.*, pv.sku, pv.label AS variant_label, pv.mrp_inr,
                        mp.name AS product_name, mp.slug AS product_slug, mp.image_url,
-                       b.name AS brand_name, pt.name AS pet_type_name
+                       b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name
                 FROM shop_listings sl
                 JOIN product_variants pv ON pv.id = sl.variant_id
                 JOIN master_products mp ON mp.id = pv.master_product_id
                 JOIN brands b ON b.id = mp.brand_id
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
-                WHERE sl.shop_id = %s
-                ORDER BY (sl.stock_qty <= sl.low_stock_threshold) DESC, sl.updated_at DESC
+                LEFT JOIN categories c ON c.id = mp.category_id
+                WHERE {where_sql}
+                ORDER BY {order_sql}
                 LIMIT %s OFFSET %s
                 """,
-                (shop["id"], page_size, (page - 1) * page_size),
+                [*params, page_size, (page - 1) * page_size],
             )
             return {"listings": cur.fetchall(), "total": total, "page": page, "page_size": page_size}
 

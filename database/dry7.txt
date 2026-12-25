@@ -9,3 +9,194 @@ fetching goofytails.com ...
 fetching captainzack.in ...
   95 products
 fetching petsworld.in ...
+  565 products
+fetching petslike.in ...
+  99 products
+fetching pawsindia.com ...
+  1065 products
+fetching himalayawellness.in ...
+  439 products
+fetching acana.in ...
+  13 products
+fetching orijen.in ...
+  13 products
+fetching headsupfortails.com ...
+  2192 products
+  211 db products
+
+-- phase 1: sync existing --
+  (dry) IMG-FIX royal-canin-mini-starter <- [zigly.com] Royal Canin Mini Starter Mother & Babydog Dry Dog Food
+  MRP RC-MIS-1KG: 1130.0 -> 1170.0
+  MATCH-REJECT royal-canin-gastrointestinal: pet-conflict:cat vs [zigly.com] Royal Canin Veterinary Diet Gastrointestinal Wet Cat Food (1.01)
+  IMG-REJECT royal-canin-gastrointestinal: pet-conflict:cat vs [zigly.com] Royal Canin Veterinary Diet Gastrointestinal Wet Cat Food
+  IMG-REJECT royal-canin-gastrointestinal: pet-conflict:cat vs [zigly.com] Royal Canin Veterinary Diet Gastrointestinal Wet Cat Food (token)
+  IMG-REJECT royal-canin-gastrointestinal: pet-conflict:cat vs [zigly.com] Royal Canin Veterinary Diet Gastrointestinal S/O Index Cat Food (token)
+  IMG-REJECT royal-canin-gastrointestinal: missing-token:['diet'] vs [headsupfortails.com] Royal Canin Veterinary Gastrointestinal Dry Food For Dog - 2 Kg (token)
+  IMG-UNVERIFIED royal-canin-gastrointestinal: no source re-proves stored image
+  MATCH-REJECT royal-canin-urinary-so: pet-conflict:cat vs [zigly.com]  Royal Canin Veterinary Diet Urinary S/O Dry Cat Food (1.04)
+  IMG-REJECT royal-canin-urinary-so: pet-conflict:cat vs [zigly.com]  Royal Canin Veterinary Diet Urinary S/O Dry Cat Food
+  IMG-REJECT royal-canin-urinary-so: pet-conflict:cat vs [zigly.com]  Royal Canin Veterinary Diet Urinary S/O Dry Cat Food (token)
+  MATCH-REJECT royal-canin-maxi-adult-gravy: spec-digits:['10'] vs [headsupfortails.com] Royal Canin Maxi Adult Dog Wet Food - 140 g (0.82)
+  IMG-REJECT royal-canin-maxi-adult-gravy: spec-digits:['10'] vs [headsupfortails.com] Royal Canin Maxi Adult Dog Wet Food - 140 g
+  IMG-REJECT royal-canin-maxi-adult-gravy: spec-digits:['10'] vs [headsupfortails.com] Royal Canin Maxi Adult Dog Wet Food - 140 g (token)
+  (dry) IMG-FIX pedigree-adult-chicken-veg <- [supertails.com] Pedigree Chicken and Vegetables Adult Dog Dry Food
+  (dry) IMG-FIX pedigree-adult-meat-rice <- [zigly.com] Pedigree Meat & Rice Dry Dog Food - All Breed Adult
+  MRP PED-AMR-10KG: 2150.0 -> 2390.0
+  MRP PED-AMR-3KG: 790.0 -> 730.0
+  MATCH-REJECT pedigree-puppy-large-breed: breedsize-conflict vs [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food (0.79)
+  IMG-REJECT pedigree-puppy-large-breed: breedsize-conflict vs [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food
+  IMG-REJECT pedigree-puppy-large-breed: breedsize-conflict vs [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food (token)
+  (dry) IMG-FIX pedigree-puppy-large-breed <- [zigly.com] Pedigree Chicken & Milk Dry Dog Food - All Breed Puppy
+  MATCH-REJECT pedigree-gravy-adult-15: lifestage-conflict vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g (0.89)
+  IMG-REJECT pedigree-gravy-adult-15: lifestage-conflict vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g
+  IMG-REJECT pedigree-gravy-adult-15: lifestage-conflict vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g (token)
+  IMG-REJECT pedigree-gravy-adult-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken & Liver Chunks in Gravy Adult Wet Dog Food - 130g (token)
+  IMG-REJECT pedigree-gravy-adult-15: spec-digits:['15', '70'] vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Adult Dog Wet Food - 130 g (token)
+  IMG-REJECTED pedigree-gravy-adult-15: stored == [supertails.com] Pedigree Chicken and Liver Chunks in Gravy Adult Dog Wet Food (70g)
+  MATCH-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken Chunks in Gravy Puppy Wet Dog Food - 130g (0.83)
+  IMG-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken Chunks in Gravy Puppy Wet Dog Food - 130g
+  IMG-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken Chunks in Gravy Puppy Wet Dog Food - 130g (token)
+  IMG-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g (token)
+  IMG-REJECT pedigree-gravy-puppy-15: lifestage-conflict vs [supertails.com] Pedigree Chicken and Liver Chunks in Gravy Adult Dog Wet Food (70g) (token)
+  MATCH-REJECT pedigree-dentastix-medium: spec-digits:['28'] vs [zigly.com] Pedigree Dentastix Medium Breed Oral Care Dog Treat - 7 Sticks - 180g (0.79)
+  IMG-REJECT pedigree-dentastix-medium: spec-digits:['28'] vs [zigly.com] Pedigree Dentastix Medium Breed Oral Care Dog Treat - 7 Sticks - 180g
+  IMG-REJECTED pedigree-dentastix-medium: stored == [petsworld.in] Pedigree Dentastix Daily Oral Care Medium Breed (10-25 kg) Adult Dog Treats
+  MATCH-REJECT pedigree-dentastix-small: spec-digits:['28'] vs [headsupfortails.com] Pedigree Food & Dentastix Adult Dog Treat Combo - Pack of 2 (0.79)
+  IMG-REJECT pedigree-dentastix-small: spec-digits:['28'] vs [headsupfortails.com] Pedigree Food & Dentastix Adult Dog Treat Combo - Pack of 2
+  IMG-REJECTED pedigree-dentastix-small: stored == [petsworld.in] Pedigree Dentastix Daily Oral Care Small Breed (5-10 kg) Adult Dog Treats
+  MATCH-REJECT drools-focus-puppy: lifestage-conflict vs [headsupfortails.com] Drools Focus Adult Super Premium Dry Dog Food (0.86)
+  IMG-REJECT drools-focus-puppy: lifestage-conflict vs [headsupfortails.com] Drools Focus Adult Super Premium Dry Dog Food
+  IMG-REJECT drools-focus-puppy: lifestage-conflict vs [headsupfortails.com] Drools Focus Adult Super Premium Dry Dog Food (token)
+  (dry) IMG-FIX drools-optimum-adult <- [supertails.com] Drools Optimum Performance Adult Dog Dry Food(20kg)
+  MATCH-REJECT drools-veg-adult: flavor-conflict:['veg']vs['chicken', 'egg'] vs [headsupfortails.com] Drools Chicken and Egg Adult Dry Dog Food (0.85)
+  IMG-REJECT drools-veg-adult: flavor-conflict:['veg']vs['chicken', 'egg'] vs [headsupfortails.com] Drools Chicken and Egg Adult Dry Dog Food
+  (dry) IMG-FIX drools-veg-adult <- [headsupfortails.com] Drools 100% Vegetarian Dry Food For All Life Stages Dog
+  MATCH-REJECT drools-vetpro-obesity: pet-conflict:cat vs [supertails.com] Drools VET PRO Obesity Cat Dry Food (0.88)
+  IMG-REJECT drools-vetpro-obesity: pet-conflict:cat vs [supertails.com] Drools VET PRO Obesity Cat Dry Food
+  IMG-REJECT drools-vetpro-obesity: pet-conflict:cat vs [supertails.com] Drools VET PRO Obesity Cat Dry Food (token)
+  IMG-UNVERIFIED drools-vetpro-obesity: no source re-proves stored image
+  MATCH-REJECT farmina-nd-pumpkin-chicken-adult: lifestage-conflict vs [headsupfortails.com] Farmina N&D Pumpkin Chicken & Pomegranate Grain Free Medium & Maxi Breed Dry Puppy Food (0.95)
+  IMG-REJECT farmina-nd-pumpkin-chicken-adult: lifestage-conflict vs [headsupfortails.com] Farmina N&D Pumpkin Chicken & Pomegranate Grain Free Medium & Maxi Breed Dry Puppy Food
+  IMG-REJECT farmina-nd-pumpkin-chicken-adult: lifestage-conflict vs [headsupfortails.com] Farmina N&D Pumpkin Chicken & Pomegranate Grain Free Medium & Maxi Breed Dry Puppy Food (token)
+  (dry) IMG-FIX farmina-nd-pumpkin-chicken-adult <- [headsupfortails.com] Farmina N&D Pumpkin Chicken & Pomegranate Grain Free Medium & Maxi Breed Dry Adult Dog Food
+  (dry) IMG-FIX farmina-nd-pumpkin-chicken-puppy <- [headsupfortails.com] Farmina N&D Pumpkin Chicken & Pomegranate Grain Free Medium & Maxi Breed Dry Puppy Food
+  MATCH-REJECT farmina-nd-ancestral-chicken-adult: missing-token:['maxi'] vs [zigly.com] Farmina N&D Ancestral Grain Chicken & Pomegranate Mini Breed Adult - Dry Dog Food (0.91)
+  IMG-REJECT farmina-nd-ancestral-chicken-adult: missing-token:['maxi'] vs [zigly.com] Farmina N&D Ancestral Grain Chicken & Pomegranate Mini Breed Adult - Dry Dog Food
+  IMG-REJECT farmina-nd-ancestral-chicken-adult: lifestage-conflict vs [zigly.com] Farmina N&D Ancestral Grain Chicken & Pomegranate Medium & Maxi Breed Puppy Dry Dog Food - 2.5kg (token)
+  MATCH-REJECT farmina-vetlife-cardiac: missing-token:['cardiac'] vs [petsworld.in] Farmina Vet Life Hepatic Canine Formula Adult Dog Dry Food (0.93)
+  IMG-REJECT farmina-vetlife-cardiac: missing-token:['cardiac'] vs [petsworld.in] Farmina Vet Life Hepatic Canine Formula Adult Dog Dry Food
+  MATCH-REJECT purepet-chicken-veg-adult: brand-mismatch vs [petsworld.in] Pedigree Chicken & Vegetables Adult Dog Dry Food (0.91)
+  IMG-REJECT purepet-chicken-veg-adult: brand-mismatch vs [petsworld.in] Pedigree Chicken & Vegetables Adult Dog Dry Food
+  IMG-UNVERIFIED purepet-chicken-veg-adult: no source re-proves stored image
+  IMG-REJECT orijen-original: pet-conflict:cat vs [orijen.in] Orijen Original Cat (token)
+  MATCH-REJECT orijen-puppy-large: lifestage-conflict vs [zigly.com] Orijen Small Breed Grain Free Dry Dog Food (0.96)
+  IMG-REJECT orijen-puppy-large: lifestage-conflict vs [zigly.com] Orijen Small Breed Grain Free Dry Dog Food
+  IMG-REJECT orijen-puppy-large: lifestage-conflict vs [zigly.com] Orijen Small Breed Grain Free Dry Dog Food (token)
+  (dry) IMG-FIX jerhigh-chicken-stick <- [zigly.com] JerHigh Milky Flavor Real Chicken Stick Dog Treats - 70g
+  (dry) IMG-FIX jerhigh-milky-stick <- [zigly.com] JerHigh Milky Banana Stick Dog Meaty Treat - 50g
+  (dry) IMG-FIX chip-chops-diced-chicken <- [zigly.com] Chip Chops Diced Chicken Dog Meaty Treat
+  MRP CHP-DC-250G: 690.0 -> 660.0
+  (dry) IMG-FIX chip-chops-chicken-tender <- [zigly.com] Chip Chops Chicken Tenders Dog Meaty Treat
+  MRP CHP-CT-70G: 195.0 -> 225.0
+  MRP CHP-CT-250G: 621.0 -> 690.0
+  (dry) IMG-FIX gnawlers-calcium-milk-bone <- [zigly.com] Gnawlers Calcium Milk Bone Small Dog Dental Treat - 30 Pieces
+  FLAG no-match dogsee-chew-yak-bars (best 0.51 -> Dogsee Chew Turmeric Small Bars Long-Lasting Dental Chews for Small Dogs - 100g)
+  FLAG ambiguous himalaya-himpyrin: Himpyrin vs Liv.52 Drops
+  TOKEN-MATCH himalaya-scavon <- [himalayawellness.in] Scavon VET SPRAY
+  TOKEN-MATCH himalaya-erina-ep-powder <- [himalayawellness.in] Erina-EP Powder
+  FLAG ambiguous virbac-epiotic: Virbac Epiotic Ear Cleanser for Dogs and Cats - 100 ml vs Virbac Epiotic Advanced (Salicylic Acid 0.2%) Ear Cleanser for Dogs & Cats
+  TOKEN-MATCH virbac-clinar-m <- [headsupfortails.com] Virbac Clinar-M Pet Shampoo For Dog - 200 ml
+  MATCH-REJECT whiskas-tuna-adult: flavor-conflict:['tuna']vs['ocean fish'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg) (0.94)
+  IMG-REJECT whiskas-tuna-adult: flavor-conflict:['tuna']vs['ocean fish'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg)
+  IMG-REJECT whiskas-tuna-adult: wet-dry-conflict vs [supertails.com] Whiskas Tuna in Jelly Meal Adult Cat Wet Food (token)
+  IMG-REJECT whiskas-tuna-adult: wet-dry-conflict vs [supertails.com] Whiskas Tuna in Jelly Meal Adult Cat Wet Food (token)
+  (dry) IMG-FIX whiskas-tuna-adult <- [headsupfortails.com] Whiskas Adult (1+ Years) Tuna Flavour Dry Cat Food
+  (dry) IMG-FIX whiskas-ocean-fish-adult <- [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg)
+  MATCH-REJECT whiskas-mackerel-adult: flavor-conflict:['mackerel']vs['ocean fish'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg) (0.90)
+  IMG-REJECT whiskas-mackerel-adult: flavor-conflict:['mackerel']vs['ocean fish'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg)
+  IMG-REJECT whiskas-mackerel-adult: wet-dry-conflict vs [supertails.com] Whiskas Mackerel in Jelly Adult Cat Wet Food (token)
+  MATCH-REJECT whiskas-chicken-adult: flavor-conflict:['chicken']vs['ocean fish'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg) (0.93)
+  IMG-REJECT whiskas-chicken-adult: flavor-conflict:['chicken']vs['ocean fish'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg)
+  IMG-REJECT whiskas-chicken-adult: wet-dry-conflict vs [supertails.com] Whiskas Chicken in Gravy Adult Cat Wet Food (token)
+  IMG-REJECT whiskas-chicken-adult: wet-dry-conflict vs [supertails.com] Whiskas Chicken in Gravy Adult Cat Wet Food (token)
+  IMG-REJECT whiskas-chicken-adult: wet-dry-conflict vs [supertails.com] Whiskas Chicken in Gravy Adult Cat Wet Food (token)
+  IMG-UNVERIFIED whiskas-chicken-adult: no source re-proves stored image
+  MATCH-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food (0.86)
+  IMG-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food
+  IMG-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food (token)
+  IMG-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food (token)
+  (dry) IMG whiskas-kitten-mackerel <- [headsupfortails.com] Whiskas Mackerel Flavour Dry Food For (2-12 Months) Kitten (0.86)
+  MATCH-REJECT whiskas-kitten-ocean-fish: kitten-conflict vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg) (0.80)
+  IMG-REJECT whiskas-kitten-ocean-fish: kitten-conflict vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg)
+  IMG-REJECT whiskas-kitten-ocean-fish: kitten-conflict vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg) (token)
+  IMG-REJECT whiskas-kitten-ocean-fish: wet-dry-conflict vs [zigly.com] Whiskas Adult Ocean Fish Wet Cat Food - 80g (token)
+  IMG-REJECT whiskas-kitten-ocean-fish: wet-dry-conflict vs [headsupfortails.com] Whiskas Ocean Fish Wet Food For Adult Cat - 80 gm Pack (token)
+  IMG-UNVERIFIED whiskas-kitten-ocean-fish: no source re-proves stored image
+  MATCH-REJECT whiskas-persian-adult: missing-token:['persian'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg) (0.84)
+  IMG-REJECT whiskas-persian-adult: missing-token:['persian'] vs [supertails.com] Whiskas Ocean Fish Flavour Adult Cat Dry Food(7kg)
+  IMG-UNVERIFIED whiskas-persian-adult: no source re-proves stored image
+  (dry) IMG-FIX royal-canin-kitten <- [headsupfortails.com] Royal Canin Kitten Dry Cat Food
+  MRP RC-KIT-2KG: 2200.0 -> 2350.0
+  MRP RC-KIT-4KG: 4200.0 -> 4400.0
+  MRP RC-KIT-400G: 480.0 -> 482.0
+  MATCH-REJECT royal-canin-urinary-care: wet-dry-conflict vs [supertails.com] Royal Canin Urinary Care Adult Gravy Cat Wet Food (1.03)
+  IMG-REJECT royal-canin-urinary-care: wet-dry-conflict vs [supertails.com] Royal Canin Urinary Care Adult Gravy Cat Wet Food
+  IMG-REJECT royal-canin-urinary-care: wet-dry-conflict vs [supertails.com] Royal Canin Urinary Care Adult Gravy Cat Wet Food (token)
+  (dry) IMG-FIX royal-canin-urinary-care <- [headsupfortails.com] Royal Canin Urinary Care Cat Dry Food - 2 kg
+  MATCH-REJECT royal-canin-sterilised37: spec-digits:['37'] vs [zigly.com] Royal Canin Sterilised 7+ Years Adult Dry Cat Food (1.03)
+  IMG-REJECT royal-canin-sterilised37: spec-digits:['37'] vs [zigly.com] Royal Canin Sterilised 7+ Years Adult Dry Cat Food
+  IMG-REJECT royal-canin-sterilised37: spec-digits:['37'] vs [zigly.com] Royal Canin Sterilised 7+ Years Adult Dry Cat Food (token)
+  MATCH-REJECT meo-wet-tuna-12: spec-digits:['12'] vs [headsupfortails.com] Me-O Tuna Chunk In Gravy Wet Cat Food - 80 g packs (0.90)
+  IMG-REJECT meo-wet-tuna-12: spec-digits:['12'] vs [headsupfortails.com] Me-O Tuna Chunk In Gravy Wet Cat Food - 80 g packs
+  IMG-REJECT meo-wet-tuna-12: wet-dry-conflict vs [headsupfortails.com] Me-O Tuna Dry Cat Food (token)
+  IMG-REJECT meo-wet-tuna-12: wet-dry-conflict vs [zigly.com] Me-O Tuna Flavour Dry Cat Food - All Breed Adult - 7kg (token)
+  IMG-UNVERIFIED meo-wet-tuna-12: no source re-proves stored image
+  (dry) IMG-FIX sheba-sasami-pouch <- [headsupfortails.com] Sheba Rich Premium Adult (1+ Years) Fish with Sasami Flavour Wet Cat Food - (12 x 35gm)
+  (dry) IMG-FIX temptations-chicken <- [petsworld.in] Temptations Tasty Chicken Flavour Cat Treats
+  TOKEN-MATCH purepet-lavender-litter <- [zigly.com] Purepet Clumping Cat Litter - Lavender
+  MATCH-REJECT purepet-lavender-litter: missing-token:['scented'] vs [zigly.com] Purepet Clumping Cat Litter - Lavender (0.85)
+  IMG-REJECT purepet-lavender-litter: missing-token:['scented'] vs [zigly.com] Purepet Clumping Cat Litter - Lavender
+  IMG-REJECT purepet-lavender-litter: missing-token:['scented'] vs [zigly.com] Purepet Clumping Cat Litter - Lavender (token)
+  IMG-REJECTED purepet-lavender-litter: stored == [zigly.com] Purepet Clumping Cat Litter - Lavender
+  MATCH-REJECT petpattern-unscented: missing-token:['unscented'] vs [petsworld.in] Pet Pattern Natural Clay Cat Litter (0.99)
+  IMG-REJECT petpattern-unscented: missing-token:['unscented'] vs [petsworld.in] Pet Pattern Natural Clay Cat Litter
+  IMG-UNVERIFIED petpattern-unscented: no source re-proves stored image
+  MATCH-REJECT intersand-odour-lock: missing-token:['odour', 'unscented'] vs [zigly.com] Intersand Odorlock Cat Litter - 12 Kg (0.86)
+  IMG-REJECT intersand-odour-lock: missing-token:['odour', 'unscented'] vs [zigly.com] Intersand Odorlock Cat Litter - 12 Kg
+  IMG-REJECT intersand-odour-lock: missing-token:['litter', 'unscented'] vs [zigly.com] Odour Lock 6 Kg (token)
+  MATCH-REJECT hachiwilson-scented-litter: missing-token:['sand', 'scented', 'white'] vs [zigly.com] Hachi Wilson Premium 100% Natural Bentonite Cat Litter - 5kg (0.84)
+  IMG-REJECT hachiwilson-scented-litter: missing-token:['sand', 'scented', 'white'] vs [zigly.com] Hachi Wilson Premium 100% Natural Bentonite Cat Litter - 5kg
+  IMG-REJECT hachiwilson-scented-litter: missing-token:['sand', 'scented', 'white'] vs [zigly.com] Hachi Wilson Premium 100% Natural Bentonite Cat Litter - 5kg (token)
+  IMG-UNVERIFIED hachiwilson-scented-litter: no source re-proves stored image
+  (dry) IMG-FIX vitapol-karmeo-lovebirds <- [zigly.com] Vitapol Karmeo Premium Complete Food For Lovebirds 500g
+  MRP VTP-KLV-500G: 349.0 -> 300.0
+  MATCH-REJECT versele-laga-prestige-budgies: missing-token:['budgies'] vs [zigly.com] Versele Laga - Prestige Parrot Food (0.90)
+  IMG-REJECT versele-laga-prestige-budgies: missing-token:['budgies'] vs [zigly.com] Versele Laga - Prestige Parrot Food
+  IMG-UNVERIFIED versele-laga-prestige-budgies: no source re-proves stored image
+  (dry) IMG-FIX versele-laga-prestige-parrots <- [zigly.com] Versele Laga - Prestige Parrot Food
+  FLAG no-match boltz-mix-seeds-budgies (best 0.50 -> Royal Canin Mini Adult Dog Dry Food)
+  FLAG no-match boltz-cockatiel-lovebird (best 0.49 -> Me-O Chicken & Veg Adult Dry Cat Food)
+  FLAG no-match zupreem-fruitblend-parrots (best 0.52 -> HUFT Birdy Wand Toy For Cat - Blue)
+  IMG-UNVERIFIED vitapol-smakers-budgie: no source re-proves stored image
+  FLAG no-match taiyo-special-pellets (best 0.53 -> Hikari Tropical Micro Pellets Aquarium Fish Food, 45g)
+  MATCH-REJECT vitapol-karmeo-hamster: missing-token:['hamster'] vs [zigly.com] Vitapol Karmeo Premium Complete Food For Budgie 500g (0.83)
+  IMG-REJECT vitapol-karmeo-hamster: missing-token:['hamster'] vs [zigly.com] Vitapol Karmeo Premium Complete Food For Budgie 500g
+  MATCH-REJECT oxbow-natural-science-urinary-support-supplement-for-rabbits-and-guinea-pigs: missing-token:['guinea', 'pigs', 'rabbits', 'supplement'] vs [zigly.com] Oxbow Natural Science Urinary Support - 120g (0.80)
+  IMG-REJECT oxbow-natural-science-urinary-support-supplement-for-rabbits-and-guinea-pigs: missing-token:['guinea', 'pigs', 'rabbits', 'supplement'] vs [zigly.com] Oxbow Natural Science Urinary Support - 120g
+  IMG-UNVERIFIED oxbow-natural-science-urinary-support-supplement-for-rabbits-and-guinea-pigs: no source re-proves stored image
+  MATCH-REJECT oxbow-natural-science-digestive-support-for-rabbits-and-guinea-pigs: missing-token:['guinea', 'pigs', 'rabbits'] vs [zigly.com] Oxbow Natural Science Digestive Support - 120g (0.88)
+  IMG-REJECT oxbow-natural-science-digestive-support-for-rabbits-and-guinea-pigs: missing-token:['guinea', 'pigs', 'rabbits'] vs [zigly.com] Oxbow Natural Science Digestive Support - 120g
+  IMG-UNVERIFIED oxbow-natural-science-digestive-support-for-rabbits-and-guinea-pigs: no source re-proves stored image
+  IMG-UNVERIFIED oxbow-essentials-dry-food-for-young-rabbits: no source re-proves stored image
+  MATCH-REJECT skatrs-cig-joint-and-magic-mushroom-catnip-toys-combo-for-cats: missing-token:['joint', 'magic', 'mushroom'] vs [supertails.com] Skatrs Meowgic Catnip Toy Combo for Cats (0.84)
+  IMG-REJECT skatrs-cig-joint-and-magic-mushroom-catnip-toys-combo-for-cats: missing-token:['joint', 'magic', 'mushroom'] vs [supertails.com] Skatrs Meowgic Catnip Toy Combo for Cats
+  IMG-REJECT skatrs-cig-joint-and-magic-mushroom-catnip-toys-combo-for-cats: missing-token:['joint', 'magic', 'mushroom'] vs [supertails.com] Skatrs Cig Catnip Toy for Cats (token)
+  IMG-UNVERIFIED skatrs-cig-joint-and-magic-mushroom-catnip-toys-combo-for-cats: no source re-proves stored image
+  MATCH-REJECT fofos-sardine-catnip-toy-for-cats: missing-token:['catnip'] vs [zigly.com] FOFOS Sardine Cat Toy - Pack of 9 (0.85)
+  IMG-REJECT fofos-sardine-catnip-toy-for-cats: missing-token:['catnip'] vs [zigly.com] FOFOS Sardine Cat Toy - Pack of 9
+  IMG-REJECT fofos-sardine-catnip-toy-for-cats: missing-token:['catnip'] vs [zigly.com] FOFOS Sardine Cat Toy - Pack of 9 (token)
+  (dry) IMG-FIX fofos-sardine-catnip-toy-for-cats <- [zigly.com] FOFOS Sardine Fish Filled with Catnip - Pack of 3
+
+-- phase 2: discover empty categories --
+
+=== done: matched=138 imgs=0 img_fixed=0 img_rejected=4 mrp_updates=10 flagged=27 skipped=73 new_products=0 ===

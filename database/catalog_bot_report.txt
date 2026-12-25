@@ -1,8 +1,8 @@
-=== catalog bot v2 — target prod, apply=False ===
+=== catalog bot v2 — target prod, apply=True ===
 fetching supertails.com ...
   10000 products
 fetching zigly.com ...
-  2631 products
+  2632 products
 fetching goofytails.com ...
   62 products
 fetching captainzack.in ...
@@ -29,6 +29,7 @@ fetching headsupfortails.com ...
   IMG-REJECT royal-canin-gastrointestinal: pet-conflict:kitten vs [supertails.com] Royal Canin Veterinary Diet Gastrointestinal Kitten Dry Food (token)
   IMG-REJECT royal-canin-gastrointestinal: pet-conflict:cat vs [zigly.com] Royal Canin Veterinary Diet Gastrointestinal Wet Cat Food (token)
   IMG-REJECT royal-canin-gastrointestinal: pet-conflict:cat vs [zigly.com] Royal Canin Veterinary Diet Gastrointestinal S/O Index Cat Food (token)
+  IMG-REJECTED royal-canin-gastrointestinal: stored == [supertails.com] Royal Canin Veterinary Diet Gastrointestinal Kitten Dry Food
   MATCH-REJECT royal-canin-urinary-so: wet-dry-conflict vs [supertails.com] Royal Canin Veterinary Diet Urinary S/O Dog Wet Food (1.06)
   IMG-REJECT royal-canin-urinary-so: wet-dry-conflict vs [supertails.com] Royal Canin Veterinary Diet Urinary S/O Dog Wet Food
   IMG-REJECT royal-canin-urinary-so: wet-dry-conflict vs [supertails.com] Royal Canin Veterinary Diet Urinary S/O Dog Wet Food (token)
@@ -41,11 +42,13 @@ fetching headsupfortails.com ...
   IMG-REJECT pedigree-puppy-large-breed: breedsize-conflict vs [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food (token)
   IMG-REJECT pedigree-puppy-large-breed: breedsize-conflict vs [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food (token)
   IMG-REJECT pedigree-puppy-large-breed: breedsize-conflict vs [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food (token)
+  IMG-REJECTED pedigree-puppy-large-breed: stored == [supertails.com] Pedigree Chicken and Milk Puppy Dog Dry Food
   MATCH-REJECT pedigree-gravy-adult-15: lifestage-conflict vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g (0.89)
   IMG-REJECT pedigree-gravy-adult-15: lifestage-conflict vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g
   IMG-REJECT pedigree-gravy-adult-15: lifestage-conflict vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Puppy Wet Food - 130 g (token)
   IMG-REJECT pedigree-gravy-adult-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken & Liver Chunks in Gravy Adult Wet Dog Food - 130g (token)
   IMG-REJECT pedigree-gravy-adult-15: spec-digits:['15', '70'] vs [headsupfortails.com] Pedigree Chicken & Liver Chunks In Gravy Adult Dog Wet Food - 130 g (token)
+  IMG-REJECTED pedigree-gravy-adult-15: stored == [supertails.com] Pedigree Chicken and Liver Chunks in Gravy Adult Dog Wet Food (70g)
   MATCH-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken Chunks in Gravy Puppy Wet Dog Food - 130g (0.83)
   IMG-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken Chunks in Gravy Puppy Wet Dog Food - 130g
   IMG-REJECT pedigree-gravy-puppy-15: spec-digits:['15', '70'] vs [zigly.com] Pedigree Chicken Chunks in Gravy Puppy Wet Dog Food - 130g (token)
@@ -53,8 +56,10 @@ fetching headsupfortails.com ...
   IMG-REJECT pedigree-gravy-puppy-15: lifestage-conflict vs [supertails.com] Pedigree Chicken and Liver Chunks in Gravy Adult Dog Wet Food (70g) (token)
   MATCH-REJECT pedigree-dentastix-medium: spec-digits:['28'] vs [zigly.com] Pedigree Dentastix Medium Breed Oral Care Dog Treat - 7 Sticks - 180g (0.79)
   IMG-REJECT pedigree-dentastix-medium: spec-digits:['28'] vs [zigly.com] Pedigree Dentastix Medium Breed Oral Care Dog Treat - 7 Sticks - 180g
+  IMG-REJECTED pedigree-dentastix-medium: stored == [petsworld.in] Pedigree Dentastix Daily Oral Care Medium Breed (10-25 kg) Adult Dog Treats
   MATCH-REJECT pedigree-dentastix-small: spec-digits:['28'] vs [headsupfortails.com] Pedigree Food & Dentastix Adult Dog Treat Combo - Pack of 2 (0.79)
   IMG-REJECT pedigree-dentastix-small: spec-digits:['28'] vs [headsupfortails.com] Pedigree Food & Dentastix Adult Dog Treat Combo - Pack of 2
+  IMG-REJECTED pedigree-dentastix-small: stored == [petsworld.in] Pedigree Dentastix Daily Oral Care Small Breed (5-10 kg) Adult Dog Treats
   MATCH-REJECT drools-focus-puppy: lifestage-conflict vs [headsupfortails.com] Drools Focus Adult Super Premium Dry Dog Food (0.86)
   IMG-REJECT drools-focus-puppy: lifestage-conflict vs [headsupfortails.com] Drools Focus Adult Super Premium Dry Dog Food
   IMG-REJECT drools-focus-puppy: lifestage-conflict vs [headsupfortails.com] Drools Focus Adult Super Premium Dry Dog Food (token)
@@ -95,6 +100,7 @@ fetching headsupfortails.com ...
   IMG-REJECT whiskas-chicken-adult: wet-dry-conflict vs [supertails.com] Whiskas Chicken in Gravy Adult Cat Wet Food (token)
   IMG-REJECT whiskas-chicken-adult: wet-dry-conflict vs [supertails.com] Whiskas Chicken in Gravy Adult Cat Wet Food (token)
   IMG-REJECT whiskas-chicken-adult: wet-dry-conflict vs [supertails.com] Whiskas Chicken in Gravy Adult Cat Wet Food (token)
+  IMG-REJECTED whiskas-chicken-adult: stored == [supertails.com] Whiskas Tuna Flavour Adult Cat Dry Food
   MATCH-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food (0.86)
   IMG-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food
   IMG-REJECT whiskas-kitten-mackerel: wet-dry-conflict vs [supertails.com] Whiskas Junior Mackerel Flavour Kitten (2-12 months) Cat Wet Food (token)
@@ -112,6 +118,7 @@ fetching headsupfortails.com ...
   IMG-REJECT meo-wet-tuna-12: kitten-conflict vs [supertails.com] Me O Chicken Chunks in Gravy and Tuna Kitten Cat Wet Food Combo (token)
   IMG-REJECT meo-wet-tuna-12: wet-dry-conflict vs [supertails.com] Me O Tuna Adult Cat Dry Food (80g) (token)
   IMG-REJECT meo-wet-tuna-12: wet-dry-conflict vs [headsupfortails.com] Me-O Tuna Dry Cat Food (token)
+  IMG-REJECTED meo-wet-tuna-12: stored == [supertails.com] Me O Chicken Chunks in Gravy and Tuna Kitten Cat Wet Food Combo
   MATCH-REJECT purepet-lavender-litter: brand-mismatch vs [supertails.com] Drools Lavender Scented Clumping Cat Litter (0.87)
   IMG-REJECT purepet-lavender-litter: brand-mismatch vs [supertails.com] Drools Lavender Scented Clumping Cat Litter
   IMG-REJECT purepet-lavender-litter: missing-token:['scented'] vs [zigly.com] Purepet Clumping Cat Litter - Lavender (token)
@@ -122,6 +129,7 @@ fetching headsupfortails.com ...
   MATCH-REJECT intersand-odour-lock: missing-token:['unscented'] vs [supertails.com] Intersand Scented Odour Lock Calming Breeze Cat Litter (0.94)
   IMG-REJECT intersand-odour-lock: missing-token:['unscented'] vs [supertails.com] Intersand Scented Odour Lock Calming Breeze Cat Litter
   IMG-REJECT intersand-odour-lock: missing-token:['litter', 'unscented'] vs [zigly.com] Odour Lock 6 Kg (token)
+  IMG-UNVERIFIED vitapol-smakers-budgie: no source re-proves stored image
   MATCH-REJECT taiyo-bits-complete: brand-mismatch vs [supertails.com] Tetra Bits Complete Fish Food (0.90)
   IMG-REJECT taiyo-bits-complete: brand-mismatch vs [supertails.com] Tetra Bits Complete Fish Food
   MATCH-REJECT vitapol-karmeo-hamster: missing-token:['hamster'] vs [supertails.com] Vitapol Karmeo Premium Complete Lovebird Food (0.92)
@@ -129,4 +137,4 @@ fetching headsupfortails.com ...
 
 -- phase 2: discover empty categories --
 
-=== done: matched=187 imgs=0 img_fixed=0 mrp_updates=0 flagged=0 skipped=24 new_products=0 ===
+=== done: matched=187 imgs=0 img_fixed=0 img_rejected=7 mrp_updates=0 flagged=1 skipped=24 new_products=0 ===

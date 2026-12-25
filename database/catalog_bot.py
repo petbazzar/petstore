@@ -364,10 +364,24 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
             say(f"  (dry) IMG {slug} <- [{img_sp['_site']}] {img_sp['title']} ({bs:.2f})")
 
     elif img_sp is not None and image_url.startswith("http"):
-        # reverify existing image: replace when guard-passed source bytes differ
+        # reverify existing image: replace only when the stored bytes can't be
+        # proven to be ANY guard-passing source packshot (stops site-flip churn)
         src = img_sp["images"][0]["src"].split("?")[0]
         try:
-            if fetch(src, timeout=40) != fetch(image_url, timeout=40):
+            cur_bytes = fetch(image_url, timeout=40)
+            alt = [c for c in remote
+                   if c.get("images") and c is not img_sp
+                   and image_ok(pet_slug, name, brand, c)[0]
+                   and difflib.SequenceMatcher(None, pnorm, norm(c["title"])).ratio() >= MATCH_MIN]
+            ok_srcs = [src] + [c["images"][0]["src"].split("?")[0] for c in alt[:4]]
+            matches_any = False
+            for s in ok_srcs:
+                try:
+                    if fetch(s, timeout=40) == cur_bytes:
+                        matches_any = True; break
+                except Exception:
+                    pass
+            if not matches_any:
                 if args.apply and SUPA and SKEY:
                     url = upload_image(f"products/{slug}.jpg", src)
                     cur.execute("UPDATE master_products SET image_url=%s WHERE id=%s", (url, pid))
@@ -378,7 +392,7 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
         except Exception as e:
             say(f"  IMG-VERIFY-FAIL {slug}: {e}")
 
-    elif img_sp is None and image_url.startswith("http"):
+    elif img_sp is None and image_url.startswith("http") and not specs.get("_image_verified"):
         # AUDIT: no guard-passing source re-proves the stored image.
         # If it byte-matches a guard-FAILED listing it is provably that
         # product's packshot -> blank + flag. Otherwise flag as unverified
