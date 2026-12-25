@@ -109,7 +109,36 @@ function ProductsContent() {
   const { user, locality } = useApp();
 
   // ---- URL is the single source of truth for every filter ----
-  const get = (k: string) => searchParams.get(k) || "";
+  // `router.replace` resolves asynchronously, so committed `searchParams` lag
+  // behind the user's taps — most visible on mobile, where successive taps would
+  // build on a stale URL and silently drop each other's changes. Keep the latest
+  // intended query string optimistically so taps compose and checkboxes don't
+  // flicker back to their old value while the router catches up.
+  const committedQs = searchParams.toString();
+  const pendingQs = useRef<string | null>(null);
+  const inflight = useRef<Set<string>>(new Set());
+  const reconciled = useRef(committedQs);
+  // Bumping this re-renders immediately so optimistic filter state is painted
+  // before the router commits the new URL.
+  const [, bumpRevision] = useState(0);
+  if (reconciled.current !== committedQs) {
+    reconciled.current = committedQs;
+    if (committedQs === pendingQs.current) {
+      // The router caught up with our newest write.
+      pendingQs.current = null;
+      inflight.current.clear();
+    } else if (inflight.current.has(committedQs)) {
+      // An earlier write landed while a newer one is still navigating — keep it.
+      inflight.current.delete(committedQs);
+    } else {
+      // External navigation (header links, back/forward) supersedes our writes.
+      pendingQs.current = null;
+      inflight.current.clear();
+    }
+  }
+  const liveParams = new URLSearchParams(pendingQs.current ?? committedQs);
+
+  const get = (k: string) => liveParams.get(k) || "";
   const getCsv = (k: string) => get(k).split(",").filter(Boolean);
 
   const pet = get("pet");
@@ -143,6 +172,16 @@ function ProductsContent() {
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const debounceTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
+  // Keep the page behind the mobile filter drawer from scrolling.
+  useEffect(() => {
+    if (!mobileFilterOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [mobileFilterOpen]);
+
   // External navigation (header links) refreshes text inputs.
   useEffect(() => {
     setQ(get("q"));
@@ -152,11 +191,16 @@ function ProductsContent() {
   }, [searchParams]);
 
   const updateParams = (changes: Record<string, string>, resetPage = true) => {
-    const p = new URLSearchParams(searchParams.toString());
+    const base = pendingQs.current ?? searchParams.toString();
+    const p = new URLSearchParams(base);
     Object.entries(changes).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
     if (resetPage) p.delete("page");
     const next = p.toString();
-    if (next !== searchParams.toString()) router.replace(`/products?${next}`, { scroll: false });
+    if (next === base) return;
+    pendingQs.current = next;
+    inflight.current.add(next);
+    bumpRevision((v) => v + 1);
+    router.replace(next ? `/products?${next}` : "/products", { scroll: false });
   };
 
   const toggleCsv = (key: string, value: string) => {
@@ -196,6 +240,9 @@ function ProductsContent() {
   };
 
   const clearAllFilters = () => {
+    pendingQs.current = "";
+    inflight.current.add("");
+    bumpRevision((v) => v + 1);
     router.replace("/products", { scroll: false });
     setQ("");
     setMinPriceInput("");
@@ -277,9 +324,9 @@ function ProductsContent() {
   );
 
   const checkRow = (checked: boolean, onToggle: () => void, label: string, count?: number) => (
-    <label key={label} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-neutral-100">
+    <label key={label} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2.5 text-xs hover:bg-neutral-100">
       <span className="flex items-center gap-2 font-medium">
-        <input type="checkbox" checked={checked} onChange={onToggle} className="h-3.5 w-3.5 rounded accent-[#1B4D3E]" />
+        <input type="checkbox" checked={checked} onChange={onToggle} className="h-4 w-4 rounded accent-[#1B4D3E]" />
         {label}
       </span>
       {count !== undefined && <span className="text-[11px] opacity-60">({count})</span>}
@@ -394,7 +441,7 @@ function ProductsContent() {
             placeholder="Min ₹"
             value={minPriceInput}
             onChange={(e) => { setMinPriceInput(e.target.value); debouncedParam("min_price", e.target.value); }}
-            className="w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none"
+            className="w-full rounded-xl border bg-white px-2.5 py-2 text-base outline-none lg:py-1.5 lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
           <input
@@ -402,7 +449,7 @@ function ProductsContent() {
             placeholder="Max ₹"
             value={maxPriceInput}
             onChange={(e) => { setMaxPriceInput(e.target.value); debouncedParam("max_price", e.target.value); }}
-            className="w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none"
+            className="w-full rounded-xl border bg-white px-2.5 py-2 text-base outline-none lg:py-1.5 lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
         </div>
@@ -489,7 +536,7 @@ function ProductsContent() {
             value={brandSearch}
             onChange={(e) => setBrandSearch(e.target.value)}
             placeholder="Search brands..."
-            className="mb-2.5 w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none"
+            className="mb-2.5 w-full rounded-xl border bg-white px-2.5 py-2 text-base outline-none lg:py-1.5 lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
           <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
@@ -586,7 +633,7 @@ function ProductsContent() {
                 value={q}
                 onChange={(e) => { setQ(e.target.value); debouncedParam("q", e.target.value); }}
                 placeholder="Search products, brands..."
-                className="w-40 text-xs outline-none sm:w-52 sm:text-sm"
+                className="w-40 text-base outline-none sm:w-52 lg:text-sm"
               />
               {q && (
                 <ActionButton onClick={() => { setQ(""); updateParams({ q: "" }); }} className="ml-1 opacity-50 hover:opacity-100">
@@ -830,7 +877,7 @@ function ProductsContent() {
                 <X className="h-5 w-5" />
               </ActionButton>
             </div>
-            <div className="flex-1 overflow-y-auto p-5">{FilterPanel}</div>
+            <div className="flex-1 overflow-y-auto overscroll-contain p-5">{FilterPanel}</div>
             <div className="flex gap-2 border-t p-4" style={{ borderColor: "var(--pb-border)" }}>
               <ActionButton onClick={clearAllFilters} className="flex-1 rounded-xl border py-2.5 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
                 Clear All

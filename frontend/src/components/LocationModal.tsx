@@ -227,7 +227,7 @@ export function LocationModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-      <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
+      <div className="pb-card relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-6 shadow-2xl">
         {canClose && (
           <ActionButton
             onClick={() => setLocationModalOpen(false)}
@@ -344,7 +344,7 @@ export function LocationModal() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search locality or pincode..."
-                className="w-full text-sm outline-none"
+                className="w-full text-base outline-none"
               />
             </div>
             <div className="mt-1 max-h-52 overflow-y-auto">

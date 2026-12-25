@@ -274,10 +274,18 @@ def token_match(our_name, brand, remote):
         return (remote, len(shared))
     return None
 
+# image_ok reasons that prove the stored image is a DIFFERENT product's
+# packshot -> safe to blank. Everything else (spec-digits, breedsize,
+# missing-token, format) is a variant-level mismatch: the listing differs,
+# but the packshot is usually still right -> flag, don't delete.
+HARD_IMAGE_CONFLICTS = {"brand-mismatch", "pet-conflict", "wet-dry-conflict",
+                        "lifestage-conflict", "kitten-conflict", "flavor-conflict",
+                        "dry-fresh-conflict"}
+
 # ---------- PHASE 1: sync existing ----------
 say("\n-- phase 1: sync existing --")
 stats = {"matched": 0, "image_set": 0, "image_fixed": 0, "image_rejected": 0,
-         "mrp_updated": 0, "flagged": 0, "skipped": 0}
+         "image_soft": 0, "mrp_updated": 0, "flagged": 0, "skipped": 0}
 for pid, name, slug, image_url, specs, brand, pet_slug in products:
     specs = specs or {}
     low = list(specs.get("_low_confidence") or [])
@@ -394,9 +402,12 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
 
     elif img_sp is None and image_url.startswith("http") and not specs.get("_image_verified"):
         # AUDIT: no guard-passing source re-proves the stored image.
-        # If it byte-matches a guard-FAILED listing it is provably that
-        # product's packshot -> blank + flag. Otherwise flag as unverified
-        # (unless a human already verified it via _image_verified).
+        # If it byte-matches a listing that failed on a HARD conflict
+        # (wrong brand/species/flavor/lifestage) it is provably another
+        # product's packshot -> blank + flag. A byte-match that only failed
+        # on soft variant checks (pack size, missing tokens, format) is kept
+        # but flagged for review. Otherwise flag as unverified (unless a
+        # human already verified it via _image_verified).
         seen, cands = set(), []
         pool = sorted(remote, key=lambda s: -difflib.SequenceMatcher(
             None, pnorm, norm(s["title"])).ratio())[:5]
@@ -410,24 +421,36 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
             cur_bytes = None
             say(f"  IMG-VERIFY-FAIL {slug}: {e}")
         proven_bad = None
+        proven_soft = None
         if cur_bytes:
             for c in cands:
-                ok, _w = image_ok(pet_slug, name, brand, c)
+                ok, why = image_ok(pet_slug, name, brand, c)
                 if ok:
                     continue
                 try:
                     if fetch(c["images"][0]["src"].split("?")[0], timeout=40) == cur_bytes:
-                        proven_bad = c; break
+                        if why.split(":")[0] in HARD_IMAGE_CONFLICTS:
+                            proven_bad = (c, why); break
+                        if proven_soft is None:
+                            proven_soft = (c, why)
                 except Exception:
                     pass
         if proven_bad is not None:
+            c, why = proven_bad
             if "image_url" not in low: low.append("image_url")
             if args.apply:
-                specs["_image_rejected"] = f"stored image is [{proven_bad['_site']}] {proven_bad['title']}"
+                specs["_image_rejected"] = f"stored image is [{c['_site']}] {c['title']} ({why})"
                 cur.execute("UPDATE master_products SET image_url='' WHERE id=%s", (pid,))
                 cur.execute("DELETE FROM product_images WHERE master_product_id=%s", (pid,))
             stats["image_rejected"] += 1
-            say(f"  IMG-REJECTED {slug}: stored == [{proven_bad['_site']}] {proven_bad['title']}")
+            say(f"  IMG-REJECTED {slug}: stored == [{c['_site']}] {c['title']} ({why})")
+        elif proven_soft is not None:
+            c, why = proven_soft
+            if "image_url" not in low: low.append("image_url")
+            if args.apply:
+                specs["_image_unverified"] = f"stored matches [{c['_site']}] {c['title']} ({why}); kept for review"
+            stats["image_soft"] += 1
+            say(f"  IMG-SOFT {slug}: stored == [{c['_site']}] {c['title']} ({why}) — kept")
         elif "image_url" not in low and not specs.get("_image_verified"):
             low.append("image_url")
             stats["flagged"] += 1
@@ -585,7 +608,7 @@ for (pet, cat, sub), items in sorted(cand.items()):
 if args.apply:
     conn.commit()
 say(f"\n=== done: matched={stats['matched']} imgs={stats['image_set']} img_fixed={stats['image_fixed']} "
-    f"img_rejected={stats['image_rejected']} "
+    f"img_rejected={stats['image_rejected']} img_soft={stats['image_soft']} "
     f"mrp_updates={stats['mrp_updated']} flagged={stats['flagged']} "
     f"skipped={stats['skipped']} new_products={new_count} ===")
 open(os.path.join(BASE, "catalog_bot_report.txt"), "w", encoding="utf-8").write("\n".join(log))

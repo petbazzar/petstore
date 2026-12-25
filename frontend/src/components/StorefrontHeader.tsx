@@ -274,7 +274,7 @@ export function StorefrontHeader() {
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="Search pet food, treats, toys..."
-              className="flex-1 px-3 py-2 text-sm outline-none"
+              className="flex-1 px-3 py-2 text-base outline-none"
             />
             <ActionButton type="submit" className="pb-btn-primary px-4 text-xs font-semibold">
               Go

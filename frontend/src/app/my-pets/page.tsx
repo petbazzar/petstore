@@ -896,7 +896,7 @@ export default function MyPetsPage() {
       {/* Add / Edit Pet Modal */}
       {petModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="pb-card relative max-h-[90vh] w-full max-w-lg overflow-y-auto p-6 shadow-2xl">
+          <div className="pb-card relative max-h-[90dvh] w-full max-w-lg overflow-y-auto p-6 shadow-2xl">
             <ActionButton
               type="button"
               onClick={() => setPetModalOpen(false)}

@@ -476,6 +476,16 @@ export default function PetsDiscoveryPage() {
     }
   };
 
+  // Keep the page behind the mobile filter drawer from scrolling.
+  useEffect(() => {
+    if (!showMobileFilters) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [showMobileFilters]);
+
   // Infinite scroll: fetch the next page when the sentinel nears the viewport
   useEffect(() => {
     const el = sentinelRef.current;
@@ -618,7 +628,7 @@ export default function PetsDiscoveryPage() {
             placeholder="0"
             value={minAge}
             onChange={(e) => setMinAge(e.target.value)}
-            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            className="w-full rounded-xl border bg-white px-2.5 py-2 text-base lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
         </div>
@@ -630,7 +640,7 @@ export default function PetsDiscoveryPage() {
             placeholder="24"
             value={maxAge}
             onChange={(e) => setMaxAge(e.target.value)}
-            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            className="w-full rounded-xl border bg-white px-2.5 py-2 text-base lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
         </div>
@@ -660,7 +670,7 @@ export default function PetsDiscoveryPage() {
             placeholder="0"
             value={minPrice}
             onChange={(e) => setMinPrice(e.target.value)}
-            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            className="w-full rounded-xl border bg-white px-2.5 py-2 text-base lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
         </div>
@@ -672,7 +682,7 @@ export default function PetsDiscoveryPage() {
             placeholder="50000"
             value={maxPrice}
             onChange={(e) => setMaxPrice(e.target.value)}
-            className="w-full rounded-xl border bg-white px-2.5 py-2"
+            className="w-full rounded-xl border bg-white px-2.5 py-2 text-base lg:text-xs"
             style={{ borderColor: "var(--pb-border)" }}
           />
         </div>
@@ -976,8 +986,9 @@ export default function PetsDiscoveryPage() {
 
       {/* Mobile Filters Drawer */}
       {showMobileFilters && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs lg:hidden">
-          <div className="h-full w-full max-w-xs overflow-y-auto bg-white p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setShowMobileFilters(false)} />
+          <div className="relative z-10 h-full w-full max-w-xs overflow-y-auto overscroll-contain bg-white p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <span className="text-base font-extrabold">Filters</span>
               <ActionButton onClick={() => setShowMobileFilters(false)} className="rounded-lg p-1.5 hover:bg-neutral-100">
@@ -998,7 +1009,7 @@ export default function PetsDiscoveryPage() {
       {/* Quick Contact / Enquiry Modal */}
       {enquiryPet && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
+          <div className="pb-card relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-6 shadow-2xl">
             <ActionButton
               onClick={() => setEnquiryPet(null)}
               className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100"
