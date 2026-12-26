@@ -71,6 +71,7 @@ interface Taxonomy {
   categories: { id: number; name: string; pet_type_id: number }[];
   subcategories: { id: number; name: string; category_id: number }[];
   brands: { id: number; name: string }[];
+  tags: { tag_name: string; product_count: number }[];
 }
 
 const inputCls = "rounded-xl border bg-white px-3 py-2 text-sm";
@@ -305,10 +306,35 @@ export default function ProductDetailPage() {
                     <div>
                       <div className="text-sm font-bold text-amber-800">Needs human review</div>
                       <div className="text-xs text-amber-700">
-                        {lowConfidence.length > 0 && `Low-confidence fields: ${lowConfidence.join(", ")}`}
-                        {missingImage && `${lowConfidence.length > 0 ? " · " : ""}Missing product image`}
-                        {specs._verified_on ? ` · verified on ${specs._verified_on}` : ""}
+                        {missingImage && "Missing product image"}
+                        {specs._verified_on ? `${missingImage ? " · " : ""}verified on ${specs._verified_on}` : ""}
                       </div>
+                      {lowConfidence.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs text-amber-700">Low-confidence fields:</span>
+                          {lowConfidence.map((f) => (
+                            <span
+                              key={f}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-800"
+                            >
+                              {f}
+                              <ActionButton
+                                onClick={async () => {
+                                  await apiFetch(`/api/admin/products/${productId}/approve`, {
+                                    method: "POST",
+                                    body: JSON.stringify({ fields: [f] }),
+                                  });
+                                  showToast(`Approved: ${f}`);
+                                  await load();
+                                }}
+                                className="text-[11px] font-bold text-green-700 hover:underline"
+                              >
+                                Approve
+                              </ActionButton>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <ActionButton
@@ -319,7 +345,7 @@ export default function ProductDetailPage() {
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Mark Approved
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve All
                   </ActionButton>
                 </div>
               </div>
@@ -328,7 +354,7 @@ export default function ProductDetailPage() {
             <BasicInfoSection product={product} onSave={patchProduct} />
             <MainImageSection product={product} onUpload={uploadImageFile} />
             <ClassificationSection product={product} taxonomy={taxonomy} onSave={patchProduct} />
-            <TagsSection product={product} onSave={patchProduct} />
+            <TagsSection product={product} taxonomy={taxonomy} onSave={patchProduct} />
             <SpecsSection product={product} onSave={patchProduct} />
             <FacetsSection facets={product.facets} />
             <VariantsSection product={product} onPatchVariant={patchVariant} onChanged={load} />
@@ -578,9 +604,11 @@ function ClassificationSection({
 
 function TagsSection({
   product,
+  taxonomy,
   onSave,
 }: {
   product: Product;
+  taxonomy: Taxonomy | null;
   onSave: (fields: Record<string, any>) => Promise<void>;
 }) {
   const [tags, setTags] = useState<string[]>(product.tags || []);
@@ -593,6 +621,10 @@ function TagsSection({
     if (t && !tags.includes(t)) setTags([...tags, t]);
     setDraft("");
   };
+
+  const pool = (taxonomy?.tags || []).map((t) => t.tag_name).filter((n) => !tags.includes(n));
+  const needle = draft.trim().toLowerCase();
+  const suggestions = (needle ? pool.filter((n) => n.toLowerCase().includes(needle)) : pool).slice(0, 12);
 
   return (
     <Section title="Tags" desc="Free-form labels; storefront facets are derived from these.">
@@ -623,6 +655,24 @@ function TagsSection({
           Save Tags
         </ActionButton>
       </div>
+      {suggestions.length > 0 && (
+        <div className="mt-3">
+          <div className={labelCls} style={labelStyle}>Suggestions</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {suggestions.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => { setTags([...tags, name]); setDraft(""); }}
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold hover:bg-neutral-50"
+                style={borderStyle}
+              >
+                <Plus className="h-3 w-3" /> {name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </Section>
   );
 }

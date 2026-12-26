@@ -146,12 +146,24 @@ def admin_taxonomy(user: dict = Depends(require_role("admin"))):
             attributes = cur.fetchall()
             cur.execute("SELECT * FROM brands ORDER BY name")
             brands = cur.fetchall()
+            cur.execute(
+                """
+                SELECT tag_name, COUNT(*) AS product_count
+                FROM master_products mp
+                CROSS JOIN LATERAL unnest(mp.tags) AS tag(tag_name)
+                GROUP BY tag_name
+                ORDER BY COUNT(*) DESC, tag_name
+                LIMIT 60
+                """
+            )
+            tags = cur.fetchall()
             return {
                 "pet_types": pet_types,
                 "categories": categories,
                 "subcategories": subcategories,
                 "attributes": attributes,
                 "brands": brands,
+                "tags": tags,
             }
 
 
@@ -997,25 +1009,65 @@ def admin_catalog_review(user: dict = Depends(require_role("admin"))):
     return {"pet_types": list(pet_types.values()), "totals": totals}
 
 
+class ApproveProductRequest(BaseModel):
+    # When given, only these _low_confidence field names are cleared;
+    # omitted/empty body keeps the original approve-everything behaviour.
+    fields: Optional[list[str]] = None
+
+
 @router.post("/products/{product_id}/approve")
-def approve_master_product(product_id: int, user: dict = Depends(require_role("admin"))):
-    """Human approval of a seeded product: clears the _low_confidence/_verified_on markers."""
+def approve_master_product(
+    product_id: int,
+    body: Optional[ApproveProductRequest] = None,
+    user: dict = Depends(require_role("admin")),
+):
+    """Human approval of a seeded product: clears the _low_confidence/_verified_on
+    markers. Pass {"fields": [...]} to approve only the listed flagged fields —
+    clearing the last one finishes the approval."""
+    fields = body.fields if body else None
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE master_products
-                SET specifications_json = COALESCE(specifications_json, '{}'::jsonb) - '_low_confidence' - '_verified_on'
-                WHERE id = %s
-                RETURNING id, name, slug, is_active
-                """,
-                (product_id,),
-            )
-            product = cur.fetchone()
+            if fields is None:
+                cur.execute(
+                    """
+                    UPDATE master_products
+                    SET specifications_json = COALESCE(specifications_json, '{}'::jsonb) - '_low_confidence' - '_verified_on'
+                    WHERE id = %s
+                    RETURNING id, name, slug, is_active
+                    """,
+                    (product_id,),
+                )
+                product = cur.fetchone()
+            else:
+                cur.execute(
+                    "SELECT id, name, slug, is_active, specifications_json FROM master_products WHERE id = %s FOR UPDATE",
+                    (product_id,),
+                )
+                product = cur.fetchone()
+                if product:
+                    specs = product["specifications_json"] if isinstance(product["specifications_json"], dict) else {}
+                    approved = set(fields)
+                    low = specs.get("_low_confidence")
+                    if isinstance(low, list):
+                        kept = [f for f in low if f not in approved]
+                        if kept:
+                            specs["_low_confidence"] = kept
+                        else:
+                            specs.pop("_low_confidence", None)
+                            specs.pop("_verified_on", None)
+                    if approved & {"image", "image_url"}:
+                        specs.pop("_image_rejected", None)
+                        specs.pop("_image_unverified", None)
+                        specs["_image_verified"] = "admin"
+                    cur.execute(
+                        "UPDATE master_products SET specifications_json = %s WHERE id = %s",
+                        (json.dumps(specs), product_id),
+                    )
             if not product:
                 raise HTTPException(status_code=404, detail="Product not found")
             _audit(cur, user, "master_product_approved", "master_product", product_id,
-                   {"name": product["name"], "slug": product["slug"]})
+                   {"name": product["name"], "slug": product["slug"],
+                    **({"fields": fields} if fields is not None else {})})
             conn.commit()
             cache.invalidate_prefix("storefront:")
             return {"product": product}
