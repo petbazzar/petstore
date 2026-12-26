@@ -152,7 +152,7 @@ export default function PetDetailPage() {
                   <video
                     key={activeItem.url}
                     src={activeItem.url}
-                    poster={activeItem.thumbnail_url || pet.thumbnail_url}
+                    poster={activeItem.thumbnail_url || (activeItem.media_category === "MAIN_VIDEO" ? pet.thumbnail_url : undefined)}
                     controls
                     playsInline
                     className="h-full w-full object-contain bg-black"
@@ -177,11 +177,15 @@ export default function PetDetailPage() {
                       idx === activeMediaIdx ? "border-[var(--pb-primary)]" : "border-transparent opacity-75 hover:opacity-100"
                     }`}
                   >
-                    <img
-                      src={m.thumbnail_url || (m.media_type === "image" ? m.url : pet.thumbnail_url)}
-                      alt={m.media_category}
-                      className="h-full w-full object-cover"
-                    />
+                    {m.media_type === "video" && !m.thumbnail_url ? (
+                      <video src={m.url} preload="metadata" playsInline muted className="h-full w-full object-cover" />
+                    ) : (
+                      <img
+                        src={m.thumbnail_url || m.url}
+                        alt={m.media_category}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     {m.media_type === "video" && (
                       <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
                         <Play className="h-5 w-5 fill-white" />
