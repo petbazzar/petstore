@@ -15,7 +15,6 @@ import {
   Tag,
   IndianRupee,
   PawPrint,
-  HeartPulse,
   Package,
   Percent,
   Truck,
@@ -43,11 +42,6 @@ const DISCOUNT_PRESETS = [
   { label: "10% & above", value: "10" },
   { label: "25% & above", value: "25" },
   { label: "50% & above", value: "50" },
-];
-
-const CONCERN_ORDER = [
-  "tick-flea", "deworming", "skin-coat", "digestion", "dental",
-  "joint", "immunity", "urinary", "ear-eye", "wound", "liver", "training",
 ];
 
 const CONCERN_LABELS: Record<string, string> = {
@@ -311,10 +305,6 @@ function ProductsContent() {
   const brands = filters?.brands || [];
   const visibleBrands = brands.filter((b: any) =>
     b.name.toLowerCase().includes(brandSearch.toLowerCase())
-  );
-
-  const concernOptions = [...(facetGroups.concern || [])].sort(
-    (a: any, b: any) => CONCERN_ORDER.indexOf(a.value) - CONCERN_ORDER.indexOf(b.value) || b.product_count - a.product_count
   );
 
   const sectionTitle = (text: string, icon?: React.ReactNode) => (
@@ -712,31 +702,6 @@ function ProductsContent() {
             </>
           )}
         </div>
-
-        {/* Shop by concern (Supertails-style thematic entry point) */}
-        {concernOptions.length > 0 && (
-          <div className="mb-6">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
-              <HeartPulse className="h-3.5 w-3.5" /> Shop by concern
-            </div>
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {concernOptions.map((o: any) => {
-                const active = selectedFacets.concern.includes(o.value);
-                return (
-                  <ActionButton
-                    key={o.value}
-                    onClick={() => toggleCsv("concern", o.value)}
-                    className="shrink-0 rounded-full border px-3.5 py-2 text-xs font-bold transition"
-                    style={active ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" } : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
-                  >
-                    {CONCERN_LABELS[o.value] || o.value}
-                    <span className="ml-1 opacity-70">({o.product_count})</span>
-                  </ActionButton>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         {/* Active filter chips */}
         {activeFilterCount > 0 && (
