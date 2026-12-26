@@ -541,6 +541,18 @@ def update_master_product(
             )
             updated = cur.fetchone()
 
+            # Replacing the main image removes the old primary gallery row; its
+            # storage object is deleted after commit when it lives in our bucket.
+            replaced_urls: list[str] = []
+            if "image_url" in updates and updates["image_url"] != existing["image_url"]:
+                cur.execute(
+                    "DELETE FROM product_images WHERE master_product_id = %s AND is_primary = TRUE RETURNING image_url",
+                    (product_id,),
+                )
+                replaced_urls = [r["image_url"] for r in cur.fetchall()]
+                if existing["image_url"] and existing["image_url"] not in replaced_urls:
+                    replaced_urls.append(existing["image_url"])
+
             if any(k in updates for k in ("name", "tags", "specifications_json", "category_id", "is_active")):
                 ensure_product_facet_schema()
                 _refresh_product_facets(cur, updated)
@@ -548,6 +560,9 @@ def update_master_product(
                    {"name": updated["name"], "changed": changed})
             conn.commit()
             cache.invalidate_prefix("storefront:")
+            for old_url in replaced_urls:
+                if old_url != updated["image_url"]:
+                    delete_from_supabase_storage(old_url)
             return {"product": updated}
 
 
@@ -677,7 +692,9 @@ async def upload_product_image(
     user: dict = Depends(require_role("admin")),
 ):
     """Direct file upload (drag & drop in the product editor): pushes bytes to
-    Supabase Storage and registers them as a product_images row."""
+    Supabase Storage and registers them as a product_images row. A primary
+    upload replaces the previous main image: its gallery row is removed and
+    its storage object deleted when it lives in our bucket."""
     file_bytes = await file.read()
     if not file_bytes or len(file_bytes) > 10 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Image must be between 1 byte and 10 MB")
@@ -686,7 +703,7 @@ async def upload_product_image(
         raise HTTPException(status_code=400, detail="Only image files are allowed")
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, name FROM master_products WHERE id = %s", (product_id,))
+            cur.execute("SELECT id, name, image_url FROM master_products WHERE id = %s", (product_id,))
             product = cur.fetchone()
             if not product:
                 raise HTTPException(status_code=404, detail="Product not found")
@@ -699,11 +716,15 @@ async def upload_product_image(
                 )
             except RuntimeError as e:
                 raise HTTPException(status_code=502, detail=str(e))
+            replaced_urls: list[str] = []
             if is_primary:
                 cur.execute(
-                    "UPDATE product_images SET is_primary = FALSE WHERE master_product_id = %s",
+                    "DELETE FROM product_images WHERE master_product_id = %s AND is_primary = TRUE RETURNING image_url",
                     (product_id,),
                 )
+                replaced_urls = [r["image_url"] for r in cur.fetchall()]
+                if product["image_url"] and product["image_url"] not in replaced_urls:
+                    replaced_urls.append(product["image_url"])
             cur.execute(
                 "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM product_images WHERE master_product_id = %s",
                 (product_id,),
@@ -723,10 +744,14 @@ async def upload_product_image(
                     (uploaded["url"], product_id),
                 )
             _audit(cur, user, "product_image_uploaded", "master_product", product_id,
-                   {"name": product["name"], "image_id": image["id"], "is_primary": is_primary})
+                   {"name": product["name"], "image_id": image["id"], "is_primary": is_primary,
+                    "replaced_urls": replaced_urls})
             conn.commit()
             cache.invalidate_prefix("storefront:")
-            return {"image": image, "url": uploaded["url"]}
+            for old_url in replaced_urls:
+                if old_url != uploaded["url"]:
+                    delete_from_supabase_storage(old_url)
+            return {"image": image, "url": uploaded["url"], "replaced_urls": replaced_urls}
 
 
 class UpdateProductImageRequest(BaseModel):

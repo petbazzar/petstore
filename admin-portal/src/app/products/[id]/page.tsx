@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Loader2,
   Package,
   Plus,
   RefreshCw,
@@ -164,7 +165,7 @@ export default function ProductDetailPage() {
       } catch {}
       throw new Error(detail);
     }
-    showToast(isPrimary ? "Image uploaded and set as primary" : "Image uploaded");
+    showToast(isPrimary ? "Main image updated — previous file removed" : "Image uploaded to gallery");
     await load();
   };
 
@@ -238,7 +239,16 @@ export default function ProductDetailPage() {
         ) : (
           <>
             <div className="pb-card flex flex-wrap items-center gap-4 p-5">
-              <img src={product.image_url} alt={product.name} className="h-20 w-20 rounded-xl object-cover" />
+              {product.image_url.trim() ? (
+                <img src={product.image_url} alt={product.name} className="h-20 w-20 rounded-xl object-cover" />
+              ) : (
+                <div
+                  className="flex h-20 w-20 items-center justify-center rounded-xl border text-center text-[10px] font-semibold"
+                  style={{ ...borderStyle, color: "var(--pb-on-surface-muted)" }}
+                >
+                  No image
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-base font-extrabold">{product.name}</span>
@@ -315,7 +325,8 @@ export default function ProductDetailPage() {
               </div>
             )}
 
-            <BasicInfoSection product={product} onSave={patchProduct} onUpload={uploadImageFile} />
+            <BasicInfoSection product={product} onSave={patchProduct} />
+            <MainImageSection product={product} onUpload={uploadImageFile} />
             <ClassificationSection product={product} taxonomy={taxonomy} onSave={patchProduct} />
             <TagsSection product={product} onSave={patchProduct} />
             <SpecsSection product={product} onSave={patchProduct} />
@@ -334,14 +345,26 @@ function ImageDropzone({
   onFile,
 }: {
   label: string;
-  onFile: (file: File) => void;
+  onFile: (file: File) => Promise<void> | void;
 }) {
   const [drag, setDrag] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { showToast } = useApp();
+
+  const handleFile = (f: File) => {
+    if (uploading) return;
+    setUploading(true);
+    void Promise.resolve(onFile(f))
+      .catch((e) => showToast(e instanceof Error ? e.message : "Upload failed. Please try again."))
+      .finally(() => setUploading(false));
+  };
+
   return (
     <div
       role="button"
       tabIndex={0}
+      aria-busy={uploading || undefined}
       onDragOver={(e) => {
         e.preventDefault();
         setDrag(true);
@@ -351,19 +374,28 @@ function ImageDropzone({
         e.preventDefault();
         setDrag(false);
         const f = e.dataTransfer.files?.[0];
-        if (f) onFile(f);
+        if (f) handleFile(f);
       }}
-      onClick={() => inputRef.current?.click()}
+      onClick={() => {
+        if (!uploading) inputRef.current?.click();
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") inputRef.current?.click();
+        if (!uploading && (e.key === "Enter" || e.key === " ")) inputRef.current?.click();
       }}
       className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-4 text-xs font-semibold transition ${
         drag ? "border-blue-400 bg-blue-50 text-blue-700" : ""
-      }`}
+      } ${uploading ? "pointer-events-none opacity-70" : ""}`}
       style={drag ? undefined : { borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}
     >
-      <Upload className="h-4 w-4" />
-      {label}
+      {uploading ? (
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+      ) : (
+        <Upload className="h-4 w-4" />
+      )}
+      {uploading ? "Uploading…" : label}
+      <span className="sr-only" role="status">
+        {uploading ? "Uploading image, please wait" : ""}
+      </span>
       <input
         ref={inputRef}
         type="file"
@@ -371,7 +403,7 @@ function ImageDropzone({
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) onFile(f);
+          if (f) handleFile(f);
           e.target.value = "";
         }}
       />
@@ -382,55 +414,78 @@ function ImageDropzone({
 function BasicInfoSection({
   product,
   onSave,
-  onUpload,
 }: {
   product: Product;
   onSave: (fields: Record<string, any>) => Promise<void>;
-  onUpload: (file: File, isPrimary: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState(product.name);
   const [description, setDescription] = useState(product.description);
-  const [imageUrl, setImageUrl] = useState(product.image_url);
   useEffect(() => {
     setName(product.name);
     setDescription(product.description);
-    setImageUrl(product.image_url);
   }, [product.id]);
-  const dirty = name !== product.name || description !== product.description || imageUrl !== product.image_url;
+  const dirty = name !== product.name || description !== product.description;
 
   return (
     <Section title="Basic Info" desc="Shown to customers and shop owners.">
       <ActionForm
-        onSubmit={() => onSave({ name, description, image_url: imageUrl })}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-4"
+        onSubmit={() => onSave({ name, description })}
+        className="grid grid-cols-1 gap-3"
       >
-        <div className="sm:col-span-3">
+        <div>
           <div className={labelCls} style={labelStyle}>Name</div>
           <input required value={name} onChange={(e) => setName(e.target.value)} className={`${inputCls} mt-1 w-full`} style={borderStyle} />
         </div>
-        <div className="row-span-2">
-          <div className={labelCls} style={labelStyle}>Preview</div>
-          <img src={imageUrl || product.image_url} alt="preview" className="mt-1 h-24 w-24 rounded-xl border object-cover" style={borderStyle} />
-        </div>
-        <div className="sm:col-span-3">
-          <div className={labelCls} style={labelStyle}>Image URL</div>
-          <input required value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} className={`${inputCls} mt-1 w-full`} style={borderStyle} />
-        </div>
-        <div className="sm:col-span-3">
+        <div>
           <div className={labelCls} style={labelStyle}>Description</div>
           <textarea required rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className={`${inputCls} mt-1 w-full`} style={borderStyle} />
         </div>
-        <div className="sm:col-span-4">
+        <div>
           <ActionButton type="submit" disabled={!dirty} className="pb-btn-primary rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-40">
             Save Basic Info
           </ActionButton>
         </div>
       </ActionForm>
-      <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
-        <ImageDropzone
-          label="Drag & drop an image or click to upload — sets the main image"
-          onFile={(f) => void onUpload(f, true)}
-        />
+    </Section>
+  );
+}
+
+function MainImageSection({
+  product,
+  onUpload,
+}: {
+  product: Product;
+  onUpload: (file: File, isPrimary: boolean) => Promise<void>;
+}) {
+  const hasImage = Boolean(product.image_url.trim());
+
+  return (
+    <Section
+      title="Main Image"
+      desc="The image customers see in search results, shop listings and on the product page. Uploading a new file replaces the current one and deletes the old file."
+    >
+      <div className="flex flex-wrap items-start gap-4">
+        {hasImage ? (
+          <img
+            src={product.image_url}
+            alt={product.name}
+            className="h-32 w-32 rounded-xl border object-cover"
+            style={borderStyle}
+          />
+        ) : (
+          <div
+            className="flex h-32 w-32 items-center justify-center rounded-xl border text-center text-[11px] font-semibold"
+            style={{ ...borderStyle, color: "var(--pb-on-surface-muted)" }}
+          >
+            No image set
+          </div>
+        )}
+        <div className="min-w-64 flex-1">
+          <ImageDropzone
+            label={hasImage ? "Drop a file or click to upload — replaces the current image" : "Drop a file or click to upload — becomes the main image"}
+            onFile={(f) => onUpload(f, true)}
+          />
+        </div>
       </div>
     </Section>
   );
@@ -845,9 +900,6 @@ function ImagesSection({
   onUpload: (file: File, isPrimary: boolean) => Promise<void>;
 }) {
   const { showToast } = useApp();
-  const [url, setUrl] = useState("");
-  const [alt, setAlt] = useState("");
-  const [primary, setPrimary] = useState(false);
 
   const patchImage = async (imageId: number, fields: Record<string, any>) => {
     await apiFetch(`/api/admin/images/${imageId}`, { method: "PATCH", body: JSON.stringify(fields) });
@@ -856,10 +908,10 @@ function ImagesSection({
   };
 
   return (
-    <Section title="Image Gallery" desc="Setting a primary image also updates the product's main image URL.">
+    <Section title="Image Gallery" desc="Extra shots kept with the product. Customers currently see only the main image — use 'Set as main image' to promote one.">
       {product.images.length === 0 ? (
         <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-          No gallery images — the main image URL above is used everywhere.
+          No gallery images — the main image above is used everywhere.
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -878,7 +930,7 @@ function ImagesSection({
                   }`}
                   style={borderStyle}
                 >
-                  <Star className="h-3 w-3" /> {img.is_primary ? "Primary" : "Set primary"}
+                  <Star className="h-3 w-3" /> {img.is_primary ? "Main image" : "Set as main image"}
                 </ActionButton>
                 <ActionButton
                   onClick={async () => {
@@ -899,38 +951,10 @@ function ImagesSection({
       )}
       <div className="mt-4">
         <ImageDropzone
-          label="Drag & drop an image or click to upload to gallery"
-          onFile={(f) => void onUpload(f, primary)}
+          label="Drop an image or click to upload — adds to the gallery"
+          onFile={(f) => onUpload(f, false)}
         />
       </div>
-      <ActionForm
-        onSubmit={async () => {
-          await apiFetch(`/api/admin/products/${product.id}/images`, {
-            method: "POST",
-            body: JSON.stringify({ image_url: url, alt_text: alt, is_primary: primary }),
-          });
-          showToast("Image added");
-          setUrl(""); setAlt(""); setPrimary(false);
-          await onChanged();
-        }}
-        className="mt-4 flex flex-wrap items-end gap-2 border-t pt-4"
-        style={{ borderColor: "var(--pb-border)" }}
-      >
-        <div className="min-w-56 flex-1">
-          <div className={labelCls} style={labelStyle}>Image URL</div>
-          <input required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" className={`${inputCls} mt-1 w-full`} style={borderStyle} />
-        </div>
-        <div className="w-48">
-          <div className={labelCls} style={labelStyle}>Alt text</div>
-          <input value={alt} onChange={(e) => setAlt(e.target.value)} placeholder="Optional" className={`${inputCls} mt-1 w-full`} style={borderStyle} />
-        </div>
-        <label className="flex items-center gap-1.5 pb-2 text-xs font-semibold">
-          <input type="checkbox" checked={primary} onChange={(e) => setPrimary(e.target.checked)} /> Primary
-        </label>
-        <ActionButton type="submit" className="inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold" style={borderStyle}>
-          <Plus className="h-3.5 w-3.5" /> Add Image
-        </ActionButton>
-      </ActionForm>
     </Section>
   );
 }
