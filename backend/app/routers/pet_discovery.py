@@ -4,9 +4,9 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Form
 from pydantic import BaseModel
 from app.db import get_db
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user, get_optional_user, require_role
 from app.cache import cache
-from app.storage import upload_to_supabase_storage
+from app.storage import upload_to_supabase_storage, delete_from_supabase_storage
 
 router = APIRouter(prefix="/api", tags=["pet-discovery"])
 
@@ -250,9 +250,10 @@ def discover_pets(
 
 
 @router.get("/pets/{slug}/{listing_id}")
-def get_pet_detail(slug: str, listing_id: int):
+def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(None), user: Optional[dict] = Depends(get_optional_user)):
     with get_db() as conn:
         with conn.cursor() as cur:
+            _ensure_views_table(cur)
             cur.execute(
                 """
                 SELECT pl.*,
@@ -274,8 +275,18 @@ def get_pet_detail(slug: str, listing_id: int):
             if not row or row["approval_status"] not in ("approved", "published") or row["availability_status"] == "archived":
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
-            # Increment views
-            cur.execute("UPDATE pet_listings SET views_count = views_count + 1 WHERE id = %s", (listing_id,))
+            # Increment views — one count per unique viewer (logged-in user or
+            # browser session id); requests without a viewer key always count.
+            viewer_key = f"user:{user['id']}" if user else (f"anon:{viewer[:64]}" if viewer else None)
+            new_view = viewer_key is None
+            if viewer_key:
+                cur.execute(
+                    "INSERT INTO pet_views (listing_id, viewer_key, user_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING RETURNING id",
+                    (listing_id, viewer_key, user["id"] if user else None),
+                )
+                new_view = cur.fetchone() is not None
+            if new_view:
+                cur.execute("UPDATE pet_listings SET views_count = views_count + 1 WHERE id = %s", (listing_id,))
             conn.commit()
 
             pet = _attach_media_and_age(cur, [row], hide_private_phone=True)[0]
@@ -383,6 +394,42 @@ def _ensure_favorites_table(cur):
         """
     )
     cur.execute("CREATE INDEX IF NOT EXISTS pet_favorites_listing ON pet_favorites (listing_id)")
+
+
+def _ensure_views_table(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pet_views (
+            id SERIAL PRIMARY KEY,
+            listing_id INT NOT NULL REFERENCES pet_listings(id) ON DELETE CASCADE,
+            viewer_key TEXT NOT NULL,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (listing_id, viewer_key)
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS pet_views_listing ON pet_views (listing_id)")
+
+
+def _ensure_sold_at_column(cur):
+    cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ")
+
+
+def _purge_sold_listings(cur) -> list[str]:
+    """Auto-delete listings marked sold more than 24h ago; returns their media URLs for storage cleanup."""
+    cur.execute(
+        """
+        SELECT m.url FROM pet_listing_media m
+        JOIN pet_listings pl ON pl.id = m.listing_id
+        WHERE pl.availability_status = 'sold' AND pl.sold_at < NOW() - INTERVAL '24 hours'
+        """
+    )
+    urls = [r["url"] for r in cur.fetchall() if r.get("url")]
+    cur.execute(
+        "DELETE FROM pet_listings WHERE availability_status = 'sold' AND sold_at < NOW() - INTERVAL '24 hours'"
+    )
+    return urls
 
 
 @router.get("/pets/favorites")
@@ -505,9 +552,13 @@ class BreedRequestCreate(BaseModel):
 
 @router.get("/shop/pets")
 def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
+    purged_urls: list[str] = []
     with get_db() as conn:
         with conn.cursor() as cur:
             _ensure_favorites_table(cur)
+            _ensure_sold_at_column(cur)
+            purged_urls = _purge_sold_listings(cur)
+            conn.commit()
             shop = _get_owner_shop(cur, user["id"])
             cur.execute(
                 """
@@ -563,7 +614,10 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
             )
             breed_requests = cur.fetchall()
 
-            return {"listings": listings, "stats": stats, "enquiries": enquiries, "breed_requests": breed_requests}
+            payload = {"listings": listings, "stats": stats, "enquiries": enquiries, "breed_requests": breed_requests}
+    for url in purged_urls:
+        delete_from_supabase_storage(url)
+    return payload
 
 
 @router.post("/shop/pets")
@@ -625,6 +679,7 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
             if not existing:
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
+            _ensure_sold_at_column(cur)
             new_approval = existing["approval_status"]
             if body.submit_for_approval is True:
                 # Publishing is instant — shops no longer wait for admin approval.
@@ -635,11 +690,13 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
             new_price_type = body.price_type if body.price_type is not None else existing["price_type"]
             new_price = None if new_price_type == "contact_for_price" else (body.price_inr if body.price_inr is not None else existing["price_inr"])
 
+            new_availability = body.availability_status if body.availability_status is not None else existing["availability_status"]
             cur.execute(
                 """
                 UPDATE pet_listings
                 SET pet_name = %s, age_months = %s, date_of_birth = %s, gender = %s, color = %s,
                     description = %s, price_inr = %s, price_type = %s, availability_status = %s,
+                    sold_at = CASE WHEN %s = 'sold' THEN COALESCE(sold_at, NOW()) ELSE NULL END,
                     approval_status = %s, vaccination_details = %s, deworming_details = %s,
                     vet_exam_details = %s, mother_name = %s, mother_description = %s,
                     father_name = %s, father_description = %s, show_shop_phone = %s,
@@ -656,7 +713,8 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
                     body.description if body.description is not None else existing["description"],
                     new_price,
                     new_price_type,
-                    body.availability_status if body.availability_status is not None else existing["availability_status"],
+                    new_availability,
+                    new_availability,
                     new_approval,
                     body.vaccination_details if body.vaccination_details is not None else existing["vaccination_details"],
                     body.deworming_details if body.deworming_details is not None else existing["deworming_details"],
@@ -710,7 +768,13 @@ async def shop_upload_pet_media(
                 folder=f"shop-{shop['id']}/listing-{listing_id}",
             )
 
-            if is_primary or media_category == "MAIN_VIDEO":
+            replaced_urls: list[str] = []
+            if media_category == "MAIN_VIDEO":
+                # New main video replaces the old one — remove old rows + files.
+                cur.execute("SELECT url FROM pet_listing_media WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
+                replaced_urls = [r["url"] for r in cur.fetchall() if r.get("url")]
+                cur.execute("DELETE FROM pet_listing_media WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
+            elif is_primary:
                 cur.execute("UPDATE pet_listing_media SET is_primary = FALSE WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
 
             cur.execute(
@@ -731,7 +795,28 @@ async def shop_upload_pet_media(
             )
             media = cur.fetchone()
             conn.commit()
+            cache.invalidate_prefix("pet_discovery:")
+            for url in replaced_urls:
+                delete_from_supabase_storage(url)
             return {"media": media}
+
+
+@router.delete("/shop/pets/{listing_id}")
+def shop_delete_pet(listing_id: int, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute("SELECT id FROM pet_listings WHERE id = %s AND shop_id = %s", (listing_id, shop["id"]))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Pet listing not found")
+            cur.execute("SELECT url FROM pet_listing_media WHERE listing_id = %s", (listing_id,))
+            urls = [r["url"] for r in cur.fetchall() if r.get("url")]
+            cur.execute("DELETE FROM pet_listings WHERE id = %s", (listing_id,))
+            conn.commit()
+    cache.invalidate_prefix("pet_discovery:")
+    for url in urls:
+        delete_from_supabase_storage(url)
+    return {"deleted": True}
 
 
 @router.post("/shop/breed-requests")

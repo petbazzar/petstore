@@ -278,13 +278,19 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       });
       onToast(
         availability_status === "sold"
-          ? "Marked SOLD — removed immediately from public discovery while retaining history."
+          ? "Marked SOLD — removed from public discovery; auto-deleted after 24 hours."
           : `Updated availability to ${availability_status.toUpperCase()}.`
       );
       await loadAll();
     } catch (e: any) {
       onToast(e.message || "Failed to update status");
     }
+  };
+
+  const handleDeletePet = async (listingId: number) => {
+    await apiFetch(`/api/shop/pets/${listingId}`, { method: "DELETE" });
+    onToast("Listing deleted permanently.");
+    await loadAll();
   };
 
   const handleUploadMedia = async (e: React.FormEvent) => {
@@ -512,6 +518,16 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                       Re-open Available
                     </ActionButton>
                   )}
+                  <ActionButton
+                    onClick={() => {
+                      if (window.confirm(`Delete "${pet.pet_name || pet.breed_name}" permanently? This removes the listing and all its media.`)) {
+                        return handleDeletePet(pet.id);
+                      }
+                    }}
+                    className="rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+                  >
+                    Delete
+                  </ActionButton>
                 </div>
               </div>
             ))

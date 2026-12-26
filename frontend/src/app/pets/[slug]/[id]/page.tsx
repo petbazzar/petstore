@@ -34,7 +34,16 @@ export default function PetDetailPage() {
   const id = String(params?.id || "");
   const { user, showToast } = useApp();
 
-  const { data, loading, failed, error, retry } = useStorefrontRequest(id ? `/api/pets/${slug}/${id}` : null);
+  const [viewerId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    let v = localStorage.getItem("pb_pet_viewer");
+    if (!v) {
+      v = crypto.randomUUID?.() || `v-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+      localStorage.setItem("pb_pet_viewer", v);
+    }
+    return v;
+  });
+  const { data, loading, failed, error, retry } = useStorefrontRequest(id ? `/api/pets/${slug}/${id}?viewer=${encodeURIComponent(viewerId)}` : null);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
 
   const [enqName, setEnqName] = useState("");
