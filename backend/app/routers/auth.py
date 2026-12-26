@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Depends, Request, status
@@ -75,11 +76,20 @@ def send_otp(body: OtpRequest, request: Request):
     return request_otp(body.phone, body.role, request.client.host if request.client else "unknown", body.email)
 
 
+def _name_from_email(email: str) -> str:
+    local = (email or "").split("@")[0]
+    return " ".join(p.capitalize() for p in re.split(r"[._\-+]+", local) if p)
+
+
 @router.post("/otp/verify")
 def verify_otp(body: OtpVerifyRequest):
     challenge = consume_otp(body.challenge_id, body.otp, body.role)
     phone = challenge["phone"]
-    full_name = body.full_name.strip() or ("Customer" if body.role == "customer" else "Shop Owner")
+    full_name = (
+        body.full_name.strip()
+        or (challenge["channel"] == "email" and _name_from_email(challenge["destination"]))
+        or ("Customer" if body.role == "customer" else "Shop Owner")
+    )
     password_hash = hash_password(secrets.token_urlsafe(32))
     if challenge["channel"] == "email":
         email = challenge["destination"]

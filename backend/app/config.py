@@ -16,8 +16,11 @@ TWO_FACTOR_TEMPLATE_NAME = os.getenv("TWO_FACTOR_TEMPLATE_NAME", "")
 OTP_TEST_ENABLED = APP_ENV in ("development", "test") and os.getenv("OTP_TEST_ENABLED", "false").lower() == "true"
 # POC-only universal OTP: when set, any email/phone can log in (customer or shop
 # portal) with this fixed code and nothing is delivered — active in every
-# environment, including production. Leave unset once real users are onboard.
+# environment, including production. Defaults to 091295 in dev/test when unset;
+# set it to a different value or leave APP_ENV non-dev to disable.
 OTP_TEST_UNIVERSAL_CODE = os.getenv("OTP_TEST_UNIVERSAL_CODE", "").strip()
+if not OTP_TEST_UNIVERSAL_CODE and APP_ENV in ("development", "test"):
+    OTP_TEST_UNIVERSAL_CODE = "091295"
 # OTP delivery channel for customer/shop login: "email" (default) or "sms".
 OTP_CHANNEL = "sms" if os.getenv("OTP_CHANNEL", "email").strip().lower() == "sms" else "email"
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()

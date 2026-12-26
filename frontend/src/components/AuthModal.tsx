@@ -12,7 +12,6 @@ export function AuthModal() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
-  const [fullName, setFullName] = useState("");
   const [challenge, setChallenge] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [retryAt, setRetryAt] = useState(0);
@@ -65,7 +64,7 @@ export function AuthModal() {
     setLoading(true);
     setError("");
     try {
-      await verifyOtp(challenge, otp, fullName);
+      await verifyOtp(challenge, otp);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
@@ -103,9 +102,7 @@ export function AuthModal() {
           <label className="block text-xs font-semibold">Mobile number (+91)
             <input type="tel" autoComplete="tel-national" required value={phone} disabled={!!challenge || loading} onChange={event => setPhone(event.target.value)} placeholder="10-digit mobile number" className="mt-1 w-full rounded-lg border px-3 py-2.5 text-base" />
           </label>
-          {!challenge && <label className="block text-xs font-semibold">Name
-            <input autoComplete="name" value={fullName} maxLength={150} onChange={event => setFullName(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2.5 text-base" />
-          </label>}
+          {!challenge && <p className="text-[11px] opacity-60">Your name is taken from your email — you can edit it later in your account.</p>}
           {challenge && <label className="block text-xs font-semibold">{emailOtp ? "6-digit OTP from your email (valid for 5 minutes)" : "6-digit OTP (valid for 5 minutes)"}
             <input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={event => setOtp(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2.5 text-base" />
           </label>}
