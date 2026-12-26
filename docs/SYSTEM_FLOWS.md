@@ -763,15 +763,14 @@ review, listing moderation.
 
 ### 14.2 Media storage (`app/storage.py`)
 
-One Supabase Storage public bucket for all uploads — product images and
-pet-listing media alike — configured by `SUPABASE_STORAGE_BUCKET`
-(default `pet-discovery-media`; point it at an existing bucket such as
-`product-media`). Upload via `POST /storage/v1/object/{bucket}/{path}`
-with `x-upsert`; auth via service-role key (falls back to publishable).
-Filename sanitized `[a-zA-Z0-9._-]`, path `{folder}/{uuid12}-{name}`;
-returns `{url(public), storage_path, bucket}`. Deletes resolve the bucket
-from the object's public URL, so objects in any bucket of the project can
-be removed.
+Supabase Storage public buckets. Pet-listing media uploads go to
+`SUPABASE_STORAGE_BUCKET` (default `pet-discovery-media`); admin product
+image uploads go to `SUPABASE_PRODUCTS_BUCKET` (default `product-media`,
+same bucket as seeded catalog images). Upload via
+`POST /storage/v1/object/{bucket}/{path}` with `x-upsert`; auth via
+service-role key (falls back to publishable). Filename sanitized
+`[a-zA-Z0-9._-]`, path `{folder}/{uuid12}-{name}`;
+returns `{url(public), storage_path, bucket}`.
 
 ### 14.3 Concurrency primitives used
 
@@ -823,7 +822,8 @@ Key `shops` columns: `status`, `latitude/longitude`, `max_delivery_km`,
 `TWO_FACTOR_API_KEY` (+ optional `TWO_FACTOR_TEMPLATE_NAME` — sender ID
 comes from the approved template), `OTP_TEST_ENABLED`, `REDIS_URL`,
 `CACHE_TTL_SECONDS`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` /
-`SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `CORS_ORIGINS`.
+`SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`,
+`SUPABASE_PRODUCTS_BUCKET`, `CORS_ORIGINS`.
 
 ### Test accounts
 

@@ -9,7 +9,7 @@ from app.auth import require_role
 from app.cache import cache
 from app.services import delivery_config as dc
 from app.services.product_facets import derive_facets, ensure_product_facet_schema
-from app.storage import delete_from_supabase_storage, upload_to_supabase_storage
+from app.storage import PRODUCTS_BUCKET, delete_from_supabase_storage, upload_to_supabase_storage
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -713,6 +713,7 @@ async def upload_product_image(
                     filename=file.filename or f"product-{product_id}",
                     content_type=content_type,
                     folder=f"products/{product_id}",
+                    bucket=PRODUCTS_BUCKET,
                 )
             except RuntimeError as e:
                 raise HTTPException(status_code=502, detail=str(e))

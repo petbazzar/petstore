@@ -3,12 +3,12 @@ import re
 import uuid
 import urllib.request
 import urllib.error
+from typing import Optional
 from app.config import SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
 
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-# Single source of truth for the upload bucket — set SUPABASE_STORAGE_BUCKET
-# to an existing public bucket in the target Supabase project.
 STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "pet-discovery-media")
+PRODUCTS_BUCKET = os.getenv("SUPABASE_PRODUCTS_BUCKET", "product-media")
 
 
 def _safe_filename(name: str) -> str:
@@ -21,6 +21,7 @@ def upload_to_supabase_storage(
     filename: str,
     content_type: str,
     folder: str = "listings",
+    bucket: Optional[str] = None,
 ) -> dict:
     """Upload bytes to Supabase Storage public bucket and return public URL + storage path."""
     supa_url = (os.getenv("SUPABASE_URL") or SUPABASE_URL or "").rstrip("/")
@@ -28,9 +29,10 @@ def upload_to_supabase_storage(
     if not supa_url or not supa_key:
         raise RuntimeError("Supabase Storage is not configured (missing SUPABASE_URL / key)")
 
+    target_bucket = bucket or STORAGE_BUCKET
     safe = _safe_filename(filename)
     storage_path = f"{folder}/{uuid.uuid4().hex[:12]}-{safe}"
-    endpoint = f"{supa_url}/storage/v1/object/{STORAGE_BUCKET}/{storage_path}"
+    endpoint = f"{supa_url}/storage/v1/object/{target_bucket}/{storage_path}"
 
     req = urllib.request.Request(
         endpoint,
@@ -51,11 +53,11 @@ def upload_to_supabase_storage(
         detail = e.read().decode("utf-8", errors="ignore")
         raise RuntimeError(f"Supabase Storage upload error ({e.code}): {detail}") from e
 
-    public_url = f"{supa_url}/storage/v1/object/public/{STORAGE_BUCKET}/{storage_path}"
+    public_url = f"{supa_url}/storage/v1/object/public/{target_bucket}/{storage_path}"
     return {
         "url": public_url,
         "storage_path": storage_path,
-        "bucket": STORAGE_BUCKET,
+        "bucket": target_bucket,
     }
 
 
