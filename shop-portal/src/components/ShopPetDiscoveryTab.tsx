@@ -136,17 +136,19 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
 
   const loadAll = () => {
     setLoading(true);
-    return Promise.all([apiFetch("/api/shop/pets"), apiFetch("/api/pets/filters")])
-      .then(([shopData, fMeta]) => {
-        setData(shopData);
+    const listings = apiFetch("/api/shop/pets")
+      .then((shopData) => setData(shopData))
+      .catch((e) => onToast(e.message || "Failed to load pet listings"));
+    const filters = apiFetch("/api/pets/filters")
+      .then((fMeta) => {
         setMeta(fMeta);
         if (fMeta.species?.[0]) {
-          setPetTypeId((prev) => prev || fMeta.species[0].id);
-          setReqSpeciesId((prev) => prev || fMeta.species[0].id);
+          setPetTypeId((prev) => (fMeta.species.some((s: any) => s.id === prev) ? prev : fMeta.species[0].id));
+          setReqSpeciesId((prev) => (fMeta.species.some((s: any) => s.id === prev) ? prev : fMeta.species[0].id));
         }
       })
-      .catch((e) => onToast(e.message || "Failed to load pet listings"))
-      .finally(() => setLoading(false));
+      .catch((e) => onToast(e.message || "Failed to load pet filters"));
+    return Promise.all([listings, filters]).finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -303,14 +305,20 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         </div>
         <div className="flex flex-wrap gap-2">
           <ActionButton
-            onClick={() => setShowBreedReq(true)}
+            onClick={() => {
+              setShowBreedReq(true);
+              if (!(meta.species || []).length) loadAll();
+            }}
             className="rounded-xl border bg-white px-3.5 py-2 text-xs font-bold hover:border-[var(--pb-primary)]"
             style={{ borderColor: "var(--pb-border)" }}
           >
             + Request New Breed
           </ActionButton>
           <ActionButton
-            onClick={() => setShowAdd(true)}
+            onClick={() => {
+              setShowAdd(true);
+              if (!(meta.species || []).length) loadAll();
+            }}
             className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
           >
             <Plus className="h-4 w-4" /> Add New Pet

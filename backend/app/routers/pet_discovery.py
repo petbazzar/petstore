@@ -507,6 +507,7 @@ class BreedRequestCreate(BaseModel):
 def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
+            _ensure_favorites_table(cur)
             shop = _get_owner_shop(cur, user["id"])
             cur.execute(
                 """
