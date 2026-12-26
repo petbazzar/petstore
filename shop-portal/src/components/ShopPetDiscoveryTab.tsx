@@ -39,13 +39,11 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
   // Add Pet form state — mandatory fields + inline media + optional parent info
   const [petTypeId, setPetTypeId] = useState<number>(1);
   const [breedId, setBreedId] = useState<string>("");
-  const [petName, setPetName] = useState("");
   const [ageMonths, setAgeMonths] = useState("2");
   const [ageDays, setAgeDays] = useState("0");
   const [gender, setGender] = useState("Male");
   const [priceType, setPriceType] = useState("fixed");
   const [priceInr, setPriceInr] = useState("");
-  const [motherName, setMotherName] = useState("");
   const [mainVideoFile, setMainVideoFile] = useState<File | null>(null);
   const [petPhotoFile, setPetPhotoFile] = useState<File | null>(null);
   const [motherMediaFile, setMotherMediaFile] = useState<File | null>(null);
@@ -178,9 +176,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
 
   const resetAddForm = () => {
     setBreedId("");
-    setPetName("");
     setPriceInr("");
-    setMotherName("");
     setMainVideoFile(null);
     setPetPhotoFile(null);
     setMotherMediaFile(null);
@@ -203,12 +199,10 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         body: JSON.stringify({
           pet_type_id: Number(petTypeId),
           breed_id: Number(breedId),
-          pet_name: petName,
           age_months: Math.max(0.2, (Number(ageMonths) || 0) + (Number(ageDays) || 0) / 30.4375),
           gender,
           price_type: priceType,
           price_inr: priceType === "contact_for_price" || !priceInr ? null : Number(priceInr),
-          mother_name: motherName,
         }),
       });
       const listingId = res.listing?.id;
@@ -554,10 +548,6 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold">Pet Name (optional)</label>
-                  <input value={petName} onChange={(e) => setPetName(e.target.value)} placeholder="e.g. Milo" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                </div>
-                <div>
                   <label className="mb-1 block font-bold">Age *</label>
                   <div className="grid grid-cols-2 gap-2">
                     <input type="number" min="0" max="240" value={ageMonths} onChange={(e) => setAgeMonths(e.target.value)} placeholder="Months" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
@@ -587,10 +577,6 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                     <input type="number" min="0" value={priceInr} onChange={(e) => setPriceInr(e.target.value)} placeholder="e.g. 15000" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                   </div>
                 )}
-                <div>
-                  <label className="mb-1 block font-bold">Mother Name (optional)</label>
-                  <input value={motherName} onChange={(e) => setMotherName(e.target.value)} placeholder="e.g. Rosy" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-                </div>
               </div>
 
               {/* Media pickers — video required, photo & parents optional */}
