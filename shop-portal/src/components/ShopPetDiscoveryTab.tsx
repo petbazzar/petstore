@@ -28,6 +28,47 @@ const MEDIA_CATEGORIES = [
   { value: "OTHER", label: "Other / Health Document" },
 ];
 
+function captureVideoFrame(file: File): Promise<File | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    let settled = false;
+    const done = (result: File | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    const timer = setTimeout(() => done(null), 15000);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.onerror = () => done(null);
+    video.onloadeddata = () => {
+      video.currentTime = Math.min(0.5, Math.max(0, (video.duration || 1) / 2));
+    };
+    video.onseeked = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !canvas.width || !canvas.height) return done(null);
+        ctx.drawImage(video, 0, 0);
+        canvas.toBlob(
+          (blob) => done(blob ? new File([blob], "pet-photo.jpg", { type: "image/jpeg" }) : null),
+          "image/jpeg",
+          0.85
+        );
+      } catch {
+        done(null);
+      }
+    };
+    video.src = url;
+  });
+}
+
 export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => void }) {
   const [data, setData] = useState<any>({ listings: [], stats: {}, enquiries: [], breed_requests: [] });
   const [meta, setMeta] = useState<any>({ species: [], breeds: [] });
@@ -208,8 +249,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       const listingId = res.listing?.id;
       if (!listingId) throw new Error("Listing was not created");
       await uploadMedia(listingId, mainVideoFile, "MAIN_VIDEO", true);
-      if (petPhotoFile) {
-        await uploadMedia(listingId, petPhotoFile, "PET_PHOTO");
+      const photo = petPhotoFile || (await captureVideoFrame(mainVideoFile));
+      if (photo) {
+        await uploadMedia(listingId, photo, "PET_PHOTO");
       }
       if (motherMediaFile) {
         await uploadMedia(listingId, motherMediaFile, motherMediaFile.type.startsWith("video") ? "MOTHER_VIDEO" : "MOTHER_PHOTO");
@@ -256,6 +298,18 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         setUploadListing((prev: any) => (prev ? { ...prev, media: [...(prev.media || []), newMedia] } : prev));
       }
       setUploadedCats((prev) => (prev.includes(mediaCategory) ? prev : [...prev, mediaCategory]));
+      if (mediaCategory === "MAIN_VIDEO" && !uploadedCats.includes("PET_PHOTO")) {
+        try {
+          const frame = await captureVideoFrame(uploadFile);
+          if (frame) {
+            const photoMedia = await uploadMedia(uploadListing.id, frame, "PET_PHOTO");
+            if (photoMedia) {
+              setUploadListing((prev: any) => (prev ? { ...prev, media: [...(prev.media || []), photoMedia] } : prev));
+            }
+            setUploadedCats((prev) => (prev.includes("PET_PHOTO") ? prev : [...prev, "PET_PHOTO"]));
+          }
+        } catch {}
+      }
       setUploadFile(null);
       await loadAll();
     } catch (err: any) {
@@ -752,7 +806,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               </div>
               <div className={`flex items-center gap-1.5 ${hasPetPhoto ? "text-emerald-700" : "text-neutral-700"}`}>
                 {hasPetPhoto ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-                Pet Photo <span className="opacity-60">optional</span>
+                Pet Photo <span className="opacity-60">optional — auto from video</span>
               </div>
               <div className={`flex items-center gap-1.5 ${hasMother ? "text-emerald-700" : "text-neutral-500"}`}>
                 {hasMother ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
