@@ -741,6 +741,7 @@ async def shop_upload_pet_media(
     file: UploadFile = File(...),
     media_category: str = Form("PET_PHOTO"),
     is_primary: bool = Form(False),
+    replace: bool = Form(False),
     user: dict = Depends(require_role("shop_owner", "admin")),
 ):
     allowed_cats = {"MAIN_VIDEO", "PET_PHOTO", "PLAYING_VIDEO", "MOTHER_PHOTO", "MOTHER_VIDEO", "FATHER_PHOTO", "FATHER_VIDEO", "OTHER"}
@@ -769,11 +770,21 @@ async def shop_upload_pet_media(
             )
 
             replaced_urls: list[str] = []
-            if media_category == "MAIN_VIDEO":
-                # New main video replaces the old one — remove old rows + files.
-                cur.execute("SELECT url FROM pet_listing_media WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
+            # MAIN_VIDEO is single-slot and always replaces. Other slots
+            # (photo, mother, father) replace only when replace=true — the
+            # Upload Media modal appends instead.
+            slot_categories = {
+                "PET_PHOTO": ("PET_PHOTO",),
+                "MOTHER_PHOTO": ("MOTHER_PHOTO", "MOTHER_VIDEO"),
+                "MOTHER_VIDEO": ("MOTHER_PHOTO", "MOTHER_VIDEO"),
+                "FATHER_PHOTO": ("FATHER_PHOTO", "FATHER_VIDEO"),
+                "FATHER_VIDEO": ("FATHER_PHOTO", "FATHER_VIDEO"),
+            }
+            slot_cats = ["MAIN_VIDEO"] if media_category == "MAIN_VIDEO" else (list(slot_categories.get(media_category, ())) if replace else [])
+            if slot_cats:
+                cur.execute("SELECT url FROM pet_listing_media WHERE listing_id = %s AND media_category = ANY(%s)", (listing_id, slot_cats))
                 replaced_urls = [r["url"] for r in cur.fetchall() if r.get("url")]
-                cur.execute("DELETE FROM pet_listing_media WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
+                cur.execute("DELETE FROM pet_listing_media WHERE listing_id = %s AND media_category = ANY(%s)", (listing_id, slot_cats))
             elif is_primary:
                 cur.execute("UPDATE pet_listing_media SET is_primary = FALSE WHERE listing_id = %s AND media_category = 'MAIN_VIDEO'", (listing_id,))
 

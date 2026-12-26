@@ -172,9 +172,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         }),
       });
       if (dMainVideoFile) await uploadMedia(detailPet.id, dMainVideoFile, "MAIN_VIDEO", true);
-      if (dPetPhotoFile) await uploadMedia(detailPet.id, dPetPhotoFile, "PET_PHOTO");
-      if (dMotherMediaFile) await uploadMedia(detailPet.id, dMotherMediaFile, dMotherMediaFile.type.startsWith("video") ? "MOTHER_VIDEO" : "MOTHER_PHOTO");
-      if (dFatherMediaFile) await uploadMedia(detailPet.id, dFatherMediaFile, dFatherMediaFile.type.startsWith("video") ? "FATHER_VIDEO" : "FATHER_PHOTO");
+      if (dPetPhotoFile) await uploadMedia(detailPet.id, dPetPhotoFile, "PET_PHOTO", false, true);
+      if (dMotherMediaFile) await uploadMedia(detailPet.id, dMotherMediaFile, dMotherMediaFile.type.startsWith("video") ? "MOTHER_VIDEO" : "MOTHER_PHOTO", false, true);
+      if (dFatherMediaFile) await uploadMedia(detailPet.id, dFatherMediaFile, dFatherMediaFile.type.startsWith("video") ? "FATHER_VIDEO" : "FATHER_PHOTO", false, true);
       onToast("Pet details updated!");
       setDetailPet(null);
       await loadAll();
@@ -214,11 +214,12 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
 
   const speciesBreeds = (meta.breeds || []).filter((b: any) => b.pet_type_id === Number(petTypeId));
 
-  const uploadMedia = async (listingId: number, file: File, category: string, isPrimary = false) => {
+  const uploadMedia = async (listingId: number, file: File, category: string, isPrimary = false, replace = false) => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("media_category", category);
     fd.append("is_primary", isPrimary ? "true" : "false");
+    if (replace) fd.append("replace", "true");
     const token = typeof window !== "undefined" ? localStorage.getItem("pb_token") : "";
     const res = await fetch(`${API_BASE}/api/shop/pets/${listingId}/media`, {
       method: "POST",
@@ -745,11 +746,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold">Date of Birth</label>
-                <input type="date" value={dForm.date_of_birth} onChange={(e) => setDForm({ ...dForm, date_of_birth: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
-              </div>
-              <div>
-                <label className="mb-1 block font-bold">Age <span className="font-normal opacity-60">(used when DOB is empty)</span></label>
+                <label className="mb-1 block font-bold">Age</label>
                 <div className="grid grid-cols-2 gap-2">
                   <input type="number" min="0" max="240" value={dForm.age_months} onChange={(e) => setDForm({ ...dForm, age_months: e.target.value })} placeholder="Months" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                   <input type="number" min="0" max="30" value={dForm.age_days} onChange={(e) => setDForm({ ...dForm, age_days: e.target.value })} placeholder="Days" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
@@ -799,22 +796,22 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               <input value={dForm.father_description} onChange={(e) => setDForm({ ...dForm, father_description: e.target.value })} placeholder="Father description" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
             </div>
 
-            {/* Media pickers — replace video/photo or add parent media on Save */}
+            {/* Media pickers — replace existing media on Save (append via Upload Media) */}
             <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-neutral-50 p-3 text-xs sm:grid-cols-2">
               <div>
                 <label className="mb-1 block font-bold">Replace Main Video (MP4/WebM)</label>
                 <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => setDMainVideoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
               </div>
               <div>
-                <label className="mb-1 block font-bold">Add Pet Photo (JPG/PNG/WebP) <span className="font-normal opacity-60">(optional)</span></label>
+                <label className="mb-1 block font-bold">Replace Pet Photo (JPG/PNG/WebP) <span className="font-normal opacity-60">(optional)</span></label>
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setDPetPhotoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
               </div>
               <div>
-                <label className="mb-1 block font-bold">Mother Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
+                <label className="mb-1 block font-bold">Replace Mother Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
                 <input type="file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" onChange={(e) => setDMotherMediaFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
               </div>
               <div>
-                <label className="mb-1 block font-bold">Father Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
+                <label className="mb-1 block font-bold">Replace Father Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
                 <input type="file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" onChange={(e) => setDFatherMediaFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
               </div>
             </div>
