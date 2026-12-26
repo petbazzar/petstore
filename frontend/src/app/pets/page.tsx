@@ -370,6 +370,7 @@ export default function PetsDiscoveryPage() {
     if (mode === "favorites" && wasFav) {
       setPets((prev) => prev.filter((p) => p.id !== pet.id));
     }
+    showToast(wasFav ? "Removed from shortlist" : `${pet.pet_name || pet.breed_name} added to your shortlist`);
     try {
       const res = await apiFetch(`/api/pets/${pet.id}/favorite`, { method: "POST" });
       setFavIds((prev) => {
@@ -381,7 +382,6 @@ export default function PetsDiscoveryPage() {
       if (mode === "favorites" && !res.favorited) {
         setPets((prev) => prev.filter((p) => p.id !== pet.id));
       }
-      showToast(res.favorited ? `${pet.pet_name || pet.breed_name} added to your shortlist` : "Removed from shortlist");
     } catch (err: any) {
       setFavIds((prev) => {
         const next = new Set(prev);
