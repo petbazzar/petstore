@@ -52,7 +52,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
   const [fatherMediaFile, setFatherMediaFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Upload media modal state — video + photo required, parents optional
+  // Upload media modal state — video required, photo & parents optional
   const [uploadListing, setUploadListing] = useState<any | null>(null);
   const [mediaCategory, setMediaCategory] = useState("MAIN_VIDEO");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -68,11 +68,11 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
   const hasPetPhoto = uploadedCats.some((c) => c === "PET_PHOTO");
   const hasMother = uploadedCats.some((c) => c === "MOTHER_PHOTO" || c === "MOTHER_VIDEO");
   const hasFather = uploadedCats.some((c) => c === "FATHER_PHOTO" || c === "FATHER_VIDEO");
-  const requiredDone = hasMainVideo && hasPetPhoto;
+  const requiredDone = hasMainVideo;
 
   const tryCloseUpload = () => {
     if (!requiredDone) {
-      onToast("Main Video and a Pet Photo are required before finishing.");
+      onToast("Main Video is required before finishing.");
       return;
     }
     setUploadListing(null);
@@ -192,8 +192,8 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       onToast("Please select a breed from the master list (or request a new breed).");
       return;
     }
-    if (!mainVideoFile || !petPhotoFile) {
-      onToast("Main Video and a Pet Photo are required to publish a pet.");
+    if (!mainVideoFile) {
+      onToast("Main Video is required to publish a pet.");
       return;
     }
     setSaving(true);
@@ -214,7 +214,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       const listingId = res.listing?.id;
       if (!listingId) throw new Error("Listing was not created");
       await uploadMedia(listingId, mainVideoFile, "MAIN_VIDEO", true);
-      await uploadMedia(listingId, petPhotoFile, "PET_PHOTO");
+      if (petPhotoFile) {
+        await uploadMedia(listingId, petPhotoFile, "PET_PHOTO");
+      }
       if (motherMediaFile) {
         await uploadMedia(listingId, motherMediaFile, motherMediaFile.type.startsWith("video") ? "MOTHER_VIDEO" : "MOTHER_PHOTO");
       }
@@ -591,14 +593,14 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 </div>
               </div>
 
-              {/* Media pickers — video + photo required, parents optional */}
+              {/* Media pickers — video required, photo & parents optional */}
               <div className="grid grid-cols-1 gap-3 rounded-xl bg-neutral-50 p-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold">Main Video (MP4/WebM) <span className="text-red-500">*</span></label>
                   <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => setMainVideoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold">Pet Photo (JPG/PNG/WebP) <span className="text-red-500">*</span></label>
+                  <label className="mb-1 block font-bold">Pet Photo (JPG/PNG/WebP) <span className="font-normal opacity-60">(optional)</span></label>
                   <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPetPhotoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
                 </div>
                 <div>
@@ -728,7 +730,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         </div>
       )}
 
-      {/* Upload Media to Supabase Storage Modal — video + photo required, parents optional */}
+      {/* Upload Media to Supabase Storage Modal — video required, photo & parents optional */}
       {uploadListing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
@@ -764,7 +766,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               </div>
               <div className={`flex items-center gap-1.5 ${hasPetPhoto ? "text-emerald-700" : "text-neutral-700"}`}>
                 {hasPetPhoto ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-                Pet Photo <span className="text-red-500">*required</span>
+                Pet Photo <span className="opacity-60">optional</span>
               </div>
               <div className={`flex items-center gap-1.5 ${hasMother ? "text-emerald-700" : "text-neutral-500"}`}>
                 {hasMother ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
@@ -817,7 +819,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 requiredDone ? "bg-emerald-600 text-white hover:bg-emerald-700" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
               }`}
             >
-              {requiredDone ? "Done — Pet is Live" : "Upload Main Video + Photo to Finish"}
+              {requiredDone ? "Done — Pet is Live" : "Upload Main Video to Finish"}
             </ActionButton>
           </div>
         </div>
