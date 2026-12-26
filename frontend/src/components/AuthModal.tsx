@@ -19,12 +19,10 @@ export function AuthModal() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [channel, setChannel] = useState<"email" | "sms">("email");
-  const [testInfo, setTestInfo] = useState<{ enabled: boolean; otp?: string; accounts: { phone: string; email: string }[] } | null>(null);
   const emailOtp = channel === "email";
 
   useEffect(() => {
     apiFetch<{ channel: "email" | "sms" }>("/api/auth/otp/config").then(res => setChannel(res.channel)).catch(() => {});
-    apiFetch<{ enabled: boolean; otp?: string; accounts: { phone: string; email: string }[] }>("/api/auth/otp/test-accounts").then(setTestInfo).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -82,16 +80,6 @@ export function AuthModal() {
         </ActionButton>
         <h2 className="mt-2 text-2xl font-bold">{emailOtp ? "Sign in with email OTP" : "Sign in with mobile OTP"}</h2>
         <p className="mt-2 text-sm text-neutral-500">{emailOtp ? "New here? Verify your email to create an account. No password needed." : "New here? Verify your number to create an account. No password needed."}</p>
-
-        {/* One-click Demo Accounts */}
-        {testInfo?.enabled && (
-          <div className="my-4 rounded-xl border p-3 text-xs">
-            <p className="font-semibold">{`Development only · OTP: ${testInfo.otp}`}</p>
-            {testInfo.accounts.map(account => (
-              <ActionButton key={account.phone} type="button" disabled={loading} onClick={() => { setPhone(account.phone.slice(3)); setEmail(account.email); setChallenge(""); setOtp(""); setError(""); }} className="mr-2 mt-2 rounded border px-2 py-1">{emailOtp ? account.email : account.phone}</ActionButton>
-            ))}
-          </div>
-        )}
 
         {error && <div role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
         {challenge && <div role="status" className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">{`OTP sent to ${sentTo}`}</div>}

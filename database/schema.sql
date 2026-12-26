@@ -134,6 +134,8 @@ CREATE TABLE IF NOT EXISTS shops (
     grooming_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
     hostel_pickup_drop BOOLEAN NOT NULL DEFAULT FALSE,
     pickup_drop_per_km_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    pet_listing_seen_at TIMESTAMPTZ,
+    breed_request_seen_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -427,6 +429,7 @@ CREATE TABLE IF NOT EXISTS pet_listings (
     show_shop_phone BOOLEAN NOT NULL DEFAULT TRUE,
     whatsapp_number VARCHAR(30) DEFAULT '',
     views_count INT NOT NULL DEFAULT 0,
+    reviewed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

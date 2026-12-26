@@ -212,6 +212,31 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
     loadAll();
   }, []);
 
+  // Opening the Breed Requests section acknowledges admin decisions and
+  // clears the nav badge until the next admin action.
+  useEffect(() => {
+    if (subTab === "breed_requests") {
+      apiFetch("/api/shop/breed-requests/seen", { method: "POST" }).catch(() => {});
+    }
+  }, [subTab]);
+
+  const updateEnquiryStatus = async (id: number, status: string) => {
+    try {
+      await apiFetch(`/api/shop/enquiries/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      onToast(status === "contacted" ? "Enquiry marked as contacted" : status === "closed" ? "Enquiry closed" : "Enquiry reopened");
+      await loadAll();
+    } catch (e: any) {
+      onToast(e.message || "Could not update enquiry");
+    }
+  };
+
+  const newEnquiryCount = (data.enquiries || []).filter((e: any) => e.status === "new").length;
+  const newBreedReqCount = (data.breed_requests || []).filter((br: any) => br.is_new_update).length;
+  const newReviewCount = (data.listings || []).filter((l: any) => l.is_new_update).length;
+
   const speciesBreeds = (meta.breeds || []).filter((b: any) => b.pet_type_id === Number(petTypeId));
 
   const uploadMedia = async (listingId: number, file: File, category: string, isPrimary = false, replace = false) => {
@@ -421,9 +446,9 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
       {/* Sub-tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { key: "listings", label: `Pet Listings (${data.listings?.length || 0})`, icon: Film },
-          { key: "enquiries", label: `Customer Enquiries (${data.enquiries?.length || 0})`, icon: MessageSquare },
-          { key: "breed_requests", label: `Breed Requests (${data.breed_requests?.length || 0})`, icon: Sparkles },
+          { key: "listings", label: `Pet Listings (${data.listings?.length || 0})`, icon: Film, alert: newReviewCount },
+          { key: "enquiries", label: `Customer Enquiries (${data.enquiries?.length || 0})`, icon: MessageSquare, alert: newEnquiryCount },
+          { key: "breed_requests", label: `Breed Requests (${data.breed_requests?.length || 0})`, icon: Sparkles, alert: newBreedReqCount },
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -436,6 +461,11 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               style={subTab === t.key ? { backgroundColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
             >
               <Icon className="h-3.5 w-3.5" /> {t.label}
+              {!!t.alert && (
+                <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                  {t.alert} new
+                </span>
+              )}
             </ActionButton>
           );
         })}
@@ -466,6 +496,11 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                     <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-extrabold text-blue-700">
                       {pet.approval_status.replace("_", " ").toUpperCase()}
                     </span>
+                    {pet.is_new_update && (
+                      <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                        New Review
+                      </span>
+                    )}
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
                         pet.availability_status === "sold"
@@ -561,11 +596,61 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               <div key={e.id} className="pb-card p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-extrabold">{e.customer_name} · {e.customer_phone}</span>
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
-                    For: {e.pet_name || e.breed_name} ({e.breed_name})
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-extrabold uppercase ${
+                        e.status === "new"
+                          ? "bg-red-100 text-red-700"
+                          : e.status === "contacted"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-neutral-100 text-neutral-600"
+                      }`}
+                    >
+                      {e.status}
+                    </span>
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
+                      For: {e.pet_name || e.breed_name} ({e.breed_name})
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-1.5 opacity-80">{e.message}</p>
+                {e.customer_email && <p className="mt-1 opacity-60">{e.customer_email}</p>}
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {e.status === "new" && (
+                    <ActionButton
+                      onClick={() => updateEnquiryStatus(e.id, "contacted")}
+                      className="rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900 hover:bg-amber-200"
+                    >
+                      Mark Contacted
+                    </ActionButton>
+                  )}
+                  {e.status === "contacted" && (
+                    <ActionButton
+                      onClick={() => updateEnquiryStatus(e.id, "closed")}
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
+                    >
+                      Close Enquiry
+                    </ActionButton>
+                  )}
+                  {e.status === "closed" && (
+                    <ActionButton
+                      onClick={() => updateEnquiryStatus(e.id, "new")}
+                      className="rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      Reopen
+                    </ActionButton>
+                  )}
+                  {e.customer_phone && (
+                    <a
+                      href={`tel:${e.customer_phone}`}
+                      className="inline-flex items-center rounded-lg border px-2.5 py-1 font-bold hover:bg-neutral-50"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      Call Customer
+                    </a>
+                  )}
+                </div>
               </div>
             ))
           )}
@@ -578,11 +663,28 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
             data.breed_requests.map((br: any) => (
               <div key={br.id} className="pb-card flex items-center justify-between p-4 text-xs">
                 <div>
-                  <div className="font-extrabold">{br.proposed_name} ({br.species_name})</div>
+                  <div className="font-extrabold">
+                    {br.proposed_name} ({br.species_name})
+                    {br.is_new_update && (
+                      <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-extrabold uppercase text-white">New</span>
+                    )}
+                  </div>
                   <div className="opacity-70">{br.description || br.reason}</div>
                   {br.admin_notes && <div className="mt-1 font-semibold text-amber-800">Admin: {br.admin_notes}</div>}
                 </div>
-                <span className="rounded-full bg-neutral-100 px-3 py-1 font-extrabold uppercase">{br.status}</span>
+                <span
+                  className={`rounded-full px-3 py-1 font-extrabold uppercase ${
+                    br.status === "approved"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : br.status === "rejected"
+                      ? "bg-red-100 text-red-700"
+                      : br.status === "clarification_requested"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-neutral-100"
+                  }`}
+                >
+                  {br.status.replace(/_/g, " ")}
+                </span>
               </div>
             ))
           )}

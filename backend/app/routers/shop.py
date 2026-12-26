@@ -7,6 +7,7 @@ from app.cache import cache
 from app.auth import require_role, create_access_token
 from app.services import delivery_config as dc
 from app.services.orders import ORDER_ITEMS_JOIN
+from app.routers.pet_discovery import ensure_pet_notification_schema
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
 
@@ -47,6 +48,36 @@ def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
             cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE shop_id = %s AND status = 'pending'", (sid,))
             pending_custom = cur.fetchone()["cnt"]
 
+            # Pet-discovery attention badges: unseen enquiries (status-driven,
+            # cleared by PATCH /api/shop/enquiries/{id}) plus admin decisions
+            # on breed requests / listing reviews since the shop last opened
+            # the matching section.
+            ensure_pet_notification_schema(cur)
+            cur.execute(
+                "SELECT pet_listing_seen_at, breed_request_seen_at FROM shops WHERE id = %s",
+                (sid,),
+            )
+            seen = cur.fetchone()
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM pet_enquiries WHERE shop_id = %s AND status = 'new'",
+                (sid,),
+            )
+            new_pet_enquiries = cur.fetchone()["cnt"]
+            cur.execute(
+                """SELECT COUNT(*) AS cnt FROM breed_requests
+                   WHERE shop_id = %s AND status <> 'pending'
+                     AND updated_at > COALESCE(%s, '1970-01-01'::timestamptz)""",
+                (sid, seen["breed_request_seen_at"]),
+            )
+            breed_request_updates = cur.fetchone()["cnt"]
+            cur.execute(
+                """SELECT COUNT(*) AS cnt FROM pet_listings
+                   WHERE shop_id = %s AND reviewed_at IS NOT NULL
+                     AND reviewed_at > COALESCE(%s, '1970-01-01'::timestamptz)""",
+                (sid, seen["pet_listing_seen_at"]),
+            )
+            pet_review_updates = cur.fetchone()["cnt"]
+
             cur.execute("SELECT * FROM shop_delivery_slabs WHERE shop_id = %s ORDER BY min_km ASC", (sid,))
             slabs = cur.fetchall()
 
@@ -59,6 +90,9 @@ def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
                     "total_revenue_inr": float(order_stats["revenue"]),
                     "pending_orders": pending_orders,
                     "pending_custom_requests": pending_custom,
+                    "new_pet_enquiries": new_pet_enquiries,
+                    "breed_request_updates": breed_request_updates,
+                    "pet_review_updates": pet_review_updates,
                 },
                 "delivery_slabs": slabs,
             }
@@ -748,6 +782,7 @@ class ServicePackageIn(BaseModel):
 
 
 class ServicePackageUpdate(BaseModel):
+    service_type: Optional[str] = None
     variant_name: Optional[str] = None
     pet_types: Optional[list[str]] = None
     description: Optional[str] = None
@@ -755,6 +790,25 @@ class ServicePackageUpdate(BaseModel):
     price_on_request: Optional[bool] = None
     duration_label: Optional[str] = None
     is_active: Optional[bool] = None
+
+
+def validate_service_package_update(body: ServicePackageUpdate, existing: dict) -> None:
+    """Field-level + effective-state validation for PATCH /service-packages/{id}.
+
+    Pure function (raises HTTPException) so it can be unit-tested without a DB.
+    """
+    if body.service_type is not None and body.service_type not in SERVICE_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid service_type")
+    if body.price_inr is not None and body.price_inr < 0:
+        raise HTTPException(status_code=400, detail="Price cannot be negative")
+    if body.variant_name is not None and not body.variant_name.strip():
+        raise HTTPException(status_code=400, detail="Variant name cannot be empty")
+    if body.pet_types is not None and not body.pet_types:
+        raise HTTPException(status_code=400, detail="Select at least one pet type")
+    effective_on_request = body.price_on_request if body.price_on_request is not None else bool(existing["price_on_request"])
+    effective_price = float(body.price_inr) if body.price_inr is not None else float(existing["price_inr"])
+    if not effective_on_request and effective_price <= 0:
+        raise HTTPException(status_code=400, detail="Set a price or enable Price on request")
 
 
 class ShopServiceSettingsUpdate(BaseModel):
@@ -938,6 +992,7 @@ def update_service_settings(body: ShopServiceSettingsUpdate, user: dict = Depend
                 ),
             )
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             return {"message": "Shop service capabilities & pickup/drop settings saved"}
 
 
@@ -964,6 +1019,7 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
             )
             pkg = cur.fetchone()
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             return {"package": pkg, "message": "Service variant added"}
 
 
@@ -976,11 +1032,13 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
             existing = cur.fetchone()
             if not existing:
                 raise HTTPException(status_code=404, detail="Service variant not found")
+            validate_service_package_update(body, existing)
 
             cur.execute(
                 """
                 UPDATE shop_service_packages
-                SET variant_name = %s,
+                SET service_type = %s,
+                    variant_name = %s,
                     pet_types = %s,
                     description = %s,
                     price_inr = %s,
@@ -992,6 +1050,7 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                 RETURNING *
                 """,
                 (
+                    body.service_type if body.service_type is not None else existing["service_type"],
                     body.variant_name.strip() if body.variant_name is not None else existing["variant_name"],
                     body.pet_types if body.pet_types is not None else existing["pet_types"],
                     body.description.strip() if body.description is not None else existing["description"],
@@ -1004,6 +1063,7 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
             )
             updated = cur.fetchone()
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             return {"package": updated, "message": "Service variant updated"}
 
 
@@ -1012,8 +1072,17 @@ def delete_service_package(pkg_id: int, user: dict = Depends(require_role("shop_
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
-            cur.execute("DELETE FROM shop_service_packages WHERE id = %s AND shop_id = %s RETURNING id", (pkg_id, shop["id"]))
+            cur.execute("SELECT id FROM shop_service_packages WHERE id = %s AND shop_id = %s", (pkg_id, shop["id"]))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Service variant not found")
+            cur.execute("SELECT COUNT(*) AS n FROM service_bookings WHERE package_id = %s", (pkg_id,))
+            bookings = int(cur.fetchone()["n"])
+            if bookings:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"This variant has {bookings} booking(s). Pause it instead to preserve booking history.",
+                )
+            cur.execute("DELETE FROM shop_service_packages WHERE id = %s", (pkg_id,))
             conn.commit()
+            cache.invalidate_prefix("storefront:")
             return {"message": "Service variant removed"}

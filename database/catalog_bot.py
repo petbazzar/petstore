@@ -1,22 +1,36 @@
-"""Catalog bot v2: sync prices/images + fill taxonomy gaps from verified sources.
+"""Catalog bot v3: sync prices/images/descriptions + fill taxonomy gaps.
 
 Usage:
     python database/catalog_bot.py --target prod            # dry-run, report only
     python database/catalog_bot.py --target prod --apply    # apply changes
 
-Sources (all Shopify -> public products.json):
-    supertails.com, zigly.com, goofytails.com
+Sources:
+  - Shopify stores -> public products.json (always on):
+      supertails.com, zigly.com, goofytails.com, ... (see SOURCES)
+  - flipkart.com -> Flipkart Affiliate API, enabled when
+      FLIPKART_AFFILIATE_ID + FLIPKART_AFFILIATE_TOKEN are set
+      (register at affiliate.flipkart.com). Pet-looking category feeds
+      only; pin with FLIPKART_FEED_CATEGORIES.
+  - amazon.in -> Product Advertising API 5.0 SearchItems, enabled when
+      PAAPI_ACCESS_KEY + PAAPI_SECRET_KEY + PAAPI_PARTNER_TAG are set
+      (Amazon Associates). PA-API has no bulk feed: one search per
+      product missing image/description ("fill") + keyword searches for
+      discovery (PAAPI_SEARCH_KEYWORDS). ~1 req/s.
+  See database/marketplace_sources.py for all env knobs.
 
 Phase 1 — sync existing products:
   - Best name+vendor match across all sources (>= 0.78).
   - Image: applied only when guards pass (same brand token, no pet-type or
     wet/dry form contradiction) AND score >= 0.80. Else stays flagged.
-  - MRP: Shopify compare_at_price (true MRP) matched by pack weight.
+  - Description: fills empty/short (<60 chars) descriptions from the
+    guard-passing match's body/features; flagged for review.
+  - MRP: compare_at_price / marketplace MRP matched by pack weight.
 
 Phase 2 — discover: fills EMPTY taxonomy slots from mapped remote
-  product_types. Inserted products carry specifications_json._low_confidence
-  = ["product"] + _reference {site, url, title} so admin must approve.
-  Products without a downloadable image or real price are skipped.
+  product_types (Shopify TYPE_MAP or marketplace _target classifier).
+  Inserted products carry specifications_json._low_confidence = ["product"]
+  + _reference {site, url, title} so admin must approve. Products without
+  a downloadable image or real price are skipped.
 
 Everything writes to catalog_bot_report.txt. Never deletes, never invents —
 every inserted/updated value has a source reference.
@@ -44,7 +58,8 @@ SOURCES = ["supertails.com", "zigly.com", "goofytails.com",
 SITE_ABBR = {"supertails.com": "ST", "zigly.com": "ZG", "goofytails.com": "GT",
              "captainzack.in": "CZ", "petsworld.in": "PW", "petslike.in": "PL",
              "pawsindia.com": "PI", "himalayawellness.in": "HW",
-             "acana.in": "AC", "orijen.in": "OR", "headsupfortails.com": "HF"}
+             "acana.in": "AC", "orijen.in": "OR", "headsupfortails.com": "HF",
+             "amazon.in": "AZ", "flipkart.com": "FK"}
 MATCH_MIN = 0.78
 IMG_MIN = 0.80        # applied only after guards pass
 DISCOVER_CAP = 12     # max new products per empty category
@@ -104,6 +119,12 @@ ap.add_argument("--target", choices=["dev", "prod"], required=True)
 ap.add_argument("--apply", action="store_true")
 args = ap.parse_args()
 
+if args.target == "prod":
+    # Uploads must land in the prod project's bucket, not the dev one —
+    # otherwise apply-runs repoint prod rows at dev-hosted URLs again.
+    SUPA = (os.getenv("PROD_SUPABASE_URL") or env.get("PROD_SUPABASE_URL") or SUPA).rstrip("/")
+    SKEY = (os.getenv("PROD_SUPABASE_SERVICE_ROLE_KEY") or env.get("PROD_SUPABASE_SERVICE_ROLE_KEY") or SKEY)
+
 def norm(s):
     s = unicodedata.normalize("NFKD", (s or "").lower())
     return re.sub(r"[^a-z0-9 ]", " ", s).strip()
@@ -140,8 +161,10 @@ def prod_url():
     return url
 
 db = env["DATABASE_URL"] if args.target == "dev" else prod_url()
-conn = psycopg.connect(db, prepare_threshold=None)
-cur = conn.cursor()
+# Connect lazily after the remote fetch — the pooler drops connections left
+# idle for the minutes it takes to download all source catalogs.
+conn = None
+cur = None
 
 log = []
 def say(s):
@@ -169,10 +192,22 @@ for site in SOURCES:
         page += 1; time.sleep(0.25)
     say(f"  {got} products")
 
+try:
+    import marketplace_sources as mkt
+except ImportError:
+    mkt = None
+    say("marketplace_sources.py not importable — shopify sources only")
+
+# Flipkart feeds are self-contained — pull before connecting to the DB.
+if mkt:
+    remote += mkt.collect_flipkart(env, say)
+
 # ---------- 2. our catalog ----------
+conn = psycopg.connect(db, prepare_threshold=None)
+cur = conn.cursor()
 cur.execute("""
     SELECT mp.id, mp.name, mp.slug, mp.image_url, mp.specifications_json,
-           b.name, pt.slug
+           mp.description, b.name, pt.slug
     FROM master_products mp
     LEFT JOIN brands b ON b.id = mp.brand_id
     LEFT JOIN pet_types pt ON pt.id = mp.pet_type_id
@@ -183,6 +218,21 @@ variants = {}
 for vid, pid, sku, g, m in cur.fetchall():
     variants.setdefault(pid, []).append({"id": vid, "sku": sku, "grams": g, "mrp": float(m)})
 say(f"  {len(products)} db products")
+
+# Fill searches are keyed to products that need fields and can take minutes
+# (public scrapes are throttled, PA-API is ~1 req/s) — the pooler drops idle
+# connections, so close before fetching and reopen after.
+if mkt:
+    fill_q = [" ".join(norm(f"{brand or ''} {name}").split()[:8])
+              for _pid, name, _sl, img, _sp, dsc, brand, _ps in products
+              if not (img or "").strip() or len((dsc or "").strip()) < 60]
+    conn.close()
+    # public sources (no creds): OPFF + Flipkart/Amazon search pages
+    remote += mkt.collect_public(env, say, fill_queries=fill_q)
+    # credentialed sources (skip themselves when unconfigured)
+    remote += mkt.collect_amazon(env, say, fill_queries=fill_q)
+    conn = psycopg.connect(db, prepare_threshold=None)
+    cur = conn.cursor()
 
 def upload_image(path, src):
     data = fetch(src)
@@ -285,8 +335,8 @@ HARD_IMAGE_CONFLICTS = {"brand-mismatch", "pet-conflict", "wet-dry-conflict",
 # ---------- PHASE 1: sync existing ----------
 say("\n-- phase 1: sync existing --")
 stats = {"matched": 0, "image_set": 0, "image_fixed": 0, "image_rejected": 0,
-         "image_soft": 0, "mrp_updated": 0, "flagged": 0, "skipped": 0}
-for pid, name, slug, image_url, specs, brand, pet_slug in products:
+         "image_soft": 0, "mrp_updated": 0, "desc_set": 0, "flagged": 0, "skipped": 0}
+for pid, name, slug, image_url, specs, desc, brand, pet_slug in products:
     specs = specs or {}
     low = list(specs.get("_low_confidence") or [])
     pnorm = norm(name)
@@ -335,6 +385,17 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
     best_ok, best_why = image_ok(pet_slug, name, brand, best)
     if not best_ok:
         say(f"  MATCH-REJECT {slug}: {best_why} vs [{site}] {best['title']} ({bs:.2f})")
+
+    # description fill: only when ours is missing/thin and the match passed guards
+    rdesc = strip_html(best.get("body_html") or "")
+    if best_ok and len((desc or "").strip()) < 60 and len(rdesc) >= 80:
+        if args.apply:
+            cur.execute("UPDATE master_products SET description=%s WHERE id=%s",
+                        (rdesc[:2000], pid))
+        stats["desc_set"] += 1
+        if "description" not in low:
+            low.append("description")
+        say(f"  DESC {slug} <- [{site}] {best['title']} ({len(rdesc)} chars)")
 
     # pick a guard-passing image candidate: fuzzy best first, else same-vendor token match
     img_sp = None
@@ -479,7 +540,7 @@ for pid, name, slug, image_url, specs, brand, pet_slug in products:
     if best_ok:
         specs["_verified_on"] = f"{site} (bot)"
         specs["_reference"] = {"site": site, "matched_title": best["title"],
-                               "url": f"https://{site}/products/{best['handle']}",
+                               "url": best.get("_url") or f"https://{site}/products/{best.get('handle', '')}",
                                "match_score": round(bs, 2)}
     if args.apply:
         if low: specs["_low_confidence"] = low
@@ -498,7 +559,7 @@ counts = {(r[1], r[2]): r[3] for r in cur.fetchall()}
 cand = {}   # (pet,cat,sub) -> [remote]
 for p in remote:
     pt = p.get("product_type") or ""
-    target = TYPE_MAP.get(pt)
+    target = TYPE_MAP.get(pt) or p.get("_target")
     if not target and pt == "Fish":
         t = norm(p["title"])
         target = ("fish", "fish-food", None) if any(w in t for w in FISH_FOOD_WORDS) else ("fish", "aquarium-care", None)
@@ -509,7 +570,7 @@ for p in remote:
     # dedupe vs existing names and prior candidates
     t = norm(p["title"])
     dup = False
-    for _, name, _, _, _, _, _ps in products:
+    for _, name, _, _, _, _, _, _ps in products:
         if difflib.SequenceMatcher(None, t, norm(name)).ratio() >= 0.85:
             dup = True; break
     if dup:
@@ -527,8 +588,18 @@ cur.execute("SELECT slug FROM master_products"); existing_slugs |= {x[0] for x i
 existing_skus = {v["sku"] for vs in variants.values() for v in vs}
 cur.execute("SELECT sku FROM product_variants"); existing_skus |= {x[0] for x in cur.fetchall()}
 
+# phase-1 fills are valuable on their own — commit before discovery so a
+# phase-2 error can't roll them back. Reconnect too: the pooler kills
+# connections idle through phase 1's fetches/uploads.
+if args.apply:
+    conn.commit()
+conn.close()
+conn = psycopg.connect(db, prepare_threshold=None)
+cur = conn.cursor()
+
 new_count = 0
-for (pet, cat, sub), items in sorted(cand.items()):
+for (pet, cat, sub), items in sorted(
+        cand.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or "")):
     have = counts.get((pet, cat), 0)
     need = max(0, DISCOVER_CAP - have)
     if not need:
@@ -577,7 +648,7 @@ for (pet, cat, sub), items in sorted(cand.items()):
                 sub_id = row[0]
             specs = {"_verified_on": f"{site} (bot)", "_low_confidence": ["product"],
                      "_reference": {"site": site, "matched_title": title,
-                                    "url": f"https://{site}/products/{p['handle']}",
+                                    "url": p.get("_url") or f"https://{site}/products/{p.get('handle', '')}",
                                     "product_type": pt}}
             cur.execute("""INSERT INTO master_products
                 (name,slug,brand_id,pet_type_id,category_id,subcategory_id,description,
@@ -587,7 +658,7 @@ for (pet, cat, sub), items in sorted(cand.items()):
                  url, (p.get("tags") or [])[:5]))
             mpid = cur.fetchone()[0]
             for n, v in enumerate(vts):
-                sku = f"BOT-{SITE_ABBR[site]}-{p['id']}-{n}"
+                sku = f"BOT-{SITE_ABBR.get(site, 'XX')}-{p.get('id', 'x')}-{n}"
                 while sku in existing_skus:
                     sku += "X"
                 existing_skus.add(sku)
@@ -602,14 +673,18 @@ for (pet, cat, sub), items in sorted(cand.items()):
             new_count += 1
             say(f"    NEW [{site}] {title} | {vendor} | {len(vts)} variants")
         except Exception as e:
-            conn.rollback()
+            try:
+                conn.rollback()
+            except Exception:
+                conn = psycopg.connect(db, prepare_threshold=None)
+                cur = conn.cursor()
             say(f"    NEW-FAIL {title}: {e}")
 
 if args.apply:
     conn.commit()
 say(f"\n=== done: matched={stats['matched']} imgs={stats['image_set']} img_fixed={stats['image_fixed']} "
     f"img_rejected={stats['image_rejected']} img_soft={stats['image_soft']} "
-    f"mrp_updates={stats['mrp_updated']} flagged={stats['flagged']} "
+    f"desc_set={stats['desc_set']} mrp_updates={stats['mrp_updated']} flagged={stats['flagged']} "
     f"skipped={stats['skipped']} new_products={new_count} ===")
 open(os.path.join(BASE, "catalog_bot_report.txt"), "w", encoding="utf-8").write("\n".join(log))
 conn.close()

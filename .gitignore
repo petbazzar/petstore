@@ -13,3 +13,4 @@ build/
 *.tsbuildinfo
 .env.*
 !.env.example
+qa-reports/.token

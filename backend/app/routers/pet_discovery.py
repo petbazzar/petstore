@@ -416,6 +416,19 @@ def _ensure_sold_at_column(cur):
     cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ")
 
 
+def ensure_pet_notification_schema(cur):
+    """Seen-tracking columns powering the shop portal's attention badges.
+
+    - pet_listings.reviewed_at: stamped only by admin review, so a shop's own
+      edits (which bump updated_at) never create false alerts.
+    - shops.pet_listing_seen_at / breed_request_seen_at: last time the shop
+      opened the corresponding section, used to count "decisions since then".
+    """
+    cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ")
+    cur.execute("ALTER TABLE shops ADD COLUMN IF NOT EXISTS pet_listing_seen_at TIMESTAMPTZ")
+    cur.execute("ALTER TABLE shops ADD COLUMN IF NOT EXISTS breed_request_seen_at TIMESTAMPTZ")
+
+
 def _purge_sold_listings(cur) -> list[str]:
     """Auto-delete listings marked sold more than 24h ago; returns their media URLs for storage cleanup."""
     cur.execute(
@@ -557,9 +570,17 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
         with conn.cursor() as cur:
             _ensure_favorites_table(cur)
             _ensure_sold_at_column(cur)
+            ensure_pet_notification_schema(cur)
             purged_urls = _purge_sold_listings(cur)
             conn.commit()
             shop = _get_owner_shop(cur, user["id"])
+            cur.execute(
+                "SELECT pet_listing_seen_at, breed_request_seen_at FROM shops WHERE id = %s",
+                (shop["id"],),
+            )
+            seen_row = cur.fetchone()
+            listing_seen_at = seen_row["pet_listing_seen_at"]
+            breed_req_seen_at = seen_row["breed_request_seen_at"]
             cur.execute(
                 """
                 SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
@@ -613,6 +634,21 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
                 (shop["id"],),
             )
             breed_requests = cur.fetchall()
+
+            # Highlight admin decisions the shop has not opened yet. The seen
+            # stamps are per-section: listings clear when this endpoint runs
+            # (listings is the default view), breed requests via
+            # POST /shop/breed-requests/seen, enquiries via PATCH status.
+            for l in listings:
+                l["is_new_update"] = bool(
+                    l.get("reviewed_at") and (listing_seen_at is None or l["reviewed_at"] > listing_seen_at)
+                )
+            for br in breed_requests:
+                br["is_new_update"] = br["status"] != "pending" and (
+                    breed_req_seen_at is None or br["updated_at"] > breed_req_seen_at
+                )
+            cur.execute("UPDATE shops SET pet_listing_seen_at = NOW() WHERE id = %s", (shop["id"],))
+            conn.commit()
 
             payload = {"listings": listings, "stats": stats, "enquiries": enquiries, "breed_requests": breed_requests}
     for url in purged_urls:
@@ -863,6 +899,42 @@ def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_ro
             return {"breed_request": req_row}
 
 
+@router.post("/shop/breed-requests/seen")
+def shop_mark_breed_requests_seen(user: dict = Depends(require_role("shop_owner", "admin"))):
+    """Stamp that the shop opened the Breed Requests section; clears the
+    decision badge (breed_request_updates) until the next admin action."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            ensure_pet_notification_schema(cur)
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute("UPDATE shops SET breed_request_seen_at = NOW() WHERE id = %s", (shop["id"],))
+            conn.commit()
+    return {"seen": True}
+
+
+class ShopEnquiryUpdate(BaseModel):
+    status: str
+
+
+@router.patch("/shop/enquiries/{enquiry_id}")
+def shop_update_enquiry_status(enquiry_id: int, body: ShopEnquiryUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    """Let the shop track enquiry follow-up: new → contacted → closed."""
+    if body.status not in ("new", "contacted", "closed"):
+        raise HTTPException(status_code=400, detail="Invalid status")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user["id"])
+            cur.execute(
+                "UPDATE pet_enquiries SET status = %s WHERE id = %s AND shop_id = %s RETURNING *",
+                (body.status, enquiry_id, shop["id"]),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Enquiry not found")
+            conn.commit()
+    return {"enquiry": row}
+
+
 # =============================================================================
 # ADMIN PORTAL: BREED MASTER, BREED REQUESTS, PET LISTING MODERATION
 # =============================================================================
@@ -1037,10 +1109,12 @@ def admin_review_pet_listing(listing_id: int, body: AdminPetReview, user: dict =
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
             verified = body.health_verified_by_platform if body.health_verified_by_platform is not None else row["health_verified_by_platform"]
+            ensure_pet_notification_schema(cur)
             cur.execute(
                 """
                 UPDATE pet_listings
-                SET approval_status = %s, admin_review_notes = %s, health_verified_by_platform = %s, updated_at = NOW()
+                SET approval_status = %s, admin_review_notes = %s, health_verified_by_platform = %s,
+                    reviewed_at = NOW(), updated_at = NOW()
                 WHERE id = %s
                 RETURNING *
                 """,

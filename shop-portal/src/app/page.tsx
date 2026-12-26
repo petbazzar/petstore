@@ -15,7 +15,6 @@ import {
   AlertTriangle,
   Plus,
   Search,
-  History,
   Menu,
   X,
   Pencil,
@@ -32,6 +31,7 @@ import {
   Stethoscope,
   Home,
   Film,
+  MessageSquare,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -39,9 +39,9 @@ import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { MobileLogin } from "@/components/MobileLogin";
 import { UnavailableItemDialog, type UnavailableItemTarget } from "@/components/UnavailableItemDialog";
 
-type ShopTab = "overview" | "catalog" | "inventory" | "movements" | "orders" | "my_pets" | "services" | "custom" | "delivery";
+type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
 
-const PAGE_SIZES = { listings: 15, master: 20, movements: 15, orders: 10 } as const;
+const PAGE_SIZES = { listings: 15, master: 20, orders: 10 } as const;
 
 function Pager({
   page,
@@ -168,10 +168,10 @@ export default function ShopPortalPage() {
     price_on_request: false,
     duration_label: "60 mins",
   });
+  const [editingPkg, setEditingPkg] = useState<any | null>(null);
 
   const [dashboard, setDashboard] = useState<any>(null);
   const [listings, setListings] = useState<any[]>([]);
-  const [movements, setMovements] = useState<any[]>([]);
   const [masterVariants, setMasterVariants] = useState<any[]>([]);
   const [masterQ, setMasterQ] = useState("");
   const [masterPetId, setMasterPetId] = useState<number | null>(null);
@@ -198,8 +198,6 @@ export default function ShopPortalPage() {
   const [invSort, setInvSort] = useState<string>("low_stock");
   const [masterPage, setMasterPage] = useState(1);
   const [masterTotal, setMasterTotal] = useState(0);
-  const [movePage, setMovePage] = useState(1);
-  const [moveTotal, setMoveTotal] = useState(0);
   const [ordersPage, setOrdersPage] = useState(1);
   const [ordersTotal, setOrdersTotal] = useState(0);
   const [orderCounts, setOrderCounts] = useState<Record<string, number>>({});
@@ -306,12 +304,6 @@ export default function ShopPortalPage() {
     setMasterFilters(await apiFetch("/api/shop/catalog-filters"));
   };
 
-  const fetchMovements = async (page = movePage) => {
-    const res = await apiFetch(`/api/shop/stock-movements?page=${page}&page_size=${PAGE_SIZES.movements}`);
-    setMovements(res.movements || []);
-    setMoveTotal(res.total || 0);
-  };
-
   const fetchOrders = async (page = ordersPage, status = orderFilter, q = orderSearch) => {
     const res = await apiFetch(
       `/api/shop/orders?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}&page=${page}&page_size=${PAGE_SIZES.orders}`
@@ -338,9 +330,6 @@ export default function ShopPortalPage() {
           break;
         case "inventory":
           await Promise.all([fetchListings(), fetchMasterFilters()]);
-          break;
-        case "movements":
-          await fetchMovements();
           break;
         case "orders":
           await fetchOrders();
@@ -436,18 +425,53 @@ export default function ShopPortalPage() {
     }
   };
 
-  const addServicePackage = async (e: React.FormEvent) => {
+  const resetPackageForm = () => {
+    setEditingPkg(null);
+    setNewPkg({
+      service_type: "grooming",
+      variant_name: "",
+      pet_types: ["Dogs", "Cats"],
+      description: "",
+      price_inr: "",
+      price_on_request: false,
+      duration_label: "60 mins",
+    });
+  };
+
+  const startEditPackage = (pkg: any) => {
+    setEditingPkg(pkg);
+    setNewPkg({
+      service_type: pkg.service_type,
+      variant_name: pkg.variant_name,
+      pet_types: pkg.pet_types?.length ? pkg.pet_types : ["Dogs"],
+      description: pkg.description || "",
+      price_inr: pkg.price_on_request ? "" : String(pkg.price_inr ?? ""),
+      price_on_request: Boolean(pkg.price_on_request),
+      duration_label: pkg.duration_label || "",
+    });
+  };
+
+  const saveServicePackage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPkg.variant_name.trim() || (!newPkg.price_on_request && !Number(newPkg.price_inr))) return;
-    await apiFetch("/api/shop/service-packages", {
-      method: "POST",
-      body: JSON.stringify({
-        ...newPkg,
-        price_inr: newPkg.price_on_request ? 0 : Number(newPkg.price_inr),
-      }),
-    });
-    setNewPkg({ ...newPkg, variant_name: "", description: "", price_inr: "", price_on_request: false });
-    showToast("Service variant published to storefront!");
+    const payload = {
+      ...newPkg,
+      price_inr: newPkg.price_on_request ? 0 : Number(newPkg.price_inr),
+    };
+    if (editingPkg) {
+      await apiFetch(`/api/shop/service-packages/${editingPkg.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      showToast("Service variant updated");
+    } else {
+      await apiFetch("/api/shop/service-packages", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      showToast("Service variant published to storefront!");
+    }
+    resetPackageForm();
     await refreshAll();
   };
 
@@ -575,11 +599,6 @@ export default function ShopPortalPage() {
   const goListingsPage = (p: number) => {
     setListingsPage(p);
     fetchListings(p);
-  };
-
-  const goMovePage = (p: number) => {
-    setMovePage(p);
-    fetchMovements(p);
   };
 
   const goOrdersPage = (p: number) => {
@@ -931,9 +950,16 @@ export default function ShopPortalPage() {
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "catalog", label: "Master Catalog & Pricing", icon: Package },
     { key: "inventory", label: "Inventory & Stock", icon: Boxes, badge: dashboard?.metrics?.low_stock_count },
-    { key: "movements", label: "Stock History", icon: History },
     { key: "orders", label: "COD Orders", icon: ShoppingCart, badge: dashboard?.metrics?.pending_orders },
-    { key: "my_pets", label: "My Pets (Discovery)", icon: Film },
+    {
+      key: "my_pets",
+      label: "My Pets (Discovery)",
+      icon: Film,
+      badge:
+        (dashboard?.metrics?.new_pet_enquiries || 0) +
+        (dashboard?.metrics?.breed_request_updates || 0) +
+        (dashboard?.metrics?.pet_review_updates || 0),
+    },
     { key: "services", label: "Services & Settings", icon: Sparkles, badge: svcPackages.filter((p) => p.is_active).length },
     { key: "custom", label: "Custom Requests", icon: FilePlus2, badge: dashboard?.metrics?.pending_custom_requests },
     { key: "delivery", label: "Delivery Charges (km)", icon: Truck },
@@ -1061,6 +1087,32 @@ export default function ShopPortalPage() {
                     <div className="mt-1 text-xs font-semibold" style={{ color: "var(--pb-secondary)" }}>Needs restock</div>
                   </div>
                 </div>
+
+                {(() => {
+                  const m = dashboard?.metrics || {};
+                  const parts: string[] = [];
+                  if (m.new_pet_enquiries) parts.push(`${m.new_pet_enquiries} new pet enquir${m.new_pet_enquiries === 1 ? "y" : "ies"} waiting`);
+                  if (m.breed_request_updates) parts.push(`${m.breed_request_updates} breed request update${m.breed_request_updates === 1 ? "" : "s"}`);
+                  if (m.pet_review_updates) parts.push(`${m.pet_review_updates} pet listing review update${m.pet_review_updates === 1 ? "" : "s"}`);
+                  if (!parts.length) return null;
+                  return (
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+                      style={{ backgroundColor: "var(--pb-warning-soft)", borderColor: "#FCD34D" }}
+                    >
+                      <div className="flex items-center gap-2.5 text-sm font-bold" style={{ color: "var(--pb-warning)" }}>
+                        <MessageSquare className="h-5 w-5 shrink-0" />
+                        <span>{parts.join(" · ")}</span>
+                      </div>
+                      <ActionButton
+                        onClick={() => setTab("my_pets")}
+                        className="rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                      >
+                        Open My Pets
+                      </ActionButton>
+                    </div>
+                  );
+                })()}
 
                 <div className="pb-card overflow-hidden">
                   <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
@@ -1286,7 +1338,7 @@ export default function ShopPortalPage() {
               </div>
             )}
 
-            {/* INVENTORY & STOCK MOVEMENTS */}
+            {/* INVENTORY & STOCK */}
             {tab === "inventory" && (
               <div className="space-y-6">
                 <div className="pb-card overflow-hidden">
@@ -1480,50 +1532,6 @@ export default function ShopPortalPage() {
                   </div>
                   <Pager page={listingsPage} pageSize={PAGE_SIZES.listings} total={listingsTotal} onPage={goListingsPage} />
                 </div>
-              </div>
-            )}
-
-            {/* STOCK MOVEMENT HISTORY */}
-            {tab === "movements" && (
-              <div className="pb-card overflow-hidden">
-                <div className="flex items-center gap-2 border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
-                  <History className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
-                  Stock Movement History{moveTotal > 0 ? ` (${moveTotal})` : ""}
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="uppercase" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
-                      <tr>
-                        <th className="px-5 py-3">Product</th>
-                        <th className="px-5 py-3">Change</th>
-                        <th className="px-5 py-3">Prev &rarr; New</th>
-                        <th className="px-5 py-3">Reason</th>
-                        <th className="px-5 py-3">Time</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
-                      {movements.map((m) => (
-                        <tr key={m.id}>
-                          <td className="px-5 py-3 font-semibold">{m.product_name} ({m.variant_label})</td>
-                          <td className={`px-5 py-3 font-bold ${m.change_qty >= 0 ? "text-green-700" : "text-red-600"}`}>
-                            {m.change_qty > 0 ? `+${m.change_qty}` : m.change_qty}
-                          </td>
-                          <td className="px-5 py-3">{m.previous_qty} &rarr; {m.new_qty}</td>
-                          <td className="px-5 py-3 capitalize">{m.reason.replace("_", " ")} {m.note ? `(${m.note})` : ""}</td>
-                          <td className="px-5 py-3 opacity-70">{new Date(m.created_at).toLocaleString()}</td>
-                        </tr>
-                      ))}
-                      {movements.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="px-5 py-8 text-center" style={{ color: "var(--pb-on-surface-muted)" }}>
-                            No stock movements recorded yet.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-                <Pager page={movePage} pageSize={PAGE_SIZES.movements} total={moveTotal} onPage={goMovePage} />
               </div>
             )}
 
@@ -2149,8 +2157,10 @@ export default function ShopPortalPage() {
 
                 {/* Add Service Variant (e.g. Grooming: Normal / Premium; Hostel: Non-AC / AC; Vet: Consultation) */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                  <ActionForm onSubmit={addServicePackage} className="pb-card space-y-3 p-6 lg:col-span-5">
-                    <h3 className="text-base font-extrabold">Add Service Variant &amp; Price</h3>
+                  <ActionForm onSubmit={saveServicePackage} className="pb-card space-y-3 p-6 lg:col-span-5">
+                    <h3 className="text-base font-extrabold">
+                      {editingPkg ? `Edit Service Variant — ${editingPkg.variant_name}` : "Add Service Variant & Price"}
+                    </h3>
                     <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                       Create custom tiers such as Grooming (Normal, Premium Spa, Tick Bath), Hostel (Non-AC, AC Suite), or Vet Consultation.
                     </p>
@@ -2248,9 +2258,21 @@ export default function ShopPortalPage() {
                         style={{ borderColor: "var(--pb-border)" }}
                       />
                     </div>
-                    <ActionButton type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
-                      + Add Service Variant
-                    </ActionButton>
+                    <div className="flex gap-2">
+                      <ActionButton type="submit" className="pb-btn-primary flex-1 rounded-xl py-2.5 text-sm font-bold">
+                        {editingPkg ? "Save Changes" : "+ Add Service Variant"}
+                      </ActionButton>
+                      {editingPkg && (
+                        <ActionButton
+                          type="button"
+                          onClick={resetPackageForm}
+                          className="rounded-xl border px-4 py-2.5 text-sm font-bold hover:bg-neutral-50"
+                          style={{ borderColor: "var(--pb-border)" }}
+                        >
+                          Cancel
+                        </ActionButton>
+                      )}
+                    </div>
                   </ActionForm>
 
                   {/* Active Service Packages List */}
@@ -2291,6 +2313,15 @@ export default function ShopPortalPage() {
                               </span>
                               <ActionButton
                                 type="button"
+                                onClick={() => startEditPackage(pkg)}
+                                className="rounded-lg border p-1.5 hover:bg-neutral-50"
+                                style={{ borderColor: "var(--pb-border)" }}
+                                title="Edit variant"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </ActionButton>
+                              <ActionButton
+                                type="button"
                                 onClick={() => toggleServicePackage(pkg)}
                                 className="rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:bg-neutral-50"
                                 style={{ borderColor: "var(--pb-border)" }}
@@ -2299,7 +2330,11 @@ export default function ShopPortalPage() {
                               </ActionButton>
                               <ActionButton
                                 type="button"
-                                onClick={() => deleteServicePackage(pkg.id)}
+                                onClick={() => {
+                                  if (window.confirm(`Delete "${pkg.variant_name}" permanently? Variants with bookings cannot be deleted — pause them instead.`)) {
+                                    deleteServicePackage(pkg.id);
+                                  }
+                                }}
                                 className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
                                 title="Delete variant"
                               >

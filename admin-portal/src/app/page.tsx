@@ -29,13 +29,6 @@ import { AdminPetDiscoveryTab } from "@/components/AdminPetDiscoveryTab";
 
 type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders";
 
-// Demo login is only offered when explicitly enabled for a test deployment.
-// The matching admin account is provisioned via ADMIN_BOOTSTRAP_EMAIL /
-// ADMIN_BOOTSTRAP_PASSWORD on the backend.
-const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_ADMIN_DEMO_LOGIN === "true";
-const DEMO_EMAIL = process.env.NEXT_PUBLIC_ADMIN_DEMO_EMAIL || "admin@uyimo.in";
-const DEMO_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_DEMO_PASSWORD || "password123";
-
 const PAGE_SIZES = { products: 15, orders: 20 } as const;
 
 function Pager({
@@ -101,7 +94,7 @@ export default function AdminPortalPage() {
   const [mobileNav, setMobileNav] = useState(false);
 
   // Login form state
-  const [email, setEmail] = useState(DEMO_LOGIN_ENABLED ? DEMO_EMAIL : "");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
@@ -455,16 +448,6 @@ export default function AdminPortalPage() {
               {loggingIn ? "Signing in..." : "Sign In to Admin Portal"}
             </ActionButton>
           </ActionForm>
-
-          {DEMO_LOGIN_ENABLED && (
-            <ActionButton
-              onClick={() => login(DEMO_EMAIL, DEMO_PASSWORD)}
-              className="mt-4 w-full rounded-xl border bg-white py-2.5 text-xs font-bold hover:bg-neutral-50"
-              style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
-            >
-              Instant Demo Login: Platform Admin
-            </ActionButton>
-          )}
         </div>
       </div>
     );

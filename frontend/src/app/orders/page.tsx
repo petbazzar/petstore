@@ -126,7 +126,7 @@ export default function OrdersPage() {
             <Package className="mx-auto h-10 w-10 opacity-35" />
             <h2 className="mt-3 text-lg font-bold">Sign in to view your orders</h2>
             <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Use the instant Customer demo login to see sample and new COD orders.
+              Sign in to track your COD orders and delivery status.
             </p>
             <ActionButton onClick={() => setAuthModalOpen(true)} className="pb-btn-primary mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
               Sign In

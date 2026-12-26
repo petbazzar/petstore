@@ -580,6 +580,8 @@ Detail (404 unless approved/published & not archived), **increments
 
 - `POST /api/pets/{id}/enquiries` — **public** (no auth): name/phone/email/
   message into `pet_enquiries`; blocked on sold/archived.
+- `PATCH /api/shop/enquiries/{id}` — shop moves status `new → contacted →
+  closed` (reopen allowed); `status='new'` drives the portal badge.
 - `POST /api/pets/{id}/favorite` toggles the `pet_favorites` row (lazy
   CREATE TABLE), returns new count. `GET /api/pets/favorites` lists them.
 
@@ -591,6 +593,14 @@ and their `breed_requests`. Create validates breed↔species, supports
 `price_type='contact_for_price'` (nulls price), parent info (mother/father
 name+description), vet docs text, whatsapp override. **No admin approval
 required to go live.**
+
+Attention badges (lazily ensured by `ensure_pet_notification_schema`):
+`GET /api/shop/pets` stamps `shops.pet_listing_seen_at` and flags rows with
+`is_new_update`; `POST /api/shop/breed-requests/seen` stamps
+`shops.breed_request_seen_at` when the shop opens that section. Admin listing
+reviews stamp `pet_listings.reviewed_at`. `GET /api/shop/dashboard` metrics
+expose `new_pet_enquiries`, `breed_request_updates`, `pet_review_updates`
+which feed the "My Pets" nav badge + overview alert banner.
 
 Media upload `POST /api/shop/pets/{id}/media` (multipart): categories
 `MAIN_VIDEO, PET_PHOTO, PLAYING_VIDEO, MOTHER_PHOTO, MOTHER_VIDEO,

@@ -603,6 +603,25 @@ def product_detail(
             return payload
 
 
+SERVICE_TYPE_FLAG_COL = {
+    "grooming": "offers_grooming",
+    "hostel": "offers_hostel",
+    "boarding": "offers_hostel",
+    "vet": "offers_vet",
+    "training": "offers_training",
+    "mating": "offers_mating",
+}
+
+
+def packages_for_enabled_types(packages: list, shop_row: dict) -> list:
+    """Drop packages under capabilities the shop has disabled, so the "all"
+    services view can't surface e.g. vet variants when offers_vet is off."""
+    return [
+        p for p in packages
+        if shop_row.get(SERVICE_TYPE_FLAG_COL.get(p["service_type"], ""), False)
+    ]
+
+
 @router.get("/storefront/services")
 def list_services(
     pet: Optional[str] = None,
@@ -623,14 +642,7 @@ def list_services(
         "fish": "Fish & Aquatics",
         "small-pets": "Small Pets",
     }
-    type_flag_col = {
-        "grooming": "offers_grooming",
-        "hostel": "offers_hostel",
-        "boarding": "offers_hostel",
-        "vet": "offers_vet",
-        "training": "offers_training",
-        "mating": "offers_mating",
-    }
+    type_flag_col = SERVICE_TYPE_FLAG_COL
     norm_type = "hostel" if service_type == "boarding" else service_type
     pet_label = pet_slug_to_label.get(pet or "", None)
 
@@ -670,6 +682,7 @@ def list_services(
                     pkg_params,
                 )
                 packages = cur.fetchall()
+                packages = packages_for_enabled_types(packages, s)
                 if not packages:
                     continue
 
