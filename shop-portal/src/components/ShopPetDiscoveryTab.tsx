@@ -122,10 +122,22 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
   const [dForm, setDForm] = useState<any>({});
   const [savingDetail, setSavingDetail] = useState(false);
   const [mediaPreview, setMediaPreview] = useState<any | null>(null);
+  const [dMainVideoFile, setDMainVideoFile] = useState<File | null>(null);
+  const [dPetPhotoFile, setDPetPhotoFile] = useState<File | null>(null);
+  const [dMotherMediaFile, setDMotherMediaFile] = useState<File | null>(null);
+  const [dFatherMediaFile, setDFatherMediaFile] = useState<File | null>(null);
 
   const openDetail = (pet: any) => {
     setDetailPet(pet);
+    setDMainVideoFile(null);
+    setDPetPhotoFile(null);
+    setDMotherMediaFile(null);
+    setDFatherMediaFile(null);
+    const totalMonths = Number(pet.computed_age_months ?? pet.age_months ?? 2) || 2;
+    const ageM = Math.floor(totalMonths);
     setDForm({
+      age_months: String(ageM),
+      age_days: String(Math.round((totalMonths - ageM) * 30.4375)),
       pet_name: pet.pet_name || "",
       color: pet.color || "",
       description: pet.description || "",
@@ -149,14 +161,20 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
     if (!detailPet) return;
     setSavingDetail(true);
     try {
+      const { age_days, ...patchBody } = dForm;
       await apiFetch(`/api/shop/pets/${detailPet.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          ...dForm,
+          ...patchBody,
+          age_months: Math.max(0.2, (Number(dForm.age_months) || 0) + (Number(age_days) || 0) / 30.4375),
           price_inr: dForm.price_type === "contact_for_price" || dForm.price_inr === "" ? null : Number(dForm.price_inr),
           date_of_birth: dForm.date_of_birth || null,
         }),
       });
+      if (dMainVideoFile) await uploadMedia(detailPet.id, dMainVideoFile, "MAIN_VIDEO", true);
+      if (dPetPhotoFile) await uploadMedia(detailPet.id, dPetPhotoFile, "PET_PHOTO");
+      if (dMotherMediaFile) await uploadMedia(detailPet.id, dMotherMediaFile, dMotherMediaFile.type.startsWith("video") ? "MOTHER_VIDEO" : "MOTHER_PHOTO");
+      if (dFatherMediaFile) await uploadMedia(detailPet.id, dFatherMediaFile, dFatherMediaFile.type.startsWith("video") ? "FATHER_VIDEO" : "FATHER_PHOTO");
       onToast("Pet details updated!");
       setDetailPet(null);
       await loadAll();
@@ -731,6 +749,13 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
                 <input type="date" value={dForm.date_of_birth} onChange={(e) => setDForm({ ...dForm, date_of_birth: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               </div>
               <div>
+                <label className="mb-1 block font-bold">Age <span className="font-normal opacity-60">(used when DOB is empty)</span></label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="number" min="0" max="240" value={dForm.age_months} onChange={(e) => setDForm({ ...dForm, age_months: e.target.value })} placeholder="Months" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                  <input type="number" min="0" max="30" value={dForm.age_days} onChange={(e) => setDForm({ ...dForm, age_days: e.target.value })} placeholder="Days" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                </div>
+              </div>
+              <div>
                 <label className="mb-1 block font-bold">Price Type</label>
                 <select value={dForm.price_type} onChange={(e) => setDForm({ ...dForm, price_type: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
                   <option value="fixed">Fixed Price (₹)</option>
@@ -772,6 +797,26 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               <input value={dForm.father_name} onChange={(e) => setDForm({ ...dForm, father_name: e.target.value })} placeholder="Father name" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <input value={dForm.mother_description} onChange={(e) => setDForm({ ...dForm, mother_description: e.target.value })} placeholder="Mother description" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <input value={dForm.father_description} onChange={(e) => setDForm({ ...dForm, father_description: e.target.value })} placeholder="Father description" className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+            </div>
+
+            {/* Media pickers — replace video/photo or add parent media on Save */}
+            <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-neutral-50 p-3 text-xs sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-bold">Replace Main Video (MP4/WebM)</label>
+                <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => setDMainVideoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Add Pet Photo (JPG/PNG/WebP) <span className="font-normal opacity-60">(optional)</span></label>
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setDPetPhotoFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Mother Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
+                <input type="file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" onChange={(e) => setDMotherMediaFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Father Photo / Video <span className="font-normal opacity-60">(optional)</span></label>
+                <input type="file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" onChange={(e) => setDFatherMediaFile(e.target.files?.[0] || null)} className="w-full rounded-xl border bg-white p-2" style={{ borderColor: "var(--pb-border)" }} />
+              </div>
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
