@@ -166,7 +166,7 @@ export default function ProductDetailPage() {
                           }
                         >
                           <div className="text-sm font-bold">{v.label}</div>
-                          <div className="text-[11px] opacity-80">MRP {formatINR(v.mrp_inr)} &middot; SKU {v.sku}</div>
+                          <div className="text-[11px] opacity-80">SKU {v.sku}</div>
                         </ActionButton>
                       ))}
                     </div>

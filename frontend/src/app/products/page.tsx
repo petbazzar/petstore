@@ -846,13 +846,6 @@ function ProductsContent() {
                             <span className="text-xs font-semibold text-amber-700">Awaiting local shop stock</span>
                           )}
                         </div>
-                        <div className="mt-2 flex items-center justify-between border-t pt-2 text-[11px] font-semibold" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
-                          <span className="inline-flex items-center gap-1">
-                            <Store className="h-3 w-3" style={{ color: "var(--pb-secondary)" }} />
-                            {p.shop_count > 0 ? `Compare ${p.shop_count} shops` : "0 shops"}
-                          </span>
-                          <span>{p.variant_count} {p.variant_count === 1 ? "pack" : "packs"}</span>
-                        </div>
                       </div>
                     </div>
                   </Link>
