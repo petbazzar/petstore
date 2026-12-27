@@ -39,6 +39,10 @@ SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
 ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "")
 ADMIN_BOOTSTRAP_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "")
 ADMIN_BOOTSTRAP_NAME = os.getenv("ADMIN_BOOTSTRAP_NAME", "Platform Admin")
+# Pilot mode: shop "missing product" and "missing breed" requests are approved
+# instantly (master product/variant + listing created, breed added) instead of
+# queueing for platform-admin review. Set to "false" to restore the admin queue.
+AUTO_APPROVE_SHOP_REQUESTS = os.getenv("AUTO_APPROVE_SHOP_REQUESTS", "true").lower() == "true"
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(

@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.db import get_db
 from app.auth import get_current_user, get_optional_user, require_role
 from app.cache import cache
+from app.config import AUTO_APPROVE_SHOP_REQUESTS
 from app.storage import upload_to_supabase_storage, delete_from_supabase_storage
 
 router = APIRouter(prefix="/api", tags=["pet-discovery"])
@@ -868,6 +869,42 @@ def shop_delete_pet(listing_id: int, user: dict = Depends(require_role("shop_own
     return {"deleted": True}
 
 
+def _approve_breed_request(cur, request_id: int, admin_notes: str) -> dict:
+    """Approve a breed request: create/reactivate the centralized breed and mark
+    the request approved. Caller owns commit + cache invalidation."""
+    cur.execute(
+        """
+        SELECT br.*, pt.slug AS species_slug
+        FROM breed_requests br
+        JOIN pet_types pt ON pt.id = br.pet_type_id
+        WHERE br.id = %s
+        """,
+        (request_id,),
+    )
+    br = cur.fetchone()
+    bslug = _slugify(f"{br['species_slug']}-{br['proposed_name']}")
+    cur.execute(
+        """
+        INSERT INTO breeds (pet_type_id, name, normalized_name, slug, description, reference_image_url)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (pet_type_id, normalized_name) DO UPDATE SET is_active = TRUE
+        RETURNING id
+        """,
+        (br["pet_type_id"], br["proposed_name"], br["normalized_name"], bslug, br["description"], br["reference_image_url"]),
+    )
+    created_breed_id = cur.fetchone()["id"]
+    cur.execute(
+        """
+        UPDATE breed_requests
+        SET status = 'approved', admin_notes = %s, created_breed_id = %s, updated_at = NOW()
+        WHERE id = %s
+        RETURNING *
+        """,
+        (admin_notes, created_breed_id, request_id),
+    )
+    return cur.fetchone()
+
+
 @router.post("/shop/breed-requests")
 def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_role("shop_owner", "admin"))):
     norm = body.proposed_name.strip().lower()
@@ -897,8 +934,12 @@ def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_ro
                 (shop["id"], body.pet_type_id, body.proposed_name.strip(), norm, body.description.strip(), body.reference_image_url.strip(), body.reason.strip()),
             )
             req_row = cur.fetchone()
+            if AUTO_APPROVE_SHOP_REQUESTS:
+                req_row = _approve_breed_request(cur, req_row["id"], "Auto-approved (pilot mode)")
             conn.commit()
-            return {"breed_request": req_row}
+    if AUTO_APPROVE_SHOP_REQUESTS:
+        cache.invalidate_prefix("pet_discovery:")
+    return {"breed_request": req_row}
 
 
 @router.post("/shop/breed-requests/seen")
@@ -1062,32 +1103,20 @@ def admin_review_breed_request(request_id: int, body: AdminBreedRequestReview, u
             if not br:
                 raise HTTPException(status_code=404, detail="Breed request not found")
 
-            created_breed_id = br.get("created_breed_id")
-            new_status = "approved" if body.action == "approve" else ("rejected" if body.action == "reject" else "clarification_requested")
-
             if body.action == "approve":
-                bslug = _slugify(f"{br['species_slug']}-{br['proposed_name']}")
+                updated = _approve_breed_request(cur, request_id, body.admin_notes.strip())
+            else:
+                new_status = "rejected" if body.action == "reject" else "clarification_requested"
                 cur.execute(
                     """
-                    INSERT INTO breeds (pet_type_id, name, normalized_name, slug, description, reference_image_url)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (pet_type_id, normalized_name) DO UPDATE SET is_active = TRUE
-                    RETURNING id
+                    UPDATE breed_requests
+                    SET status = %s, admin_notes = %s, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING *
                     """,
-                    (br["pet_type_id"], br["proposed_name"], br["normalized_name"], bslug, br["description"], br["reference_image_url"]),
+                    (new_status, body.admin_notes.strip(), request_id),
                 )
-                created_breed_id = cur.fetchone()["id"]
-
-            cur.execute(
-                """
-                UPDATE breed_requests
-                SET status = %s, admin_notes = %s, created_breed_id = %s, updated_at = NOW()
-                WHERE id = %s
-                RETURNING *
-                """,
-                (new_status, body.admin_notes.strip(), created_breed_id, request_id),
-            )
-            updated = cur.fetchone()
+                updated = cur.fetchone()
             conn.commit()
             cache.invalidate_prefix("pet_discovery:")
             return {"breed_request": updated}

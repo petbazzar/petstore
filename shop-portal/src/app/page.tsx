@@ -32,6 +32,8 @@ import {
   Home,
   Film,
   MessageSquare,
+  Navigation,
+  Share2,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -742,6 +744,37 @@ export default function ShopPortalPage() {
     }
   };
 
+  const orderMapUrl = (o: any) =>
+    o.delivery_lat != null && o.delivery_lng != null
+      ? `https://www.google.com/maps/search/?api=1&query=${o.delivery_lat},${o.delivery_lng}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${o.delivery_address}, ${o.delivery_locality} ${o.delivery_pincode || ""}`.trim()
+        )}`;
+
+  const shareOrder = async (o: any) => {
+    const text = [
+      `Delivery for order ${o.order_number}`,
+      `Customer: ${o.customer_name || "-"} · ${o.customer_phone}`,
+      `Address: ${o.delivery_address}, ${o.delivery_locality}${o.delivery_pincode ? ` - ${o.delivery_pincode}` : ""}`,
+      `Map: ${orderMapUrl(o)}`,
+      `COD to collect: ${formatINR(o.total_inr, 2)}`,
+    ].join("\n");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `Order ${o.order_number}`, text });
+        return;
+      }
+    } catch {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("Delivery details copied — paste to share with your team");
+    } catch {
+      showToast("Could not share — open the map link and copy it manually");
+    }
+  };
+
   const cancelUnavailableItem = async (target: UnavailableItemTarget, quantity: number) => {
     setUpdatingOrderId(target.orderId);
     try {
@@ -789,7 +822,7 @@ export default function ShopPortalPage() {
     setCpName("");
     setCpBrand("");
     setCpDesc("");
-    showToast("Submitted for Platform Admin approval");
+    showToast("Product published to your inventory!");
     refreshAll();
   };
 
@@ -1700,12 +1733,32 @@ export default function ShopPortalPage() {
 
                               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                                 <span className="font-bold text-neutral-900">{o.customer_name}</span>
-                                <span className="inline-flex items-center gap-1">
+                                <a href={`tel:${o.customer_phone}`} className="inline-flex items-center gap-1 hover:underline">
                                   <Phone className="h-3 w-3" /> {o.customer_phone}
-                                </span>
+                                </a>
                                 <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3 w-3" /> {o.delivery_address} ({o.delivery_locality} &middot; {o.distance_km} km)
+                                  <MapPin className="h-3 w-3" /> {o.delivery_address}, {o.delivery_locality}
+                                  {o.delivery_pincode ? ` - ${o.delivery_pincode}` : ""} ({o.distance_km} km)
                                 </span>
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <a
+                                  href={orderMapUrl(o)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                                  style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+                                >
+                                  <Navigation className="h-3.5 w-3.5" />
+                                  {o.delivery_lat != null && o.delivery_lng != null ? "Delivery pin on map" : "Locate address on map"}
+                                </a>
+                                <ActionButton
+                                  onClick={() => shareOrder(o)}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                                  style={{ borderColor: "var(--pb-border)" }}
+                                >
+                                  <Share2 className="h-3.5 w-3.5" /> Share with team
+                                </ActionButton>
                               </div>
                             </div>
 
@@ -1848,7 +1901,7 @@ export default function ShopPortalPage() {
                 <ActionForm onSubmit={submitCustomProduct} className="pb-card space-y-3.5 p-6 lg:col-span-5">
                   <h2 className="text-base font-extrabold">Submit Missing Product</h2>
                   <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                    Submitted items stay hidden from customers until Platform Admin approves and links or creates a master product.
+                    Submissions are auto-approved — a master product is created and the variant goes live in your inventory instantly.
                   </p>
                   <input required placeholder="Product Name" value={cpName} onChange={(e) => setCpName(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <input required placeholder="Brand Name (e.g. Acana)" value={cpBrand} onChange={(e) => setCpBrand(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
@@ -1868,7 +1921,7 @@ export default function ShopPortalPage() {
                   <input required type="number" placeholder="Initial Stock Qty" value={cpStock} onChange={(e) => setCpStock(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <textarea rows={2} placeholder="Short product description..." value={cpDesc} onChange={(e) => setCpDesc(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "var(--pb-border)" }} />
                   <ActionButton type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 text-sm font-bold">
-                    Submit for Admin Approval
+                    Submit &amp; Publish
                   </ActionButton>
                 </ActionForm>
 

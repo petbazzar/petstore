@@ -5,7 +5,9 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
+from app.config import AUTO_APPROVE_SHOP_REQUESTS
 from app.services import delivery_config as dc
+from app.services.custom_requests import create_master_product_for_request
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.routers.pet_discovery import ensure_pet_notification_schema
 
@@ -679,6 +681,15 @@ def submit_custom_product(body: CustomProductSubmit, user: dict = Depends(requir
                 ),
             )
             req = cur.fetchone()
+            if AUTO_APPROVE_SHOP_REQUESTS:
+                req = create_master_product_for_request(
+                    cur, req,
+                    admin_notes="Auto-approved (pilot mode)",
+                    actor_user_id=user["id"], actor_role="shop_owner",
+                )["request"]
+                conn.commit()
+                cache.invalidate_prefix("storefront:")
+                return {"request": req, "message": "Approved and published to your inventory"}
             conn.commit()
             return {"request": req, "message": "Submitted for Platform Admin approval"}
 

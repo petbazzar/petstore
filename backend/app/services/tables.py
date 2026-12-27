@@ -1,8 +1,9 @@
 """Idempotent provisioning for location/serviceability tables + PostGIS detection.
 
-Mirrors database/migrations/001_location_serviceability.sql. Tables are created
-lazily on first use (same convention as OTP challenge tables); restricted
-deployments can provision ahead of time from the migration file.
+Mirrors database/migrations/001_location_serviceability.sql and
+008_order_delivery_location.sql. Tables are created lazily on first use (same
+convention as OTP challenge tables); restricted deployments can provision ahead
+of time from the migration files.
 """
 import threading
 
@@ -70,6 +71,10 @@ _CORE_DDL = [
     """,
     "CREATE INDEX IF NOT EXISTS idx_recent_locations_user ON customer_recent_locations(user_id, last_used_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_recent_locations_client ON customer_recent_locations(client_key, last_used_at DESC)",
+    # Order delivery pin (migration 008) — ensured here because checkout already
+    # calls ensure_location_tables before inserting into orders.
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_lat DOUBLE PRECISION",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION",
 ]
 
 

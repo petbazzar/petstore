@@ -250,6 +250,8 @@ CREATE TABLE IF NOT EXISTS orders (
     delivery_address TEXT NOT NULL,
     delivery_locality VARCHAR(120) NOT NULL,
     delivery_pincode VARCHAR(10) NOT NULL,
+    delivery_lat DOUBLE PRECISION,
+    delivery_lng DOUBLE PRECISION,
     customer_phone VARCHAR(30) NOT NULL,
     notes TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -257,6 +259,8 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS item_cancellation_version INT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_lat DOUBLE PRECISION;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION;
 
 CREATE TABLE IF NOT EXISTS order_items (
     id SERIAL PRIMARY KEY,

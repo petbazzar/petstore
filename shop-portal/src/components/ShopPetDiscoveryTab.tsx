@@ -381,7 +381,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
           reason: reqReason,
         }),
       });
-      onToast("Breed request submitted for Admin review!");
+      onToast("Breed added to the master list!");
       setShowBreedReq(false);
       setReqBreedName("");
       setReqBreedDesc("");
@@ -1051,8 +1051,8 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
             <ActionButton onClick={() => setShowBreedReq(false)} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
             </ActionButton>
-            <h3 className="text-base font-extrabold">Request New Centralized Breed</h3>
-            <p className="mt-0.5 text-xs opacity-70">Admin reviews and adds approved breeds to the master list for all shops.</p>
+            <h3 className="text-base font-extrabold">Add New Centralized Breed</h3>
+            <p className="mt-0.5 text-xs opacity-70">New breeds are added to the master list instantly for all shops.</p>
             <ActionForm onSubmit={handleSubmitBreedRequest} className="mt-4 space-y-3 text-xs">
               <select value={reqSpeciesId} onChange={(e) => setReqSpeciesId(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
                 {(meta.species || []).map((s: any) => (
@@ -1063,7 +1063,7 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
               <textarea rows={2} placeholder="Short Breed Description" value={reqBreedDesc} onChange={(e) => setReqBreedDesc(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <input placeholder="Reason for request" value={reqReason} onChange={(e) => setReqReason(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <ActionButton type="submit" className="pb-btn-primary w-full rounded-xl py-2.5 font-extrabold">
-                Submit Breed Request
+                Add Breed
               </ActionButton>
             </ActionForm>
           </div>

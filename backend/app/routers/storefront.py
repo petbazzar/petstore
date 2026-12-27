@@ -939,13 +939,14 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
                     """
                     INSERT INTO orders
                         (order_number, customer_id, shop_id, status, payment_method, subtotal_inr, delivery_charge_inr, total_inr, distance_km,
-                         delivery_address, delivery_locality, delivery_pincode, customer_phone, notes)
-                    VALUES (%s, %s, %s, 'placed', 'COD', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         delivery_address, delivery_locality, delivery_pincode, delivery_lat, delivery_lng, customer_phone, notes)
+                    VALUES (%s, %s, %s, 'placed', 'COD', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING *
                     """,
                     (
                         order_num, user["id"], shop_id, subtotal, delivery_charge, total, dist,
-                        body.delivery_address, body.delivery_locality, body.delivery_pincode, body.customer_phone, body.notes,
+                        body.delivery_address, body.delivery_locality, body.delivery_pincode, body.lat, body.lng,
+                        body.customer_phone, body.notes,
                     ),
                 )
                 order_row = dict(cur.fetchone())
