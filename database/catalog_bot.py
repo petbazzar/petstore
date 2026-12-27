@@ -369,8 +369,11 @@ for pid, name, slug, image_url, specs, desc, brand, pet_slug in products:
             continue
         else:
             stats["skipped"] += 1
-            if "product" not in low and bs < 0.55:
-                low.append("product")
+            # never append "product" to an existing product — that flag hides
+            # it from the storefront (APPROVED_FILTER). "no_source_match"
+            # queues it for admin review while keeping it live.
+            if "no_source_match" not in low and bs < 0.55:
+                low.append("no_source_match")
                 stats["flagged"] += 1
                 say(f"  FLAG no-match {slug} (best {bs:.2f} -> {best['title'] if best else '-'})")
             if args.apply and low != (specs.get("_low_confidence") or []):
@@ -517,8 +520,10 @@ for pid, name, slug, image_url, specs, desc, brand, pet_slug in products:
             stats["flagged"] += 1
             say(f"  IMG-UNVERIFIED {slug}: no source re-proves stored image")
 
-    if not best_ok and img_sp is None and "product" not in low:
-        low.append("product")
+    # flag for review without hiding existing products — "product" in
+    # _low_confidence makes the storefront exclude them (APPROVED_FILTER)
+    if not best_ok and img_sp is None and "product" not in low and "no_source_match" not in low:
+        low.append("no_source_match")
         stats["flagged"] += 1
 
     for v in (variants.get(pid, []) if best_ok else []):

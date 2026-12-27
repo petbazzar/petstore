@@ -124,8 +124,10 @@ for pid, name, slug, img, specs, desc, brand, pet in products:
 
     if tier == "none":
         stats["none"] += 1
-        if "product" not in low:
-            low.append("product")
+        # "product" would hide a live product from the storefront
+        # (APPROVED_FILTER) — flag for review without hiding.
+        if "no_source_match" not in low and "product" not in low:
+            low.append("no_source_match")
         say(f"  NO-CONFIDENT #{pid} {name[:55]}")
         if args.apply:
             specs["_low_confidence"] = low
