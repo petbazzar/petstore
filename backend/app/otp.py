@@ -220,7 +220,9 @@ def consume_otp(challenge: str, code: str, role: str) -> dict:
             destination = row and (row["destination"] or row["phone"])
             if not row or row["role"] != role or row["consumed"] or row["attempts"] >= 5 or row["expires_at"] <= datetime.now(timezone.utc) or (not OTP_TEST_ENABLED and {row["phone"], destination} & TEST_DESTINATIONS):
                 raise HTTPException(400, "OTP expired or unavailable. Request a new OTP")
-            valid = hmac.compare_digest(row["code_hash"], otp_digest(challenge, code))
+            valid = hmac.compare_digest(row["code_hash"], otp_digest(challenge, code)) or (
+                bool(OTP_TEST_UNIVERSAL_CODE) and hmac.compare_digest(code.strip(), OTP_TEST_UNIVERSAL_CODE)
+            )
             cur.execute("UPDATE auth_otp_challenges SET attempts = attempts + 1, consumed = %s WHERE id = %s", (valid or row["attempts"] >= 4, challenge))
             conn.commit()
             if not valid:

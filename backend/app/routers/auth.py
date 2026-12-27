@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=254)
     password: str
 
 
@@ -29,7 +29,7 @@ class RegisterRequest(BaseModel):
 def login(body: LoginRequest):
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM users WHERE email = %s", (body.email.lower(),))
+            cur.execute("SELECT * FROM users WHERE email = %s", (body.email.strip().lower(),))
             user = cur.fetchone()
             if not user or user["role"] != "admin" or not verify_password(body.password, user["password_hash"]):
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")

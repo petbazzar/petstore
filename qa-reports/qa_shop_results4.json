@@ -1,0 +1,652 @@
+{
+ "results": [
+  {
+   "flow": "orders",
+   "step": "customer-checkout",
+   "method": "POST",
+   "path": "/api/orders",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "items": [
+     {
+      "listing_id": 1556,
+      "quantity": 2
+     },
+     {
+      "listing_id": 1555,
+      "quantity": 1
+     }
+    ],
+    "delivery_address": "42 QA Lane",
+    "delivery_locality": "QA Nagar",
+    "delivery_pincode": "625020",
+    "customer_phone": "+910000000002",
+    "lat": 9.9252,
+    "lng": 78.149,
+    "notes": "qa order"
+   },
+   "resp": {
+    "orders": [
+     {
+      "id": 10,
+      "order_number": "PB-2026-8606",
+      "customer_id": 40,
+      "shop_id": 12,
+      "status": "placed",
+      "payment_method": "COD",
+      "subtotal_inr": 1897.0,
+      "delivery_charge_inr": 0.0,
+      "total_inr": 1897.0,
+      "distance_km": 0.0,
+      "delivery_address": "42 QA Lane",
+      "delivery_locality": "QA Nagar",
+      "delivery_pincode": "625020",
+      "customer_phone": "+910000000002",
+      "notes": "qa order",
+      "created_at": "2026-12-26T20:30:53.999405+00:00",
+      "updated_at": "2026-12-26T20:30:53.999405+00:00",
+      "item_cancellation_version": 0,
+      "shop_name": "qa-pet-store-1798316756"
+     }
+    ],
+    "message": "Cash on Delivery order placed successfully"
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "shop-list",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "orders": [
+     {
+      "id": 10,
+      "order_number": "PB-2026-8606",
+      "customer_id": 40,
+      "shop_id": 12,
+      "status": "placed",
+      "payment_method": "COD",
+      "subtotal_inr": 1897.0,
+      "delivery_charge_inr": 0.0,
+      "total_inr": 1897.0,
+      "distance_km": 0.0,
+      "delivery_address": "42 QA Lane",
+      "delivery_locality": "QA Nagar",
+      "delivery_pincode": "625020",
+      "customer_phone": "+910000000002",
+      "notes": "qa order",
+      "created_at": "2026-12-26T20:30:53.999405+00:00",
+      "updated_at": "2026-12-26T20:30:53.999405+00:00",
+      "item_cancellation_version": 0,
+      "customer_name": "QA Customer",
+      "customer_email": "7cfb46d485a8c41756decc4ac9104420.customer@email.invalid",
+      "items": [
+       {
+        "id": 11,
+        "order_id": 10,
+        "quantity": 1,
+        "image_url": "/images/prod-dog-dry-food.jpg",
+        "variant_id": 997,
+        "product_name": "qa-product-1798316756",
+        "cancellations": [],
+        "variant_label": "1kg",
+        "line_total_inr": 299.0,
+        "unit_price_inr": 299.0,
+        "shop_listing_id": 1555,
+        "cancelled_quantity": 0,
+        "remaining_quantity": 1,
+        "remaining_line_total_inr": 299.0
+       },
+       {
+        "id": 12,
+        "order_id": 10,
+        "quantity": 2,
+        "image_url": "/images/prod-dog-dry-food.jpg",
+        "variant_id": 995,
+        "product_name": "qa-test-product-e2e Dog Kibble (edited)",
+        "cancellations": [],
+        "variant_label": "1 kg",
+        "line_total_inr": 1598.0,
+        "unit_price_inr": 799.0,
+        "shop_listing_id": 1556,
+        "cancelled_quantity": 0,
+        "remaining_quantity": 2,
+        "remaining_line_total_inr": 1598.0
+       }
+      ]
+     }
+    ],
+    "total": 1,
+    "counts": {
+     "placed": 1
+    },
+    "page": 1,
+    "page_size": 10
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status->confirmed",
+   "method": "PATCH",
+   "path": "/api/shop/orders/10/status",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "status": "confirmed"
+   },
+   "resp": {
+    "order": {
+     "id": 10,
+     "order_number": "PB-2026-8606",
+     "customer_id": 40,
+     "shop_id": 12,
+     "status": "confirmed",
+     "payment_method": "COD",
+     "subtotal_inr": 1897.0,
+     "delivery_charge_inr": 0.0,
+     "total_inr": 1897.0,
+     "distance_km": 0.0,
+     "delivery_address": "42 QA Lane",
+     "delivery_locality": "QA Nagar",
+     "delivery_pincode": "625020",
+     "customer_phone": "+910000000002",
+     "notes": "qa order",
+     "created_at": "2026-12-26T20:30:53.999405+00:00",
+     "updated_at": "2026-12-26T20:30:55.005147+00:00",
+     "item_cancellation_version": 0
+    }
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status->accepted",
+   "method": "PATCH",
+   "path": "/api/shop/orders/10/status",
+   "status": 400,
+   "ok": false,
+   "note": "{\"detail\":\"Invalid order status\"}",
+   "req": {
+    "status": "accepted"
+   },
+   "resp": {
+    "detail": "Invalid order status"
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status->packed",
+   "method": "PATCH",
+   "path": "/api/shop/orders/10/status",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "status": "packed"
+   },
+   "resp": {
+    "order": {
+     "id": 10,
+     "order_number": "PB-2026-8606",
+     "customer_id": 40,
+     "shop_id": 12,
+     "status": "packed",
+     "payment_method": "COD",
+     "subtotal_inr": 1897.0,
+     "delivery_charge_inr": 0.0,
+     "total_inr": 1897.0,
+     "distance_km": 0.0,
+     "delivery_address": "42 QA Lane",
+     "delivery_locality": "QA Nagar",
+     "delivery_pincode": "625020",
+     "customer_phone": "+910000000002",
+     "notes": "qa order",
+     "created_at": "2026-12-26T20:30:53.999405+00:00",
+     "updated_at": "2026-12-26T20:30:55.412844+00:00",
+     "item_cancellation_version": 0
+    }
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "cancel-unavailable-item",
+   "method": "POST",
+   "path": "/api/shop/orders/10/items/11/cancel-unavailable",
+   "status": 422,
+   "ok": false,
+   "note": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"quantity\"],\"msg\":\"Field required\",\"input\":{\"reason\":\"qa item unavailable\"}},{\"type\":\"missing\",\"loc\":[\"body\",\"expected_item_cancellation_version\"],\"msg\":\"Field required\",\"input\":{\"reason\":\"qa item unavailable\"}}]}",
+   "req": {
+    "reason": "qa item unavailable"
+   },
+   "resp": {
+    "detail": [
+     {
+      "type": "missing",
+      "loc": [
+       "body",
+       "quantity"
+      ],
+      "msg": "Field required",
+      "input": {
+       "reason": "qa item unavailable"
+      }
+     },
+     {
+      "type": "missing",
+      "loc": [
+       "body",
+       "expected_item_cancellation_version"
+      ],
+      "msg": "Field required",
+      "input": {
+       "reason": "qa item unavailable"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status->out_for_delivery",
+   "method": "PATCH",
+   "path": "/api/shop/orders/10/status",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "status": "out_for_delivery"
+   },
+   "resp": {
+    "order": {
+     "id": 10,
+     "order_number": "PB-2026-8606",
+     "customer_id": 40,
+     "shop_id": 12,
+     "status": "out_for_delivery",
+     "payment_method": "COD",
+     "subtotal_inr": 1897.0,
+     "delivery_charge_inr": 0.0,
+     "total_inr": 1897.0,
+     "distance_km": 0.0,
+     "delivery_address": "42 QA Lane",
+     "delivery_locality": "QA Nagar",
+     "delivery_pincode": "625020",
+     "customer_phone": "+910000000002",
+     "notes": "qa order",
+     "created_at": "2026-12-26T20:30:53.999405+00:00",
+     "updated_at": "2026-12-26T20:30:55.847128+00:00",
+     "item_cancellation_version": 0
+    }
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status->delivered",
+   "method": "PATCH",
+   "path": "/api/shop/orders/10/status",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "status": "delivered"
+   },
+   "resp": {
+    "order": {
+     "id": 10,
+     "order_number": "PB-2026-8606",
+     "customer_id": 40,
+     "shop_id": 12,
+     "status": "delivered",
+     "payment_method": "COD",
+     "subtotal_inr": 1897.0,
+     "delivery_charge_inr": 0.0,
+     "total_inr": 1897.0,
+     "distance_km": 0.0,
+     "delivery_address": "42 QA Lane",
+     "delivery_locality": "QA Nagar",
+     "delivery_pincode": "625020",
+     "customer_phone": "+910000000002",
+     "notes": "qa order",
+     "created_at": "2026-12-26T20:30:53.999405+00:00",
+     "updated_at": "2026-12-26T20:30:56.159100+00:00",
+     "item_cancellation_version": 0
+    }
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "invalid-transition-back",
+   "method": "PATCH",
+   "path": "/api/shop/orders/10/status",
+   "status": 409,
+   "ok": true,
+   "note": "want 4xx got 409: {\"detail\":\"Order cannot move to that status\"}",
+   "req": null,
+   "resp": {
+    "detail": "Order cannot move to that status"
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "shop-list-final",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "orders": [
+     {
+      "id": 10,
+      "order_number": "PB-2026-8606",
+      "customer_id": 40,
+      "shop_id": 12,
+      "status": "delivered",
+      "payment_method": "COD",
+      "subtotal_inr": 1897.0,
+      "delivery_charge_inr": 0.0,
+      "total_inr": 1897.0,
+      "distance_km": 0.0,
+      "delivery_address": "42 QA Lane",
+      "delivery_locality": "QA Nagar",
+      "delivery_pincode": "625020",
+      "customer_phone": "+910000000002",
+      "notes": "qa order",
+      "created_at": "2026-12-26T20:30:53.999405+00:00",
+      "updated_at": "2026-12-26T20:30:56.159100+00:00",
+      "item_cancellation_version": 0,
+      "customer_name": "QA Customer",
+      "customer_email": "7cfb46d485a8c41756decc4ac9104420.customer@email.invalid",
+      "items": [
+       {
+        "id": 11,
+        "order_id": 10,
+        "quantity": 1,
+        "image_url": "/images/prod-dog-dry-food.jpg",
+        "variant_id": 997,
+        "product_name": "qa-product-1798316756",
+        "cancellations": [],
+        "variant_label": "1kg",
+        "line_total_inr": 299.0,
+        "unit_price_inr": 299.0,
+        "shop_listing_id": 1555,
+        "cancelled_quantity": 0,
+        "remaining_quantity": 1,
+        "remaining_line_total_inr": 299.0
+       },
+       {
+        "id": 12,
+        "order_id": 10,
+        "quantity": 2,
+        "image_url": "/images/prod-dog-dry-food.jpg",
+        "variant_id": 995,
+        "product_name": "qa-test-product-e2e Dog Kibble (edited)",
+        "cancellations": [],
+        "variant_label": "1 kg",
+        "line_total_inr": 1598.0,
+        "unit_price_inr": 799.0,
+        "shop_listing_id": 1556,
+        "cancelled_quantity": 0,
+        "remaining_quantity": 2,
+        "remaining_line_total_inr": 1598.0
+       }
+      ]
+     }
+    ],
+    "total": 1,
+    "counts": {
+     "delivered": 1
+    },
+    "page": 1,
+    "page_size": 10
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "patch-pet",
+   "method": "PATCH",
+   "path": "/api/shop/pets/11",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "price_inr": 11500
+   },
+   "resp": {
+    "listing": {
+     "id": 11,
+     "shop_id": 12,
+     "pet_type_id": 1,
+     "breed_id": 1,
+     "slug": "labrador-retriever-qa-pup-1798316756",
+     "pet_name": "qa-pup-1798316756",
+     "age_months": 3.0,
+     "date_of_birth": null,
+     "gender": "Male",
+     "color": "Brown",
+     "description": "QA pet listing updated",
+     "price_inr": 11500.0,
+     "price_type": "fixed",
+     "availability_status": "available",
+     "approval_status": "approved",
+     "admin_review_notes": "",
+     "vaccination_details": "",
+     "deworming_details": "",
+     "vet_exam_details": "",
+     "health_certificate_url": "",
+     "health_verified_by_platform": false,
+     "mother_name": "",
+     "mother_description": "",
+     "father_name": "",
+     "father_description": "",
+     "show_shop_phone": true,
+     "whatsapp_number": "+919998316756",
+     "views_count": 0,
+     "created_at": "2026-12-26T20:30:27.375926+00:00",
+     "updated_at": "2026-12-26T20:30:57.073766+00:00",
+     "sold_at": null,
+     "reviewed_at": null
+    }
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "media-upload",
+   "method": "POST",
+   "path": "/api/shop/pets/11/media",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "media": {
+     "id": 21,
+     "listing_id": 11,
+     "media_category": "PET_PHOTO",
+     "media_type": "image",
+     "url": "https://cgfnodsvvgctttwhveiq.supabase.co/storage/v1/object/public/pet-discovery-media/shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+     "thumbnail_url": "https://cgfnodsvvgctttwhveiq.supabase.co/storage/v1/object/public/pet-discovery-media/shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+     "storage_path": "shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+     "is_primary": false,
+     "display_order": 0,
+     "created_at": "2026-12-26T20:30:57.364734+00:00"
+    }
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "list-pets",
+   "method": "GET",
+   "path": "/api/shop/pets",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "listings": [
+     {
+      "id": 11,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "breed_id": 1,
+      "slug": "labrador-retriever-qa-pup-1798316756",
+      "pet_name": "qa-pup-1798316756",
+      "age_months": 3.0,
+      "date_of_birth": null,
+      "gender": "Male",
+      "color": "Brown",
+      "description": "QA pet listing updated",
+      "price_inr": 11500.0,
+      "price_type": "fixed",
+      "availability_status": "available",
+      "approval_status": "approved",
+      "admin_review_notes": "",
+      "vaccination_details": "",
+      "deworming_details": "",
+      "vet_exam_details": "",
+      "health_certificate_url": "",
+      "health_verified_by_platform": false,
+      "mother_name": "",
+      "mother_description": "",
+      "father_name": "",
+      "father_description": "",
+      "show_shop_phone": true,
+      "whatsapp_number": "+919998316756",
+      "views_count": 0,
+      "created_at": "2026-12-26T20:30:27.375926+00:00",
+      "updated_at": "2026-12-26T20:30:57.073766+00:00",
+      "sold_at": null,
+      "reviewed_at": null,
+      "breed_name": "Labrador Retriever",
+      "species_name": "Dogs",
+      "species_slug": "dogs",
+      "default_pet_image": "/images/pet-dog.jpg",
+      "shop_name": "qa-pet-store-1798316756",
+      "shop_locality": "QA Nagar",
+      "shop_phone": "+919998316756",
+      "favorites_count": 0,
+      "enquiries_count": 0,
+      "computed_age_months": 3.0,
+      "age_label": "3 mos",
+      "main_video": null,
+      "thumbnail_url": "https://cgfnodsvvgctttwhveiq.supabase.co/storage/v1/object/public/pet-discovery-media/shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+      "media": [
+       {
+        "id": 21,
+        "listing_id": 11,
+        "media_category": "PET_PHOTO",
+        "media_type": "image",
+        "url": "https://cgfnodsvvgctttwhveiq.supabase.co/storage/v1/object/public/pet-discovery-media/shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+        "thumbnail_url": "https://cgfnodsvvgctttwhveiq.supabase.co/storage/v1/object/public/pet-discovery-media/shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+        "storage_path": "shop-12/listing-11/00f5a70fd37a-qa-photo.jpg",
+        "is_primary": false,
+        "display_order": 0,
+        "created_at": "2026-12-26T20:30:57.364734+00:00"
+       }
+      ]
+     },
+     {
+      "id": 9,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "breed_id": 38,
+      "slug": "qa-test-breed-e2e-qa-pet-listing-e2e",
+      "pet_name": "qa-pet-listing-e2e",
+      "age_months": 4.0,
+      "date_of_birth": null,
+      "gender": "Female",
+      "color": "Brown",
+      "description": "QA pet listing for admin review validation",
+      "price_inr": 5000.0,
+      "price_type": "fixed",
+      "availability_status": "available",
+      "approval_status": "published",
+      "admin_review_notes": "QA done - restored",
+      "vaccination_details": "QA vaccinated",
+      "deworming_details": "",
+      "vet_exam_details": "",
+      "health_certificate_url": "",
+      "health_verified_by_platform": true,
+      "mother_name": "",
+      "mother_description": "",
+      "father_name": "",
+      "father_description": "",
+      "show_shop_phone": true,
+      "whatsapp_number": "+919998316756",
+      "views_count": 0,
+      "created_at": "2026-12-26T20:28:21.909827+00:00",
+      "updated_at": "2026-12-26T20:29:26.888070+00:00",
+      "sold_at": null,
+      "reviewed_at": null,
+      "breed_name": "qa-test-breed-e2e",
+      "species_name": "Dogs",
+      "species_slug": "dogs",
+      "default_pet_image": "/images/pet-dog.jpg",
+      "shop_name": "qa-pet-store-1798316756",
+      "shop_locality": "QA Nagar",
+      "shop_phone": "+919998316756",
+      "favorites_count": 0,
+      "enquiries_count": 0,
+      "computed_age_months": 4.0,
+      "age_label": "4 mos",
+      "main_video": null,
+      "thumbnail_url": "/images/pet-dog.jpg",
+      "media": []
+     }
+    ],
+    "stats": {
+     "total": 2,
+     "available": 2,
+     "reserved": 0,
+     "sold": 0,
+     "pending_approval": 0,
+     "rejected": 0,
+     "total_favorites": 0,
+     "total_views": 0
+    },
+    "enquiries": [],
+    "breed_requests": [
+     {
+      "id": 3,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "proposed_name": "qa-breedreq-reject-test",
+      "normalized_name": "qa-breedreq-reject-test",
+      "description": "QA breed request to reject",
+      "reference_image_url": "",
+      "reason": "not in catalog",
+      "status": "rejected",
+      "admin_notes": "QA reject - test data",
+      "created_breed_id": null,
+      "created_at": "2026-12-26T20:29:34.665492+00:00",
+      "updated_at": "2026-12-26T20:29:40.154182+00:00",
+      "species_name": "Dogs"
+     },
+     {
+      "id": 1,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "proposed_name": "qa-breed-1798316756",
+      "normalized_name": "qa-breed-1798316756",
+      "description": "QA breed request",
+      "reference_image_url": "",
+      "reason": "not in catalog",
+      "status": "approved",
+      "admin_notes": "QA approve",
+      "created_breed_id": 41,
+      "created_at": "2026-12-26T20:26:05.463293+00:00",
+      "updated_at": "2026-12-26T20:29:39.799780+00:00",
+      "species_name": "Dogs"
+     }
+    ]
+   }
+  }
+ ]
+}

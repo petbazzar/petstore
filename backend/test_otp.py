@@ -113,6 +113,21 @@ class OtpTests(unittest.TestCase):
         self.assertEqual(cur.execute.call_args.args[1], (True, row["id"]))
         conn.commit.assert_called_once()
 
+    def test_universal_code_verifies_test_destination_challenge(self):
+        row = self.challenge(phone="+910000000001", destination="test1@uyimo.test",
+                             code_hash=otp.otp_digest("challenge-12345678901234567890", otp.TEST_OTP))
+        db, _, _ = self.database([row])
+        with patch.object(otp, "get_db", db), patch.object(otp, "OTP_TEST_ENABLED", True), \
+             patch.object(otp, "OTP_TEST_UNIVERSAL_CODE", "091295"):
+            self.assertEqual(otp.consume_otp(row["id"], "091295", "customer")["destination"], "test1@uyimo.test")
+
+    def test_universal_code_not_accepted_when_unset(self):
+        row = self.challenge(code_hash=otp.otp_digest("challenge-12345678901234567890", "654321"))
+        db, _, _ = self.database([row])
+        with patch.object(otp, "get_db", db), patch.object(otp, "OTP_TEST_UNIVERSAL_CODE", ""):
+            with self.assertRaises(HTTPException):
+                otp.consume_otp(row["id"], "091295", "customer")
+
     def test_legacy_challenge_without_destination_uses_phone(self):
         row = self.challenge(destination=None)
         db, _, _ = self.database([row])

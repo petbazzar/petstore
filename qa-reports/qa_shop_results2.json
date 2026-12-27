@@ -1,0 +1,248 @@
+{
+ "results": [
+  {
+   "flow": "auth",
+   "step": "shop-relogin-request",
+   "method": "POST",
+   "path": "/api/auth/otp/request",
+   "status": 429,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": "Please wait 60 seconds before requesting another OTP"
+   }
+  },
+  {
+   "flow": "auth",
+   "step": "shop-relogin-verify",
+   "method": "POST",
+   "path": "/api/auth/otp/verify",
+   "status": 422,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": [
+     {
+      "type": "string_type",
+      "loc": [
+       "body",
+       "challenge_id"
+      ],
+      "msg": "Input should be a valid string",
+      "input": null
+     }
+    ]
+   }
+  },
+  {
+   "flow": "auth",
+   "step": "cust-request",
+   "method": "POST",
+   "path": "/api/auth/otp/request",
+   "status": 429,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": "Too many OTP requests. Try again in an hour"
+   }
+  },
+  {
+   "flow": "auth",
+   "step": "cust-verify",
+   "method": "POST",
+   "path": "/api/auth/otp/verify",
+   "status": 422,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": [
+     {
+      "type": "string_type",
+      "loc": [
+       "body",
+       "challenge_id"
+      ],
+      "msg": "Input should be a valid string",
+      "input": null
+     }
+    ]
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "listings-prefetch",
+   "method": "GET",
+   "path": "/api/shop/listings",
+   "status": 401,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "negative",
+   "step": "customer-on-shop-dashboard",
+   "method": "GET",
+   "path": "/api/shop/dashboard",
+   "status": 401,
+   "ok": false,
+   "note": "expected 403, got 401: {\"detail\":\"Authentication required\"}",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "negative",
+   "step": "customer-on-shop-orders",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 401,
+   "ok": false,
+   "note": "expected 403, got 401: {\"detail\":\"Authentication required\"}",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "negative",
+   "step": "anon-shop-orders",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 401,
+   "ok": true,
+   "note": "expected 401 got 401",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "shop-list",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 401,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status-flow",
+   "method": "-",
+   "path": "-",
+   "status": null,
+   "ok": false,
+   "note": "no order placed",
+   "req": null,
+   "resp": ""
+  },
+  {
+   "flow": "delivery",
+   "step": "put-config-radius",
+   "method": "PUT",
+   "path": "/api/shop/delivery-config",
+   "status": 401,
+   "ok": false,
+   "note": "{\"detail\":\"Authentication required\"}",
+   "req": {
+    "delivery_enabled": true,
+    "delivery_mode": "radius",
+    "min_order_inr": 99,
+    "default_eta_label": "Same day",
+    "serviceable_pincodes": [
+     "625020",
+     "625001"
+    ],
+    "excluded_pincodes": []
+   },
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "delivery",
+   "step": "put-config-both",
+   "method": "PUT",
+   "path": "/api/shop/delivery-config",
+   "status": 401,
+   "ok": false,
+   "note": "{\"detail\":\"Authentication required\"}",
+   "req": {
+    "delivery_enabled": true,
+    "delivery_mode": "both",
+    "min_order_inr": 99,
+    "default_eta_label": "Same day",
+    "serviceable_pincodes": [
+     "625020",
+     "625001"
+    ],
+    "excluded_pincodes": []
+   },
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "delivery",
+   "step": "get-config-after",
+   "method": "GET",
+   "path": "/api/shop/delivery-config",
+   "status": 401,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "create-pet",
+   "method": "POST",
+   "path": "/api/shop/pets",
+   "status": 401,
+   "ok": false,
+   "note": "{\"detail\":\"Authentication required\"}",
+   "req": {
+    "pet_type_id": 1,
+    "breed_id": 1,
+    "pet_name": "qa-pup-1798316756",
+    "age_months": 3,
+    "gender": "Male",
+    "color": "Brown",
+    "description": "QA pet listing",
+    "price_inr": 12000,
+    "price_type": "fixed",
+    "submit_for_approval": false
+   },
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "list-pets",
+   "method": "GET",
+   "path": "/api/shop/pets",
+   "status": 401,
+   "ok": false,
+   "note": "",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  }
+ ]
+}

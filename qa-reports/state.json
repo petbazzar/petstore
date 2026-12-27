@@ -1,0 +1,46 @@
+{
+ "shop_tok": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzOSIsImVtYWlsIjoiNDdhMGI0YTk5ZWU5NzNmNjBjYmYzYjdmOTNmMWM0NzUuc2hvcF9vd25lckBlbWFpbC5pbnZhbGlkIiwicm9sZSI6InNob3Bfb3duZXIiLCJmdWxsX25hbWUiOiJRQSBTaG9wIDEzYmI1OCIsImV4cCI6MTc5ODU3NjE0M30.jRcCJn2ruSXzUl4Agmka-bz3Hj9f46Zpl2uR-CypMCM",
+ "cust_tok": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzNiIsImVtYWlsIjoiNjczMjg2NDMwOTkxN2FiZmRhOTZhMmVkY2ZkYjdmNjQuY3VzdG9tZXJAZW1haWwuaW52YWxpZCIsInJvbGUiOiJjdXN0b21lciIsImZ1bGxfbmFtZSI6IlFBIEN1c3RvbWVyIiwiZXhwIjoxNzk4MzYwMTMyfQ.c643KDH_BDcuX91nxy1VsS97Uy0T99aq0hhaJqTcNGc",
+ "shop_id": 13,
+ "l1": 1552,
+ "l2": 1553,
+ "order_id": 9,
+ "order_items": [
+  {
+   "id": 9,
+   "order_id": 9,
+   "quantity": 2,
+   "image_url": "/images/prod-dog-food.jpg",
+   "variant_id": 798,
+   "product_name": "Acana Classics Wild Coast Fish & Oats Dry Dog Food",
+   "cancellations": [],
+   "variant_label": "340 g",
+   "line_total_inr": 1000.0,
+   "unit_price_inr": 500.0,
+   "shop_listing_id": 1552,
+   "cancelled_quantity": 0,
+   "remaining_quantity": 2,
+   "remaining_line_total_inr": 1000.0
+  },
+  {
+   "id": 10,
+   "order_id": 9,
+   "quantity": 1,
+   "image_url": "/images/prod-dog-food.jpg",
+   "variant_id": 800,
+   "product_name": "Acana Classics Wild Coast Fish & Oats Dry Dog Food",
+   "cancellations": [],
+   "variant_label": "6 kg",
+   "line_total_inr": 501.0,
+   "unit_price_inr": 501.0,
+   "shop_listing_id": 1553,
+   "cancelled_quantity": 0,
+   "remaining_quantity": 1,
+   "remaining_line_total_inr": 501.0
+  }
+ ],
+ "pet_type_id": 1,
+ "breed_id": 6,
+ "pet_id": 10,
+ "enquiry_id": 2
+}

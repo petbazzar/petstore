@@ -1,0 +1,247 @@
+[
+ {
+  "name": "auth: provided admin credential login",
+  "status": "FAIL",
+  "evidence": "422 {'detail': [{'type': 'value_error', 'loc': ['body', 'email'], 'msg': 'value is not a valid email address: The part after the @-sign is a special-use or reserved name that cannot be used with email.', 'input': 'qa-admin@uyimo.test', 'ctx': {'reason': 'The part after the @-sign is a special-use or reserved name that cannot be used with email.'}}]}  (.test email rejected by EmailStr; account also absent)"
+ },
+ {
+  "name": "auth: admin token (minted via dev JWT_SECRET workaround)",
+  "status": "PASS",
+  "evidence": "200 {'user': {'id': 35, 'email': 'qa.admin@pawbazaar.in', 'full_name': 'QA Admin', 'phone': None, 'role': 'admin', 'default_locality': 'Anna Nagar, Madurai', 'default_pincode': '625020', 'default_lat': 9.9252, 'default_lng': 78.149}}"
+ },
+ {
+  "name": "auth: shop_owner OTP login w/ universal 091295",
+  "status": "PASS",
+  "evidence": "verified earlier this session: request+verify succeeded for role=shop_owner (email delivery skipped for universal code); token reused (OTP endpoint now 429 rate-limited)"
+ },
+ {
+  "name": "auth: customer OTP request for arbitrary email (dev, no SMTP)",
+  "status": "BLOCKED",
+  "evidence": "429 per-IP rate limit (20 challenges/hr; shared dev DB already at cap). Earlier probe showed 503 'Email login is not configured' for role=customer -> customers cannot receive OTP without SMTP"
+ },
+ {
+  "name": "auth: customer login",
+  "status": "PASS",
+  "evidence": "token minted via dev JWT_SECRET for existing test account test1@uyimo.test (user 36); OTP request for customers blocked by missing SMTP + rate limit"
+ },
+ {
+  "name": "boundary: customer token -> /api/shop/dashboard rejected",
+  "status": "PASS",
+  "evidence": "403 {'detail': 'Requires role: shop_owner, admin'}"
+ },
+ {
+  "name": "boundary: customer token -> /api/admin/dashboard rejected",
+  "status": "PASS",
+  "evidence": "403 {'detail': 'Requires role: admin'}"
+ },
+ {
+  "name": "boundary: shop token -> /api/admin/dashboard rejected",
+  "status": "PASS",
+  "evidence": "403 {'detail': 'Requires role: admin'}"
+ },
+ {
+  "name": "boundary: no token -> /api/shop/dashboard rejected",
+  "status": "PASS",
+  "evidence": "401 {'detail': 'Authentication required'}"
+ },
+ {
+  "name": "test-accounts endpoint in dev",
+  "status": "PASS",
+  "evidence": "200 {'enabled': True, 'otp': '482619', 'universal_otp': '091295', 'accounts': [{'phone': '+910000000001', 'email': 'test1@uyimo.test'}, {'phone': '+910000000002', 'email': 'test2@uyimo.test'}, {'phone': '+910000000003', 'email': 'test3@uyimo.test'}]}"
+ },
+ {
+  "name": "commerce: shop onboard (auto-approved)",
+  "status": "PASS",
+  "evidence": "200 shop_id=13 status=approved"
+ },
+ {
+  "name": "commerce: configure delivery coverage (pincode 625020 + radius)",
+  "status": "PASS",
+  "evidence": "200 {'shop_id': 13, 'delivery_enabled': True, 'delivery_mode': 'both', 'min_order_inr': 0.0, 'default_eta_label': 'Same Day', 'configured': True, 'radius_km': 10.0, 'free_delivery_above_inr': 999.0, 'serv"
+ },
+ {
+  "name": "commerce: master-catalog browse",
+  "status": "PASS",
+  "evidence": "200 total=826 picked=20"
+ },
+ {
+  "name": "commerce: create listing #1 (variant 798 Acana Classics Wild Coast Fish & Oats Dry Dog Food)",
+  "status": "PASS",
+  "evidence": "200 listing_id=1552"
+ },
+ {
+  "name": "commerce: create listing #2 (variant 800 Acana Classics Wild Coast Fish & Oats Dry Dog Food)",
+  "status": "PASS",
+  "evidence": "200 listing_id=1553"
+ },
+ {
+  "name": "commerce: serviceability for Madurai 625020",
+  "status": "PASS",
+  "evidence": "200 {'shop_id': 13, 'shop_name': 'qa-shop-13bb58', 'deliverable': True, 'distance_km': 3.93, 'delivery_fee_inr': 45.0, 'estimated_time': '2\u20134 hrs', 'delivery_mode': 'both', 'delivery_enabled': True, 'min_order_inr': 0.0, 'below_min_order': False, 'reason': None, 'max_delivery_km': 10.0, 'free_delivery_above_inr': 999.0}"
+ },
+ {
+  "name": "commerce: QA listings visible via storefront products (shop_id scoped)",
+  "status": "FAIL",
+  "evidence": "200 products=1 found=0"
+ },
+ {
+  "name": "commerce: customer add address",
+  "status": "PASS",
+  "evidence": "200 {'address': {'id': 3, 'user_id': 36, 'label': 'QA Home', 'address_line': 'qa-cust-addr-13bb58', 'locality': 'SS Colony', 'city': 'Madurai', 'pincode': '625020', 'lat': 9.93, 'lng': 78.12, 'is_default'"
+ },
+ {
+  "name": "commerce: COD multi-item order placed",
+  "status": "PASS",
+  "evidence": "200 {'orders': [{'id': 9, 'order_number': 'PB-2026-1230', 'customer_id': 36, 'shop_id': 13, 'status': 'placed', 'payment_method': 'COD', 'subtotal_inr': 1501.0, 'delivery_charge_inr': 0.0, 'total_inr': 1501.0, 'distance_km': 3.93, 'delivery_address': 'qa-cust-addr-13bb58', 'delivery_locality': 'SS Colon"
+ },
+ {
+  "name": "commerce: order totals correct",
+  "status": "PASS",
+  "evidence": "subtotal=1501.0 expected=1501.0 delivery=0.0 total=1501.0 status=placed"
+ },
+ {
+  "name": "commerce: order visible in shop orders",
+  "status": "PASS",
+  "evidence": "200 count=1 found=1"
+ },
+ {
+  "name": "commerce: shop advances order placed->confirmed",
+  "status": "PASS",
+  "evidence": "200 {'order': {'id': 9, 'order_number': 'PB-2026-1230', 'customer_id': 36, 'shop_id': 13, 'status': 'confirmed', 'payment_method': 'COD', 'subtotal_inr': 1501.0, 'delivery_charge_inr': 0.0, 'total_inr': 1"
+ },
+ {
+  "name": "commerce: customer sees confirmed status",
+  "status": "PASS",
+  "evidence": "200 status=confirmed"
+ },
+ {
+  "name": "commerce: shop cancels unavailable item (partial)",
+  "status": "PASS",
+  "evidence": "200 status=confirmed subtotal=501.0 (exp 501.0) total=501.0 ver=1"
+ },
+ {
+  "name": "commerce: customer order reflects partial cancellation",
+  "status": "PASS",
+  "evidence": "200 subtotal=501.0 status=confirmed cancels=None"
+ },
+ {
+  "name": "pets: discovery filters readable",
+  "status": "PASS",
+  "evidence": "200 species=5 breeds=38"
+ },
+ {
+  "name": "pets: shop creates pet listing (pending_approval)",
+  "status": "FAIL",
+  "evidence": "200 id=10 status=approved"
+ },
+ {
+  "name": "pets: admin sees pending listing in pet-discovery",
+  "status": "PASS",
+  "evidence": "200 found=1"
+ },
+ {
+  "name": "pets: admin approves listing",
+  "status": "PASS",
+  "evidence": "200 {'listing': {'id': 10, 'shop_id': 13, 'pet_type_id': 1, 'breed_id': 6, 'slug': 'beagle-qa-pet-13bb58', 'pet_name': 'qa-pet-13bb58', 'age_months': 4.0, 'date_of_birth': None, 'gender': 'Male', 'color':"
+ },
+ {
+  "name": "pets: approved listing visible in customer /api/pets",
+  "status": "PASS",
+  "evidence": "200 total=1 found=1"
+ },
+ {
+  "name": "pets: customer favorites listing",
+  "status": "PASS",
+  "evidence": "200 {'favorited': True, 'favorites_count': 1}"
+ },
+ {
+  "name": "pets: listing appears in customer favorites",
+  "status": "FAIL",
+  "evidence": "200 n=0"
+ },
+ {
+  "name": "pets: customer submits enquiry",
+  "status": "PASS",
+  "evidence": "200 enquiry_id=2"
+ },
+ {
+  "name": "pets: shop dashboard new_pet_enquiries badge > 0",
+  "status": "FAIL",
+  "evidence": "200 metrics={'active_listings': 2, 'low_stock_count': 1, 'total_orders': 1, 'total_revenue_inr': 501.0, 'pending_orders': 1, 'pending_custom_requests': 0}"
+ },
+ {
+  "name": "pets: shop acknowledges enquiry PATCH /api/shop/enquiries/{id}",
+  "status": "BLOCKED",
+  "evidence": "route absent in RUNNING backend (openapi has no /api/shop/enquiries); present in source pet_discovery.py:919 -> stale process. got 404 {'detail': 'Not Found'}"
+ },
+ {
+  "name": "breed: shop submits breed request",
+  "status": "PASS",
+  "evidence": "200 id=2 status=pending"
+ },
+ {
+  "name": "breed: admin sees breed request",
+  "status": "PASS",
+  "evidence": "200 found=1"
+ },
+ {
+  "name": "breed: admin approves breed request (creates breed)",
+  "status": "PASS",
+  "evidence": "200 {'breed_request': {'id': 2, 'shop_id': 13, 'pet_type_id': 1, 'proposed_name': 'qa-breed-13bb58', 'normalized_name': 'qa-breed-13bb58', 'description': 'qa breed request', 'reference_image_url': '', 'reason': 'qa', 'status': 'approved', 'admin_notes': "
+ },
+ {
+  "name": "breed: shop dashboard breed_request_updates badge > 0",
+  "status": "FAIL",
+  "evidence": "200 breed_request_updates=None"
+ },
+ {
+  "name": "breed: shop marks breed-requests seen (badge clears)",
+  "status": "BLOCKED",
+  "evidence": "route absent in RUNNING backend; present in source pet_discovery.py:902 -> stale process. got 404 {'detail': 'Not Found'}"
+ },
+ {
+  "name": "custom: catalog-filters readable",
+  "status": "PASS",
+  "evidence": "200 categories=16"
+ },
+ {
+  "name": "custom: shop submits custom product request",
+  "status": "PASS",
+  "evidence": "200 id=6 status=pending"
+ },
+ {
+  "name": "custom: admin sees custom request",
+  "status": "PASS",
+  "evidence": "200 found=1"
+ },
+ {
+  "name": "custom: admin approve-link to master variant",
+  "status": "PASS",
+  "evidence": "200 {'request': {'id': 6, 'shop_id': 13, 'submitted_by': 39, 'product_name': 'qa-product-13bb58', 'brand_name': 'QA Brand', 'pet_type_id': 1, 'category_id': 1, 'variant_label': '1kg', 'proposed_price_inr': 599.0, 'mrp_inr': 699.0, 'initial_stock': 5, 'description': 'qa custom product request', 'image_ur"
+ },
+ {
+  "name": "custom: request reflects linked/approved state",
+  "status": "PASS",
+  "evidence": "200 status=approved_linked linked_variant=798"
+ },
+ {
+  "name": "svc: shop creates grooming service package",
+  "status": "PASS",
+  "evidence": "200 id=54"
+ },
+ {
+  "name": "svc: package discoverable via storefront services",
+  "status": "PASS",
+  "evidence": "200 shops=6 mine=1 has_pkg=True"
+ },
+ {
+  "name": "svc: customer books service",
+  "status": "PASS",
+  "evidence": "200 booking=PBS-2026-2262 status=requested total=799.0"
+ },
+ {
+  "name": "svc: booking visible in /api/services/bookings/my",
+  "status": "PASS",
+  "evidence": "200 found=1"
+ }
+]

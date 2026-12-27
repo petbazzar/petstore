@@ -83,10 +83,11 @@ function mount(page, { locality = { name: "Anna Nagar", lat: 9.93, lng: 78.15 },
       fetch,
       AbortController,
       URLSearchParams,
+      crypto: require("node:crypto").webcrypto,
       IntersectionObserver,
       process: { env: {} },
       window: { addEventListener() {}, removeEventListener() {} },
-      localStorage: { getItem: () => null },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
       sessionStorage: { getItem: () => petState && JSON.stringify(petState), setItem() {} },
     });
     modules.set(name, exports);

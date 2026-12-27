@@ -287,6 +287,7 @@ def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(Non
                 new_view = cur.fetchone() is not None
             if new_view:
                 cur.execute("UPDATE pet_listings SET views_count = views_count + 1 WHERE id = %s", (listing_id,))
+                row["views_count"] = (row["views_count"] or 0) + 1
             conn.commit()
 
             pet = _attach_media_and_age(cur, [row], hide_private_phone=True)[0]
@@ -345,7 +346,7 @@ class PetEnquiryCreate(BaseModel):
 
 
 @router.post("/pets/{listing_id}/enquiries")
-def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate):
+def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate, user: Optional[dict] = Depends(get_optional_user)):
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -360,13 +361,14 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate):
 
             cur.execute(
                 """
-                INSERT INTO pet_enquiries (listing_id, shop_id, customer_name, customer_phone, customer_email, message)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                INSERT INTO pet_enquiries (listing_id, shop_id, customer_user_id, customer_name, customer_phone, customer_email, message)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
                 (
                     listing_id,
                     pl["shop_id"],
+                    user["id"] if user else None,
                     body.customer_name.strip(),
                     body.customer_phone.strip(),
                     body.customer_email.strip(),
@@ -1017,7 +1019,7 @@ def admin_create_breed(body: AdminBreedCreate, user: dict = Depends(require_role
                 """
                 INSERT INTO breeds (pet_type_id, name, normalized_name, slug, description, origin, size_category)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (pet_type_id, normalized_name) DO UPDATE SET is_active = TRUE, description = EXCLUDED.description
+                ON CONFLICT (pet_type_id, normalized_name) DO UPDATE SET is_active = TRUE, description = COALESCE(NULLIF(EXCLUDED.description, ''), breeds.description)
                 RETURNING *
                 """,
                 (body.pet_type_id, body.name.strip(), norm, bslug, body.description.strip(), body.origin.strip(), body.size_category.strip()),

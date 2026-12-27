@@ -1,0 +1,473 @@
+{
+ "results": [
+  {
+   "flow": "negative",
+   "step": "customer-on-shop-dashboard",
+   "method": "GET",
+   "path": "/api/shop/dashboard",
+   "status": 403,
+   "ok": true,
+   "note": "want 403: {\"detail\":\"Requires role: shop_owner, admin\"}",
+   "req": null,
+   "resp": {
+    "detail": "Requires role: shop_owner, admin"
+   }
+  },
+  {
+   "flow": "negative",
+   "step": "customer-on-shop-orders",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 403,
+   "ok": true,
+   "note": "want 403: {\"detail\":\"Requires role: shop_owner, admin\"}",
+   "req": null,
+   "resp": {
+    "detail": "Requires role: shop_owner, admin"
+   }
+  },
+  {
+   "flow": "negative",
+   "step": "customer-on-shop-listings",
+   "method": "GET",
+   "path": "/api/shop/listings",
+   "status": 403,
+   "ok": true,
+   "note": "want 403: {\"detail\":\"Requires role: shop_owner, admin\"}",
+   "req": null,
+   "resp": {
+    "detail": "Requires role: shop_owner, admin"
+   }
+  },
+  {
+   "flow": "negative",
+   "step": "anon-dashboard",
+   "method": "GET",
+   "path": "/api/shop/dashboard",
+   "status": 401,
+   "ok": true,
+   "note": "want 401",
+   "req": null,
+   "resp": {
+    "detail": "Authentication required"
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "listings-prefetch",
+   "method": "GET",
+   "path": "/api/shop/listings",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "listings": [
+     {
+      "id": 1556,
+      "shop_id": 12,
+      "variant_id": 995,
+      "price_inr": 799.0,
+      "stock_qty": 2,
+      "low_stock_threshold": 5,
+      "is_active": true,
+      "updated_at": "2026-12-26T20:29:50.504371+00:00",
+      "sku": "QA-TEST-SKU-1KG",
+      "variant_label": "1 kg",
+      "mrp_inr": 499.0,
+      "product_name": "qa-test-product-e2e Dog Kibble (edited)",
+      "product_slug": "qa-test-product-e2e-dog-kibble",
+      "image_url": "/images/prod-dog-dry-food.jpg",
+      "brand_name": "Boltz",
+      "pet_type_name": "Dogs"
+     },
+     {
+      "id": 1555,
+      "shop_id": 12,
+      "variant_id": 997,
+      "price_inr": 299.0,
+      "stock_qty": 5,
+      "low_stock_threshold": 5,
+      "is_active": true,
+      "updated_at": "2026-12-26T20:29:43.419133+00:00",
+      "sku": "QA-CREQ-4",
+      "variant_label": "1kg",
+      "mrp_inr": 349.0,
+      "product_name": "qa-product-1798316756",
+      "product_slug": "qa-product-1798316756",
+      "image_url": "/images/prod-dog-dry-food.jpg",
+      "brand_name": "QA Brand",
+      "pet_type_name": "Dogs"
+     },
+     {
+      "id": 1550,
+      "shop_id": 12,
+      "variant_id": 798,
+      "price_inr": 149.5,
+      "stock_qty": 13,
+      "low_stock_threshold": 3,
+      "is_active": true,
+      "updated_at": "2026-12-26T20:26:00.582371+00:00",
+      "sku": "ACN-WC-340G",
+      "variant_label": "340 g",
+      "mrp_inr": 449.0,
+      "product_name": "Acana Classics Wild Coast Fish & Oats Dry Dog Food",
+      "product_slug": "acana-adult",
+      "image_url": "/images/prod-dog-food.jpg",
+      "brand_name": "Acana",
+      "pet_type_name": "Dogs"
+     },
+     {
+      "id": 1551,
+      "shop_id": 12,
+      "variant_id": 800,
+      "price_inr": 150.0,
+      "stock_qty": 20,
+      "low_stock_threshold": 3,
+      "is_active": true,
+      "updated_at": "2026-12-26T20:25:59.924020+00:00",
+      "sku": "ACN-WC-6KG",
+      "variant_label": "6 kg",
+      "mrp_inr": 4199.0,
+      "product_name": "Acana Classics Wild Coast Fish & Oats Dry Dog Food",
+      "product_slug": "acana-adult",
+      "image_url": "/images/prod-dog-food.jpg",
+      "brand_name": "Acana",
+      "pet_type_name": "Dogs"
+     }
+    ],
+    "total": 4,
+    "page": 1,
+    "page_size": 15
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "shop-list",
+   "method": "GET",
+   "path": "/api/shop/orders",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "orders": [],
+    "total": 0,
+    "counts": {},
+    "page": 1,
+    "page_size": 10
+   }
+  },
+  {
+   "flow": "orders",
+   "step": "status-flow",
+   "method": "-",
+   "path": "-",
+   "status": null,
+   "ok": false,
+   "note": "no order placed",
+   "req": null,
+   "resp": ""
+  },
+  {
+   "flow": "delivery",
+   "step": "put-config-radius",
+   "method": "PUT",
+   "path": "/api/shop/delivery-config",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "delivery_enabled": true,
+    "delivery_mode": "radius",
+    "min_order_inr": 99,
+    "default_eta_label": "Same day",
+    "serviceable_pincodes": [
+     "625020",
+     "625001"
+    ],
+    "excluded_pincodes": []
+   },
+   "resp": {
+    "shop_id": 12,
+    "delivery_enabled": true,
+    "delivery_mode": "radius",
+    "min_order_inr": 99.0,
+    "default_eta_label": "Same day",
+    "configured": true,
+    "radius_km": 10.0,
+    "free_delivery_above_inr": 499.0,
+    "serviceable_pincodes": [
+     "625001",
+     "625020"
+    ],
+    "excluded_pincodes": [],
+    "slabs": [
+     {
+      "min_km": 0.0,
+      "max_km": 3.0,
+      "charge_inr": 30.0,
+      "estimated_time_label": "60 min"
+     },
+     {
+      "min_km": 3.0,
+      "max_km": 10.0,
+      "charge_inr": 60.0,
+      "estimated_time_label": "2 hrs"
+     }
+    ]
+   }
+  },
+  {
+   "flow": "delivery",
+   "step": "get-config-after",
+   "method": "GET",
+   "path": "/api/shop/delivery-config",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "shop_id": 12,
+    "delivery_enabled": true,
+    "delivery_mode": "radius",
+    "min_order_inr": 99.0,
+    "default_eta_label": "Same day",
+    "configured": true,
+    "radius_km": 10.0,
+    "free_delivery_above_inr": 499.0,
+    "serviceable_pincodes": [
+     "625001",
+     "625020"
+    ],
+    "excluded_pincodes": [],
+    "slabs": [
+     {
+      "min_km": 0.0,
+      "max_km": 3.0,
+      "charge_inr": 30.0,
+      "estimated_time_label": "60 min"
+     },
+     {
+      "min_km": 3.0,
+      "max_km": 10.0,
+      "charge_inr": 60.0,
+      "estimated_time_label": "2 hrs"
+     }
+    ]
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "create-pet",
+   "method": "POST",
+   "path": "/api/shop/pets",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": {
+    "pet_type_id": 1,
+    "breed_id": 1,
+    "pet_name": "qa-pup-1798316756",
+    "age_months": 3,
+    "gender": "Male",
+    "color": "Brown",
+    "description": "QA pet listing",
+    "price_inr": 12000,
+    "price_type": "fixed",
+    "submit_for_approval": false
+   },
+   "resp": {
+    "listing": {
+     "id": 11,
+     "shop_id": 12,
+     "pet_type_id": 1,
+     "breed_id": 1,
+     "slug": "labrador-retriever-qa-pup-1798316756",
+     "pet_name": "qa-pup-1798316756",
+     "age_months": 3.0,
+     "date_of_birth": null,
+     "gender": "Male",
+     "color": "Brown",
+     "description": "QA pet listing",
+     "price_inr": 12000.0,
+     "price_type": "fixed",
+     "availability_status": "available",
+     "approval_status": "approved",
+     "admin_review_notes": "",
+     "vaccination_details": "",
+     "deworming_details": "",
+     "vet_exam_details": "",
+     "health_certificate_url": "",
+     "health_verified_by_platform": false,
+     "mother_name": "",
+     "mother_description": "",
+     "father_name": "",
+     "father_description": "",
+     "show_shop_phone": true,
+     "whatsapp_number": "+919998316756",
+     "views_count": 0,
+     "created_at": "2026-12-26T20:30:27.375926+00:00",
+     "updated_at": "2026-12-26T20:30:27.375926+00:00",
+     "sold_at": null,
+     "reviewed_at": null
+    }
+   }
+  },
+  {
+   "flow": "pets",
+   "step": "list-pets",
+   "method": "GET",
+   "path": "/api/shop/pets",
+   "status": 200,
+   "ok": true,
+   "note": "",
+   "req": null,
+   "resp": {
+    "listings": [
+     {
+      "id": 11,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "breed_id": 1,
+      "slug": "labrador-retriever-qa-pup-1798316756",
+      "pet_name": "qa-pup-1798316756",
+      "age_months": 3.0,
+      "date_of_birth": null,
+      "gender": "Male",
+      "color": "Brown",
+      "description": "QA pet listing",
+      "price_inr": 12000.0,
+      "price_type": "fixed",
+      "availability_status": "available",
+      "approval_status": "approved",
+      "admin_review_notes": "",
+      "vaccination_details": "",
+      "deworming_details": "",
+      "vet_exam_details": "",
+      "health_certificate_url": "",
+      "health_verified_by_platform": false,
+      "mother_name": "",
+      "mother_description": "",
+      "father_name": "",
+      "father_description": "",
+      "show_shop_phone": true,
+      "whatsapp_number": "+919998316756",
+      "views_count": 0,
+      "created_at": "2026-12-26T20:30:27.375926+00:00",
+      "updated_at": "2026-12-26T20:30:27.375926+00:00",
+      "sold_at": null,
+      "reviewed_at": null,
+      "breed_name": "Labrador Retriever",
+      "species_name": "Dogs",
+      "species_slug": "dogs",
+      "default_pet_image": "/images/pet-dog.jpg",
+      "shop_name": "qa-pet-store-1798316756",
+      "shop_locality": "QA Nagar",
+      "shop_phone": "+919998316756",
+      "favorites_count": 0,
+      "enquiries_count": 0,
+      "computed_age_months": 3.0,
+      "age_label": "3 mos",
+      "main_video": null,
+      "thumbnail_url": "/images/pet-dog.jpg",
+      "media": []
+     },
+     {
+      "id": 9,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "breed_id": 38,
+      "slug": "qa-test-breed-e2e-qa-pet-listing-e2e",
+      "pet_name": "qa-pet-listing-e2e",
+      "age_months": 4.0,
+      "date_of_birth": null,
+      "gender": "Female",
+      "color": "Brown",
+      "description": "QA pet listing for admin review validation",
+      "price_inr": 5000.0,
+      "price_type": "fixed",
+      "availability_status": "available",
+      "approval_status": "published",
+      "admin_review_notes": "QA done - restored",
+      "vaccination_details": "QA vaccinated",
+      "deworming_details": "",
+      "vet_exam_details": "",
+      "health_certificate_url": "",
+      "health_verified_by_platform": true,
+      "mother_name": "",
+      "mother_description": "",
+      "father_name": "",
+      "father_description": "",
+      "show_shop_phone": true,
+      "whatsapp_number": "+919998316756",
+      "views_count": 0,
+      "created_at": "2026-12-26T20:28:21.909827+00:00",
+      "updated_at": "2026-12-26T20:29:26.888070+00:00",
+      "sold_at": null,
+      "reviewed_at": null,
+      "breed_name": "qa-test-breed-e2e",
+      "species_name": "Dogs",
+      "species_slug": "dogs",
+      "default_pet_image": "/images/pet-dog.jpg",
+      "shop_name": "qa-pet-store-1798316756",
+      "shop_locality": "QA Nagar",
+      "shop_phone": "+919998316756",
+      "favorites_count": 0,
+      "enquiries_count": 0,
+      "computed_age_months": 4.0,
+      "age_label": "4 mos",
+      "main_video": null,
+      "thumbnail_url": "/images/pet-dog.jpg",
+      "media": []
+     }
+    ],
+    "stats": {
+     "total": 2,
+     "available": 2,
+     "reserved": 0,
+     "sold": 0,
+     "pending_approval": 0,
+     "rejected": 0,
+     "total_favorites": 0,
+     "total_views": 0
+    },
+    "enquiries": [],
+    "breed_requests": [
+     {
+      "id": 3,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "proposed_name": "qa-breedreq-reject-test",
+      "normalized_name": "qa-breedreq-reject-test",
+      "description": "QA breed request to reject",
+      "reference_image_url": "",
+      "reason": "not in catalog",
+      "status": "rejected",
+      "admin_notes": "QA reject - test data",
+      "created_breed_id": null,
+      "created_at": "2026-12-26T20:29:34.665492+00:00",
+      "updated_at": "2026-12-26T20:29:40.154182+00:00",
+      "species_name": "Dogs"
+     },
+     {
+      "id": 1,
+      "shop_id": 12,
+      "pet_type_id": 1,
+      "proposed_name": "qa-breed-1798316756",
+      "normalized_name": "qa-breed-1798316756",
+      "description": "QA breed request",
+      "reference_image_url": "",
+      "reason": "not in catalog",
+      "status": "approved",
+      "admin_notes": "QA approve",
+      "created_breed_id": 41,
+      "created_at": "2026-12-26T20:26:05.463293+00:00",
+      "updated_at": "2026-12-26T20:29:39.799780+00:00",
+      "species_name": "Dogs"
+     }
+    ]
+   }
+  }
+ ]
+}

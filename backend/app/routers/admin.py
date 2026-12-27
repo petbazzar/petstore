@@ -867,6 +867,7 @@ class CreateMasterProductRequest(BaseModel):
     variant_label: str
     variant_weight_grams: int = 1000
     variant_mrp_inr: float
+    is_featured: bool = False
 
 
 @router.post("/products")
@@ -880,10 +881,10 @@ def create_master_product(body: CreateMasterProductRequest, user: dict = Depends
             cur.execute(
                 """
                 INSERT INTO master_products (name, slug, brand_id, pet_type_id, category_id, description, image_url, is_featured)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
-                (body.name, slug, body.brand_id, body.pet_type_id, body.category_id, body.description, body.image_url),
+                (body.name, slug, body.brand_id, body.pet_type_id, body.category_id, body.description, body.image_url, body.is_featured),
             )
             product = cur.fetchone()
             cur.execute(

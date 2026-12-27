@@ -1,0 +1,155 @@
+[
+ {
+  "step": "checkout-2",
+  "status": 200,
+  "ok": true,
+  "req": {
+   "items": [
+    {
+     "listing_id": 1555,
+     "quantity": 2
+    },
+    {
+     "listing_id": 1550,
+     "quantity": 1
+    }
+   ],
+   "delivery_address": "42 QA Lane",
+   "delivery_locality": "QA Nagar",
+   "delivery_pincode": "625020",
+   "customer_phone": "+910000000002",
+   "lat": 9.9252,
+   "lng": 78.149,
+   "notes": "qa order 2"
+  },
+  "resp": {
+   "orders": [
+    {
+     "id": 11,
+     "order_number": "PB-2026-6043",
+     "customer_id": 40,
+     "shop_id": 12,
+     "status": "placed",
+     "payment_method": "COD",
+     "subtotal_inr": 747.5,
+     "delivery_charge_inr": 0.0,
+     "total_inr": 747.5,
+     "distance_km": 0.0,
+     "delivery_address": "42 QA Lane",
+     "delivery_locality": "QA Nagar",
+     "delivery_pincode": "625020",
+     "customer_phone": "+910000000002",
+     "notes": "qa order 2",
+     "created_at": "2026-12-26T20:31:21.904485+00:00",
+     "updated_at": "2026-12-26T20:31:21.904485+00:00",
+     "item_cancellation_version": 0,
+     "shop_name": "qa-pet-store-1798316756"
+    }
+   ],
+   "message": "Cash on Delivery order placed successfully"
+  }
+ },
+ {
+  "step": "cancel-unavailable-1unit",
+  "status": 200,
+  "ok": true,
+  "resp": {
+   "order": {
+    "id": 11,
+    "order_number": "PB-2026-6043",
+    "customer_id": 40,
+    "shop_id": 12,
+    "status": "placed",
+    "payment_method": "COD",
+    "subtotal_inr": 598.0,
+    "delivery_charge_inr": 0.0,
+    "total_inr": 598.0,
+    "distance_km": 0.0,
+    "delivery_address": "42 QA Lane",
+    "delivery_locality": "QA Nagar",
+    "delivery_pincode": "625020",
+    "customer_phone": "+910000000002",
+    "notes": "qa order 2",
+    "created_at": "2026-12-26T20:31:21.904485+00:00",
+    "updated_at": "2026-12-26T20:31:22.952634+00:00",
+    "item_cancellation_version": 1
+   }
+  }
+ },
+ {
+  "step": "cancel-stale-version",
+  "status": 409,
+  "ok": true,
+  "resp": "{\"detail\":\"This order has changed. Review the latest quantities and COD amount.\"}"
+ },
+ {
+  "step": "order-after-cancel",
+  "status": 200,
+  "ok": true,
+  "resp": {
+   "id": 11,
+   "order_number": "PB-2026-6043",
+   "customer_id": 40,
+   "shop_id": 12,
+   "status": "placed",
+   "payment_method": "COD",
+   "subtotal_inr": 598.0,
+   "delivery_charge_inr": 0.0,
+   "total_inr": 598.0,
+   "distance_km": 0.0,
+   "delivery_address": "42 QA Lane",
+   "delivery_locality": "QA Nagar",
+   "delivery_pincode": "625020",
+   "customer_phone": "+910000000002",
+   "notes": "qa order 2",
+   "created_at": "2026-12-26T20:31:21.904485+00:00",
+   "updated_at": "2026-12-26T20:31:22.952634+00:00",
+   "item_cancellation_version": 1,
+   "customer_name": "QA Customer",
+   "customer_email": "7cfb46d485a8c41756decc4ac9104420.customer@email.invalid",
+   "items": [
+    {
+     "id": 13,
+     "order_id": 11,
+     "quantity": 1,
+     "image_url": "/images/prod-dog-food.jpg",
+     "variant_id": 798,
+     "product_name": "Acana Classics Wild Coast Fish & Oats Dry Dog Food",
+     "cancellations": [
+      {
+       "id": 2,
+       "reason": "unavailable_stock",
+       "quantity": 1,
+       "created_at": "2026-12-26T20:31:22.952634+00:00",
+       "item_deduction_inr": 149.5,
+       "delivery_charge_waived_inr": 0.0
+      }
+     ],
+     "variant_label": "340 g",
+     "line_total_inr": 149.5,
+     "unit_price_inr": 149.5,
+     "shop_listing_id": 1550,
+     "cancelled_quantity": 1,
+     "remaining_quantity": 0,
+     "remaining_line_total_inr": 0.0
+    },
+    {
+     "id": 14,
+     "order_id": 11,
+     "quantity": 2,
+     "image_url": "/images/prod-dog-dry-food.jpg",
+     "variant_id": 997,
+     "product_name": "qa-product-1798316756",
+     "cancellations": [],
+     "variant_label": "1kg",
+     "line_total_inr": 598.0,
+     "unit_price_inr": 299.0,
+     "shop_listing_id": 1555,
+     "cancelled_quantity": 0,
+     "remaining_quantity": 2,
+     "remaining_line_total_inr": 598.0
+    }
+   ]
+  }
+ }
+]
