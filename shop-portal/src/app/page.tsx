@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+import { subscribeEvents } from "@/lib/events";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { MobileLogin } from "@/components/MobileLogin";
 import { UnavailableItemDialog, type UnavailableItemTarget } from "@/components/UnavailableItemDialog";
@@ -327,8 +328,9 @@ export default function ShopPortalPage() {
   };
 
   // Lazy per-tab data: each tab fetches only what it renders, on demand.
-  const loadTabData = async (t: ShopTab) => {
-    setTabLoading(true);
+  // `silent` skips the loading spinner + error toast (background SSE refresh).
+  const loadTabData = async (t: ShopTab, silent = false) => {
+    if (!silent) setTabLoading(true);
     try {
       switch (t) {
         case "overview":
@@ -351,9 +353,9 @@ export default function ShopPortalPage() {
       }
     } catch (e: any) {
       console.error(e);
-      showToast(e?.message || "Could not load this section — please retry");
+      if (!silent) showToast(e?.message || "Could not load this section — please retry");
     } finally {
-      setTabLoading(false);
+      if (!silent) setTabLoading(false);
     }
   };
 
@@ -382,6 +384,28 @@ export default function ShopPortalPage() {
   useEffect(() => {
     if (isAllowed && coreLoaded.current) loadTabData(tab);
   }, [tab]);
+
+  // Live badge + list updates: the backend SSE stream emits `metrics` whenever
+  // a relevant change lands (new order, enquiry, admin decision, ...); re-fetch
+  // the lightweight metrics endpoint and silently refresh the visible tab.
+  const [petRefreshTick, setPetRefreshTick] = useState(0);
+  const tabRef = useRef<ShopTab>("overview");
+  const loadTabDataRef = useRef(loadTabData);
+  useEffect(() => {
+    tabRef.current = tab;
+    loadTabDataRef.current = loadTabData;
+  });
+  useEffect(() => {
+    if (!isAllowed) return;
+    return subscribeEvents("/api/shop/events", () => {
+      apiFetch("/api/shop/metrics")
+        .then((m) => setDashboard((prev: any) => (prev ? { ...prev, metrics: m } : prev)))
+        .catch(() => {});
+      // Pet-discovery data lives in the child tab component — poke it via prop.
+      if (tabRef.current === "my_pets") setPetRefreshTick((t) => t + 1);
+      else void loadTabDataRef.current(tabRef.current, true);
+    });
+  }, [isAllowed]);
 
   const handleOnboardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2188,7 +2212,7 @@ export default function ShopPortalPage() {
             )}
 
             {/* SERVICES, CAPABILITIES, VARIANTS & PICKUP/DROP SETTINGS */}
-            {tab === "my_pets" && <ShopPetDiscoveryTab onToast={showToast} />}
+            {tab === "my_pets" && <ShopPetDiscoveryTab onToast={showToast} refreshSignal={petRefreshTick} />}
 
             {tab === "services" && (
               <div className="space-y-6">

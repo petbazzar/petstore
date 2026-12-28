@@ -109,7 +109,9 @@ class CustomProductAutoApproveTests(unittest.TestCase):
         conn.commit.assert_called_once()
         self.cache.invalidate_prefix.assert_not_called()
         # Only the shop lookup + request insert ran; nothing was created
-        self.assertEqual(cur.execute.call_count, 2)
+        # (pg_notify calls are event fan-out, not catalog mutations).
+        sql_calls = [c.args[0] for c in cur.execute.call_args_list if "pg_notify" not in c.args[0]]
+        self.assertEqual(len(sql_calls), 2)
 
 
 class AdminApproveCreateTests(unittest.TestCase):

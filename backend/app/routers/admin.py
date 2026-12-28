@@ -1,13 +1,16 @@
+import asyncio
 import json
 import re
 from datetime import timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Form
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from app.db import get_db
 from app.auth import require_role
 from app.cache import cache
 from app.services import delivery_config as dc
+from app.services import events
 from app.services.custom_requests import create_master_product_for_request
 from app.services.product_facets import derive_facets, ensure_product_facet_schema
 from app.storage import PRODUCTS_BUCKET, delete_from_supabase_storage, upload_to_supabase_storage
@@ -86,22 +89,35 @@ def _refresh_product_facets(cur, product: dict) -> None:
             )
 
 
+def _admin_metrics(cur) -> dict:
+    cur.execute("SELECT COUNT(*) AS cnt FROM master_products WHERE is_active = TRUE")
+    products_cnt = cur.fetchone()["cnt"]
+    cur.execute("SELECT COUNT(*) AS cnt FROM product_variants WHERE is_active = TRUE")
+    variants_cnt = cur.fetchone()["cnt"]
+    cur.execute("SELECT COUNT(*) AS cnt FROM shops WHERE status = 'approved'")
+    shops_cnt = cur.fetchone()["cnt"]
+    cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE status = 'pending'")
+    pending_cpr = cur.fetchone()["cnt"]
+    cur.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_inr), 0) AS gmv FROM orders WHERE status != 'cancelled'")
+    order_stats = cur.fetchone()
+    cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE role = 'customer'")
+    customers_cnt = cur.fetchone()["cnt"]
+    return {
+        "master_products": products_cnt,
+        "product_variants": variants_cnt,
+        "approved_shops": shops_cnt,
+        "pending_approvals": pending_cpr,
+        "total_orders": order_stats["cnt"],
+        "platform_gmv_inr": float(order_stats["gmv"]),
+        "total_customers": customers_cnt,
+    }
+
+
 @router.get("/dashboard")
 def admin_dashboard(user: dict = Depends(require_role("admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS cnt FROM master_products WHERE is_active = TRUE")
-            products_cnt = cur.fetchone()["cnt"]
-            cur.execute("SELECT COUNT(*) AS cnt FROM product_variants WHERE is_active = TRUE")
-            variants_cnt = cur.fetchone()["cnt"]
-            cur.execute("SELECT COUNT(*) AS cnt FROM shops WHERE status = 'approved'")
-            shops_cnt = cur.fetchone()["cnt"]
-            cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE status = 'pending'")
-            pending_cpr = cur.fetchone()["cnt"]
-            cur.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_inr), 0) AS gmv FROM orders WHERE status != 'cancelled'")
-            order_stats = cur.fetchone()
-            cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE role = 'customer'")
-            customers_cnt = cur.fetchone()["cnt"]
+            metrics = _admin_metrics(cur)
             cur.execute(
                 """
                 SELECT al.*, u.full_name AS actor_name
@@ -112,18 +128,41 @@ def admin_dashboard(user: dict = Depends(require_role("admin"))):
                 """
             )
             audit_logs = cur.fetchall()
-            return {
-                "metrics": {
-                    "master_products": products_cnt,
-                    "product_variants": variants_cnt,
-                    "approved_shops": shops_cnt,
-                    "pending_approvals": pending_cpr,
-                    "total_orders": order_stats["cnt"],
-                    "platform_gmv_inr": float(order_stats["gmv"]),
-                    "total_customers": customers_cnt,
-                },
-                "audit_logs": audit_logs,
-            }
+            return {"metrics": metrics, "audit_logs": audit_logs}
+
+
+@router.get("/metrics")
+def admin_metrics(user: dict = Depends(require_role("admin"))):
+    """Lightweight platform metrics — the SSE stream tells clients when to call this."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            return _admin_metrics(cur)
+
+
+@router.get("/events")
+async def admin_events_stream(user: dict = Depends(require_role("admin"))):
+    """Server-Sent Events stream. Emits `event: metrics` whenever a change
+    affects platform metrics/badges; clients should re-fetch
+    GET /api/admin/metrics on each event. `: hb` comments keep proxies alive."""
+
+    async def stream():
+        q = events.subscribe(events.ADMIN_TOPIC)
+        try:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(q.get(), timeout=25)
+                    yield f"event: {event}\ndata: {{}}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": hb\n\n"
+        finally:
+            events.unsubscribe(events.ADMIN_TOPIC, q)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/taxonomy")
@@ -1131,6 +1170,7 @@ def update_shop_status(shop_id: int, body: ShopStatusUpdate, user: dict = Depend
                 "INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details_json) VALUES (%s, 'admin', 'shop_status_updated', 'shop', %s, %s)",
                 (user["id"], shop_id, json.dumps({"status": body.status})),
             )
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             return {"shop": shop}
 
@@ -1219,6 +1259,8 @@ def approve_link_custom_request(req_id: int, body: ApproveLinkRequest, user: dic
                 "INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details_json) VALUES (%s, 'admin', 'custom_product_linked', 'custom_product_request', %s, %s)",
                 (user["id"], req_id, json.dumps({"variant_id": body.variant_id, "listing_id": listing_id})),
             )
+            events.notify(cur, events.shop_topic(req["shop_id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
     cache.invalidate_prefix("storefront:")
     return {"request": updated, "listing_id": listing_id}
@@ -1242,6 +1284,8 @@ def approve_create_custom_request(req_id: int, body: ApproveCreateRequest, user:
                 cur, req, sku=body.sku, admin_notes=body.admin_notes,
                 actor_user_id=user["id"], actor_role="admin",
             )
+            events.notify(cur, events.shop_topic(req["shop_id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
     cache.invalidate_prefix("storefront:")
     return result
@@ -1266,6 +1310,8 @@ def reject_custom_request(req_id: int, body: RejectRequest, user: dict = Depends
             updated = cur.fetchone()
             if not updated:
                 raise HTTPException(status_code=404, detail="Pending request not found")
+            events.notify(cur, events.shop_topic(updated["shop_id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             return {"request": updated}
 

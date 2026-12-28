@@ -1,11 +1,14 @@
+import asyncio
 import json
 import random
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from app.config import MADURAI_LOCALITIES
 from app.db import get_db, calc_distance_km, compute_delivery_quote
+from app.services import events
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.services.serviceability import serviceability_by_id, check_serviceability
 from app.services.product_facets import (
@@ -829,6 +832,7 @@ def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_
                 ),
             )
             booking = cur.fetchone()
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
             booking["shop_name"] = shop["name"]
             booking["shop_locality"] = shop["locality"]
@@ -975,6 +979,10 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
                     )
                 created_orders.append(order_row)
 
+            for sid in by_shop:
+                events.notify(cur, events.shop_topic(sid))
+            events.notify(cur, events.ADMIN_TOPIC)
+            events.notify(cur, events.user_topic(user["id"]))
             conn.commit()
             return {"orders": created_orders, "message": "Cash on Delivery order placed successfully"}
 
@@ -1003,6 +1011,33 @@ def my_orders(
             )
             orders = cur.fetchall()
             return {"orders": orders, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/events")
+async def customer_events_stream(user: dict = Depends(get_current_user)):
+    """Server-Sent Events stream for the signed-in customer. Emits
+    `event: orders` whenever their orders change; clients should re-fetch
+    GET /api/orders/my on each event. `: hb` comments keep proxies alive."""
+    topic = events.user_topic(user["id"])
+
+    async def stream():
+        q = events.subscribe(topic)
+        try:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(q.get(), timeout=25)
+                    yield f"event: {event}\ndata: {{}}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": hb\n\n"
+        finally:
+            events.unsubscribe(topic, q)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 DELIVERY_EDITABLE_STATUSES = ("placed", "confirmed")
@@ -1140,6 +1175,8 @@ def update_order_delivery(
                 ),
             )
             updated = cur.fetchone()
+            events.notify(cur, events.shop_topic(order["shop_id"]))
+            events.notify(cur, events.user_topic(order["customer_id"]))
             conn.commit()
             return {
                 "order": updated,

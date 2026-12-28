@@ -69,7 +69,7 @@ function captureVideoFrame(file: File): Promise<File | null> {
   });
 }
 
-export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => void }) {
+export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (msg: string) => void; refreshSignal?: number }) {
   const [data, setData] = useState<any>({ listings: [], stats: {}, enquiries: [], breed_requests: [] });
   const [meta, setMeta] = useState<any>({ species: [], breeds: [] });
   const [loading, setLoading] = useState(true);
@@ -191,8 +191,8 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
   const [reqBreedDesc, setReqBreedDesc] = useState("");
   const [reqReason, setReqReason] = useState("");
 
-  const loadAll = () => {
-    setLoading(true);
+  const loadAll = (background = false) => {
+    if (!background) setLoading(true);
     const listings = apiFetch("/api/shop/pets")
       .then((shopData) => setData(shopData))
       .catch((e) => onToast(e.message || "Failed to load pet listings"));
@@ -205,12 +205,20 @@ export function ShopPetDiscoveryTab({ onToast }: { onToast: (msg: string) => voi
         }
       })
       .catch((e) => onToast(e.message || "Failed to load pet filters"));
-    return Promise.all([listings, filters]).finally(() => setLoading(false));
+    return Promise.all([listings, filters]).finally(() => {
+      if (!background) setLoading(false);
+    });
   };
 
   useEffect(() => {
     loadAll();
   }, []);
+
+  // Live refresh: parent bumps refreshSignal on SSE events (new enquiry,
+  // breed-request decision, review update); reload without the spinner.
+  useEffect(() => {
+    if (refreshSignal) loadAll(true);
+  }, [refreshSignal]);
 
   // Opening the Breed Requests section acknowledges admin decisions and
   // clears the nav badge until the next admin action.

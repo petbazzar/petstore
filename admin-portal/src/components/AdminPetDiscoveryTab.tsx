@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, Plus, Film, Tags } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
-export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => void }) {
+export function AdminPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (msg: string) => void; refreshSignal?: number }) {
   const [data, setData] = useState<any>({ listings: [], breeds: [], breed_requests: [] });
   const [species, setSpecies] = useState<any[]>([]);
   const [subTab, setSubTab] = useState<"listings" | "breed_requests" | "breeds">("listings");
@@ -18,20 +18,28 @@ export function AdminPetDiscoveryTab({ onToast }: { onToast: (msg: string) => vo
   const [newSize, setNewSize] = useState("Medium");
   const [newDesc, setNewDesc] = useState("");
 
-  const load = () => {
-    setLoading(true);
+  const load = (background = false) => {
+    if (!background) setLoading(true);
     return Promise.all([apiFetch("/api/admin/pet-discovery"), apiFetch("/api/pets/filters")])
       .then(([d, f]) => {
         setData(d);
         setSpecies(f.species || []);
       })
       .catch((e) => onToast(e.message || "Failed to load Pet Discovery admin data"))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!background) setLoading(false);
+      });
   };
 
   useEffect(() => {
     load();
   }, []);
+
+  // Live refresh: parent bumps refreshSignal on SSE events (new breed
+  // request, new listing); reload without the spinner.
+  useEffect(() => {
+    if (refreshSignal) load(true);
+  }, [refreshSignal]);
 
   const reviewBreedReq = async (id: number, action: string) => {
     const notes = action === "approve" ? "Approved into centralized breed master" : prompt("Admin notes:") || "";

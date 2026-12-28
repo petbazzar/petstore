@@ -11,6 +11,7 @@ import { OrderDeliveryEditor } from "@/components/OrderDeliveryEditor";
 import { Pager } from "@/components/Pager";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+import { subscribeEvents } from "@/lib/events";
 
 const PAGE_SIZE = 8;
 const ORDER_REFRESH_MS = 30_000;
@@ -101,11 +102,15 @@ export default function OrdersPage() {
     setLoadFailed(false);
     void refresh();
     const interval = window.setInterval(refresh, ORDER_REFRESH_MS);
+    // Live updates: the backend SSE stream emits `orders` whenever this
+    // customer's orders change (status, item cancellations, delivery edits).
+    const unsubscribe = subscribeEvents("/api/events", () => void refresh());
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       controller.abort();
+      unsubscribe();
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);

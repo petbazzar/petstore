@@ -1,12 +1,15 @@
+import asyncio
 import re
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
 from app.config import AUTO_APPROVE_SHOP_REQUESTS
 from app.services import delivery_config as dc
+from app.services import events
 from app.services.custom_requests import create_master_product_for_request
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.routers.pet_discovery import ensure_pet_notification_schema
@@ -28,76 +31,118 @@ def _get_owner_shop(cur, user: dict) -> dict:
     return shop
 
 
+def _badge_metrics(cur, sid: int) -> dict:
+    cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s AND is_active = TRUE", (sid,))
+    active_listings = cur.fetchone()["cnt"]
+
+    cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s AND stock_qty <= low_stock_threshold", (sid,))
+    low_stock_count = cur.fetchone()["cnt"]
+
+    cur.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_inr), 0) AS revenue FROM orders WHERE shop_id = %s AND status != 'cancelled'", (sid,))
+    order_stats = cur.fetchone()
+
+    cur.execute("SELECT COUNT(*) AS cnt FROM orders WHERE shop_id = %s AND status IN ('placed', 'confirmed', 'packed')", (sid,))
+    pending_orders = cur.fetchone()["cnt"]
+
+    cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE shop_id = %s AND status = 'pending'", (sid,))
+    pending_custom = cur.fetchone()["cnt"]
+
+    # Pet-discovery attention badges: unseen enquiries (status-driven,
+    # cleared by PATCH /api/shop/enquiries/{id}) plus admin decisions
+    # on breed requests / listing reviews since the shop last opened
+    # the matching section.
+    ensure_pet_notification_schema(cur)
+    cur.execute(
+        "SELECT pet_listing_seen_at, breed_request_seen_at FROM shops WHERE id = %s",
+        (sid,),
+    )
+    seen = cur.fetchone()
+    cur.execute(
+        "SELECT COUNT(*) AS cnt FROM pet_enquiries WHERE shop_id = %s AND status = 'new'",
+        (sid,),
+    )
+    new_pet_enquiries = cur.fetchone()["cnt"]
+    cur.execute(
+        """SELECT COUNT(*) AS cnt FROM breed_requests
+           WHERE shop_id = %s AND status <> 'pending'
+             AND updated_at > COALESCE(%s, '1970-01-01'::timestamptz)""",
+        (sid, seen["breed_request_seen_at"]),
+    )
+    breed_request_updates = cur.fetchone()["cnt"]
+    cur.execute(
+        """SELECT COUNT(*) AS cnt FROM pet_listings
+           WHERE shop_id = %s AND reviewed_at IS NOT NULL
+             AND reviewed_at > COALESCE(%s, '1970-01-01'::timestamptz)""",
+        (sid, seen["pet_listing_seen_at"]),
+    )
+    pet_review_updates = cur.fetchone()["cnt"]
+
+    return {
+        "active_listings": active_listings,
+        "low_stock_count": low_stock_count,
+        "total_orders": order_stats["cnt"],
+        "total_revenue_inr": float(order_stats["revenue"]),
+        "pending_orders": pending_orders,
+        "pending_custom_requests": pending_custom,
+        "new_pet_enquiries": new_pet_enquiries,
+        "breed_request_updates": breed_request_updates,
+        "pet_review_updates": pet_review_updates,
+    }
+
+
 @router.get("/dashboard")
 def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             sid = shop["id"]
-
-            cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s AND is_active = TRUE", (sid,))
-            active_listings = cur.fetchone()["cnt"]
-
-            cur.execute("SELECT COUNT(*) AS cnt FROM shop_listings WHERE shop_id = %s AND stock_qty <= low_stock_threshold", (sid,))
-            low_stock_count = cur.fetchone()["cnt"]
-
-            cur.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_inr), 0) AS revenue FROM orders WHERE shop_id = %s AND status != 'cancelled'", (sid,))
-            order_stats = cur.fetchone()
-
-            cur.execute("SELECT COUNT(*) AS cnt FROM orders WHERE shop_id = %s AND status IN ('placed', 'confirmed', 'packed')", (sid,))
-            pending_orders = cur.fetchone()["cnt"]
-
-            cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE shop_id = %s AND status = 'pending'", (sid,))
-            pending_custom = cur.fetchone()["cnt"]
-
-            # Pet-discovery attention badges: unseen enquiries (status-driven,
-            # cleared by PATCH /api/shop/enquiries/{id}) plus admin decisions
-            # on breed requests / listing reviews since the shop last opened
-            # the matching section.
-            ensure_pet_notification_schema(cur)
-            cur.execute(
-                "SELECT pet_listing_seen_at, breed_request_seen_at FROM shops WHERE id = %s",
-                (sid,),
-            )
-            seen = cur.fetchone()
-            cur.execute(
-                "SELECT COUNT(*) AS cnt FROM pet_enquiries WHERE shop_id = %s AND status = 'new'",
-                (sid,),
-            )
-            new_pet_enquiries = cur.fetchone()["cnt"]
-            cur.execute(
-                """SELECT COUNT(*) AS cnt FROM breed_requests
-                   WHERE shop_id = %s AND status <> 'pending'
-                     AND updated_at > COALESCE(%s, '1970-01-01'::timestamptz)""",
-                (sid, seen["breed_request_seen_at"]),
-            )
-            breed_request_updates = cur.fetchone()["cnt"]
-            cur.execute(
-                """SELECT COUNT(*) AS cnt FROM pet_listings
-                   WHERE shop_id = %s AND reviewed_at IS NOT NULL
-                     AND reviewed_at > COALESCE(%s, '1970-01-01'::timestamptz)""",
-                (sid, seen["pet_listing_seen_at"]),
-            )
-            pet_review_updates = cur.fetchone()["cnt"]
-
+            metrics = _badge_metrics(cur, sid)
             cur.execute("SELECT * FROM shop_delivery_slabs WHERE shop_id = %s ORDER BY min_km ASC", (sid,))
             slabs = cur.fetchall()
+            return {"shop": shop, "metrics": metrics, "delivery_slabs": slabs}
 
-            return {
-                "shop": shop,
-                "metrics": {
-                    "active_listings": active_listings,
-                    "low_stock_count": low_stock_count,
-                    "total_orders": order_stats["cnt"],
-                    "total_revenue_inr": float(order_stats["revenue"]),
-                    "pending_orders": pending_orders,
-                    "pending_custom_requests": pending_custom,
-                    "new_pet_enquiries": new_pet_enquiries,
-                    "breed_request_updates": breed_request_updates,
-                    "pet_review_updates": pet_review_updates,
-                },
-                "delivery_slabs": slabs,
-            }
+
+@router.get("/metrics")
+def shop_metrics(user: dict = Depends(require_role("shop_owner", "admin"))):
+    """Lightweight badge counts — the SSE stream tells clients when to call this."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            return _badge_metrics(cur, shop["id"])
+
+
+@router.get("/events")
+async def shop_events_stream(user: dict = Depends(require_role("shop_owner", "admin"))):
+    """Server-Sent Events stream. Emits `event: metrics` whenever a change
+    affects this shop's dashboard badges; clients should re-fetch
+    GET /api/shop/metrics on each event. `: hb` comments keep proxies alive."""
+
+    def _resolve_shop_id() -> int:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                return _get_owner_shop(cur, user)["id"]
+
+    sid = await asyncio.to_thread(_resolve_shop_id)
+    topic = events.shop_topic(sid)
+
+    async def stream():
+        q = events.subscribe(topic)
+        try:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(q.get(), timeout=25)
+                    yield f"event: {event}\ndata: {{}}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": hb\n\n"
+        finally:
+            events.unsubscribe(topic, q)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/catalog-filters")
@@ -325,6 +370,7 @@ def create_or_update_listing(body: CreateListingRequest, user: dict = Depends(re
                         user["id"],
                     ),
                 )
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
             return {"listing": listing}
 
@@ -366,6 +412,7 @@ def update_listing(listing_id: int, body: UpdateListingRequest, user: dict = Dep
                     """,
                     (listing_id, shop["id"], new_stock - existing["stock_qty"], existing["stock_qty"], new_stock, user["id"]),
                 )
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
             return {"listing": updated}
 
@@ -396,6 +443,7 @@ def adjust_stock(listing_id: int, body: AdjustStockRequest, user: dict = Depends
                 """,
                 (listing_id, shop["id"], new_qty - prev_qty, prev_qty, new_qty, body.reason, body.note, user["id"]),
             )
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
             return {"listing": updated}
 
@@ -532,6 +580,8 @@ def update_order_status(order_id: int, body: OrderStatusUpdate, user: dict = Dep
                 (body.status, order_id),
             )
             order = cur.fetchone()
+            events.notify(cur, events.shop_topic(shop["id"]))
+            events.notify(cur, events.user_topic(order["customer_id"]))
             conn.commit()
             return {"order": order}
 
@@ -617,6 +667,8 @@ def cancel_unavailable_order_item(
                 (subtotal, delivery_charge, subtotal + delivery_charge, "cancelled" if all_cancelled else order["status"], order_id),
             )
             updated_order = cur.fetchone()
+            events.notify(cur, events.shop_topic(shop["id"]))
+            events.notify(cur, events.user_topic(order["customer_id"]))
             conn.commit()
     if listing:
         for prefix in ("storefront:product:", "storefront:products:", "storefront:home:"):
@@ -687,9 +739,13 @@ def submit_custom_product(body: CustomProductSubmit, user: dict = Depends(requir
                     admin_notes="Auto-approved (pilot mode)",
                     actor_user_id=user["id"], actor_role="shop_owner",
                 )["request"]
+                events.notify(cur, events.shop_topic(shop["id"]))
+                events.notify(cur, events.ADMIN_TOPIC)
                 conn.commit()
                 cache.invalidate_prefix("storefront:")
                 return {"request": req, "message": "Approved and published to your inventory"}
+            events.notify(cur, events.shop_topic(shop["id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             return {"request": req, "message": "Submitted for Platform Admin approval"}
 
@@ -932,6 +988,7 @@ def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("sh
                         ),
                     )
 
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             cache.invalidate_prefix("storefront:")
             token = create_access_token(user_row)

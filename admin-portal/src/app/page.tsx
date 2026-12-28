@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+import { subscribeEvents } from "@/lib/events";
 import { AdminPetDiscoveryTab } from "@/components/AdminPetDiscoveryTab";
 
 type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders";
@@ -196,8 +197,9 @@ export default function AdminPortalPage() {
     if (!taxonomy) setTaxonomy(await apiFetch("/api/admin/taxonomy"));
   };
 
-  const loadTabData = async (t: AdminTab) => {
-    setTabLoading(true);
+  // `silent` skips the loading spinner (background SSE refresh).
+  const loadTabData = async (t: AdminTab, silent = false) => {
+    if (!silent) setTabLoading(true);
     try {
       switch (t) {
         case "approvals":
@@ -221,7 +223,7 @@ export default function AdminPortalPage() {
     } catch (e) {
       console.error(e);
     } finally {
-      setTabLoading(false);
+      if (!silent) setTabLoading(false);
     }
   };
 
@@ -327,6 +329,28 @@ export default function AdminPortalPage() {
   useEffect(() => {
     if (isAdmin && coreLoaded.current) loadTabData(tab);
   }, [tab]);
+
+  // Live badge/metric + list updates: the backend SSE stream emits `metrics`
+  // on platform changes (new custom/breed request, new shop, new order, ...);
+  // re-fetch the lightweight metrics endpoint and silently refresh the
+  // visible tab.
+  const [petRefreshTick, setPetRefreshTick] = useState(0);
+  const tabRef = useRef<AdminTab>("dashboard");
+  const loadTabDataRef = useRef(loadTabData);
+  useEffect(() => {
+    tabRef.current = tab;
+    loadTabDataRef.current = loadTabData;
+  });
+  useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeEvents("/api/admin/events", () => {
+      apiFetch("/api/admin/metrics")
+        .then((m) => setDashboard((prev: any) => (prev ? { ...prev, metrics: m } : prev)))
+        .catch(() => {});
+      if (tabRef.current === "pet_discovery") setPetRefreshTick((t) => t + 1);
+      else void loadTabDataRef.current(tabRef.current, true);
+    });
+  }, [isAdmin]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1008,7 +1032,7 @@ export default function AdminPortalPage() {
               </div>
             )}
 
-            {tab === "pet_discovery" && <AdminPetDiscoveryTab onToast={showToast} />}
+            {tab === "pet_discovery" && <AdminPetDiscoveryTab onToast={showToast} refreshSignal={petRefreshTick} />}
 
             {tab === "orders" && (
               <div className="pb-card overflow-hidden">

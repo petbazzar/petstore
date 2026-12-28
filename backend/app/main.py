@@ -7,10 +7,13 @@ from app import config
 from app.config import CORS_ORIGINS
 from app.cache import cache
 from app.routers import auth, storefront, shop, admin, pet_discovery, locations
+from app.services import events
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Postgres LISTEN thread: fans NOTIFYs out to this worker's SSE subscribers.
+    events.start_listener()
     if config.ADMIN_BOOTSTRAP_EMAIL and config.ADMIN_BOOTSTRAP_PASSWORD:
         from app.auth import hash_password
         from app.db import get_db
@@ -32,6 +35,23 @@ async def lifespan(_app: FastAPI):
                     )
             conn.commit()
     yield
+    events.stop_listener()
+
+
+class GZipExceptEvents:
+    """GZipMiddleware that skips */events paths. GZipResponder buffers small
+    streaming writes inside the compressor (no per-chunk flush), which would
+    delay SSE events; /events endpoints are served uncompressed instead."""
+
+    def __init__(self, app, minimum_size: int = 1000) -> None:
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path", "").endswith("/events"):
+            await self.app(scope, receive, send)
+        else:
+            await self.gzip(scope, receive, send)
 
 
 app = FastAPI(
@@ -41,7 +61,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(GZipExceptEvents, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS + ["*"],

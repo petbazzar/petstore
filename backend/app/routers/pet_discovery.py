@@ -7,6 +7,7 @@ from app.db import get_db
 from app.auth import get_current_user, get_optional_user, require_role
 from app.cache import cache
 from app.config import AUTO_APPROVE_SHOP_REQUESTS
+from app.services import events
 from app.storage import upload_to_supabase_storage, delete_from_supabase_storage
 
 router = APIRouter(prefix="/api", tags=["pet-discovery"])
@@ -378,6 +379,7 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate, user: Optional[d
                 ),
             )
             enq = cur.fetchone()
+            events.notify(cur, events.shop_topic(pl["shop_id"]))
             conn.commit()
             return {"enquiry": enq}
 
@@ -662,6 +664,7 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
                     breed_req_seen_at is None or br["updated_at"] > breed_req_seen_at
                 )
             cur.execute("UPDATE shops SET pet_listing_seen_at = NOW() WHERE id = %s", (shop["id"],))
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
 
             payload = {"listings": listings, "stats": stats, "enquiries": enquiries, "breed_requests": breed_requests}
@@ -714,6 +717,7 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
                 ),
             )
             listing = cur.fetchone()
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             cache.invalidate_prefix("pet_discovery:")
             return {"listing": listing}
@@ -947,6 +951,8 @@ def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_ro
             req_row = cur.fetchone()
             if AUTO_APPROVE_SHOP_REQUESTS:
                 req_row = _approve_breed_request(cur, req_row["id"], "Auto-approved (pilot mode)")
+            events.notify(cur, events.shop_topic(shop["id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
     if AUTO_APPROVE_SHOP_REQUESTS:
         cache.invalidate_prefix("pet_discovery:")
@@ -962,8 +968,9 @@ def shop_mark_breed_requests_seen(user: dict = Depends(require_role("shop_owner"
             ensure_pet_notification_schema(cur)
             shop = _get_owner_shop(cur, user["id"])
             cur.execute("UPDATE shops SET breed_request_seen_at = NOW() WHERE id = %s", (shop["id"],))
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
-    return {"seen": True}
+            return {"seen": True}
 
 
 class ShopEnquiryUpdate(BaseModel):
@@ -985,8 +992,9 @@ def shop_update_enquiry_status(enquiry_id: int, body: ShopEnquiryUpdate, user: d
             row = cur.fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Enquiry not found")
+            events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
-    return {"enquiry": row}
+            return {"enquiry": row}
 
 
 # =============================================================================
@@ -1128,6 +1136,8 @@ def admin_review_breed_request(request_id: int, body: AdminBreedRequestReview, u
                     (new_status, body.admin_notes.strip(), request_id),
                 )
                 updated = cur.fetchone()
+            events.notify(cur, events.shop_topic(br["shop_id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             cache.invalidate_prefix("pet_discovery:")
             return {"breed_request": updated}
@@ -1163,6 +1173,8 @@ def admin_review_pet_listing(listing_id: int, body: AdminPetReview, user: dict =
                 (mapping[body.action], body.admin_review_notes.strip(), verified, listing_id),
             )
             updated = cur.fetchone()
+            events.notify(cur, events.shop_topic(updated["shop_id"]))
+            events.notify(cur, events.ADMIN_TOPIC)
             conn.commit()
             cache.invalidate_prefix("pet_discovery:")
             return {"listing": updated}
