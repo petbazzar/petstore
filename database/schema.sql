@@ -531,3 +531,24 @@ CREATE TABLE IF NOT EXISTS customer_recent_locations (
 );
 CREATE INDEX IF NOT EXISTS idx_recent_locations_user ON customer_recent_locations(user_id, last_used_at DESC);
 CREATE INDEX IF NOT EXISTS idx_recent_locations_client ON customer_recent_locations(client_key, last_used_at DESC);
+
+-- ============================================================================
+-- First-party site analytics (see database/migrations/010_site_analytics.sql)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS site_events (
+    id BIGSERIAL PRIMARY KEY,
+    event_type VARCHAR(40) NOT NULL
+      CHECK (event_type IN ('page_view', 'add_to_cart', 'checkout_started')),
+    portal VARCHAR(20) NOT NULL DEFAULT 'customer',
+    page VARCHAR(60) NOT NULL,
+    path TEXT NOT NULL,
+    user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    visitor_key TEXT,
+    meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_site_events_created ON site_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_site_events_type_created ON site_events(event_type, created_at);
+CREATE INDEX IF NOT EXISTS idx_site_events_page_created ON site_events(page, created_at);

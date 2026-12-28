@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 
 export interface User {
   id: number;
@@ -260,6 +261,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addToCart = (item: Omit<CartItem, "quantity">, qty = 1) => {
+    trackEvent("add_to_cart", window.location.pathname, {
+      listing_id: item.listing_id,
+      variant_id: item.variant_id,
+      shop_id: item.shop_id,
+      qty,
+    });
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.listing_id === item.listing_id);
       if (idx >= 0) {

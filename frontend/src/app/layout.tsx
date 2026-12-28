@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
 import { AuthModal } from "@/components/AuthModal";
 import { LocationModal } from "@/components/LocationModal";
 import { ThemeDrawer } from "@/components/ThemeDrawer";
+import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 
 export const metadata: Metadata = {
   icons: { icon: "/images/uyimo-logo.webp", apple: "/images/uyimo-logo.webp" },
@@ -33,6 +35,9 @@ export default function RootLayout({
           <AuthModal />
           <LocationModal />
           <ThemeDrawer />
+          <Suspense fallback={null}>
+            <AnalyticsTracker />
+          </Suspense>
         </AppProvider>
       </body>
     </html>

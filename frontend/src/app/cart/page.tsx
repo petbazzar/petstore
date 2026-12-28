@@ -23,6 +23,7 @@ import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 
 export default function CartPage() {
   const {
@@ -167,6 +168,11 @@ export default function CartPage() {
     }
     setError("");
     setSubmitting(true);
+    trackEvent("checkout_started", "/cart", {
+      shops: groupedByShop.length,
+      items: cart.reduce((s, c) => s + c.quantity, 0),
+      total_inr: grandTotal,
+    });
     try {
       const res = await apiFetch("/api/orders", {
         method: "POST",

@@ -6,7 +6,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from app import config
 from app.config import CORS_ORIGINS
 from app.cache import cache
-from app.routers import auth, storefront, shop, admin, pet_discovery, locations
+from app.routers import auth, storefront, shop, admin, pet_discovery, locations, analytics
 from app.services import events
 
 
@@ -76,6 +76,7 @@ app.include_router(shop.router)
 app.include_router(admin.router)
 app.include_router(pet_discovery.router)
 app.include_router(locations.router)
+app.include_router(analytics.router)
 
 
 @app.get("/api/health")

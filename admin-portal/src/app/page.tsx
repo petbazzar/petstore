@@ -22,13 +22,15 @@ import {
   Film,
   Search,
   ClipboardCheck,
+  BarChart3,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { subscribeEvents } from "@/lib/events";
 import { AdminPetDiscoveryTab } from "@/components/AdminPetDiscoveryTab";
+import { AdminAnalyticsTab } from "@/components/AdminAnalyticsTab";
 
-type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders";
+type AdminTab = "dashboard" | "approvals" | "pet_discovery" | "products" | "taxonomy" | "shops" | "orders" | "analytics";
 
 const PAGE_SIZES = { products: 15, orders: 20 } as const;
 
@@ -303,7 +305,7 @@ export default function AdminPortalPage() {
   // Honor ?tab= deep links (e.g. back navigation from the product editor).
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t && ["dashboard", "approvals", "pet_discovery", "products", "taxonomy", "shops", "orders"].includes(t)) {
+    if (t && ["dashboard", "approvals", "pet_discovery", "products", "taxonomy", "shops", "orders", "analytics"].includes(t)) {
       setTab(t as AdminTab);
     }
   }, []);
@@ -335,6 +337,8 @@ export default function AdminPortalPage() {
   // re-fetch the lightweight metrics endpoint and silently refresh the
   // visible tab.
   const [petRefreshTick, setPetRefreshTick] = useState(0);
+  const [analyticsRefreshTick, setAnalyticsRefreshTick] = useState(0);
+  const lastAnalyticsRefresh = useRef(0);
   const tabRef = useRef<AdminTab>("dashboard");
   const loadTabDataRef = useRef(loadTabData);
   useEffect(() => {
@@ -343,7 +347,17 @@ export default function AdminPortalPage() {
   });
   useEffect(() => {
     if (!isAdmin) return;
-    return subscribeEvents("/api/admin/events", () => {
+    return subscribeEvents("/api/admin/events", (event) => {
+      // `analytics` events fire on every tracked page view — don't touch the
+      // metrics endpoint for them; just bump the analytics tab (debounced so
+      // a burst of visits can't hammer the aggregation queries).
+      if (event === "analytics") {
+        if (tabRef.current === "analytics" && Date.now() - lastAnalyticsRefresh.current > 5000) {
+          lastAnalyticsRefresh.current = Date.now();
+          setAnalyticsRefreshTick((t) => t + 1);
+        }
+        return;
+      }
       apiFetch("/api/admin/metrics")
         .then((m) => setDashboard((prev: any) => (prev ? { ...prev, metrics: m } : prev)))
         .catch(() => {});
@@ -485,6 +499,7 @@ export default function AdminPortalPage() {
     { key: "taxonomy", label: "Taxonomy & Brands", icon: Tags },
     { key: "shops", label: "Shops", icon: Store },
     { key: "orders", label: "Platform Orders", icon: ShoppingCart },
+    { key: "analytics", label: "Site Analytics", icon: BarChart3 },
   ];
 
   return (
@@ -1033,6 +1048,8 @@ export default function AdminPortalPage() {
             )}
 
             {tab === "pet_discovery" && <AdminPetDiscoveryTab onToast={showToast} refreshSignal={petRefreshTick} />}
+
+            {tab === "analytics" && <AdminAnalyticsTab refreshSignal={analyticsRefreshTick} />}
 
             {tab === "orders" && (
               <div className="pb-card overflow-hidden">
