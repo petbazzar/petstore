@@ -306,46 +306,81 @@ export default function CartPage() {
                         if (serviceability[group.shop_id] && !serviceability[group.shop_id].deliverable)
                           return null;
                         const unlocked = group.subtotal >= freeAbove;
+                        const pct = Math.min(100, Math.round((group.subtotal / freeAbove) * 100));
+
+                        if (unlocked) {
+                          const savedFee = group.base_delivery_charge;
+                          return (
+                            <div
+                              className="mt-2 flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5"
+                              style={{
+                                borderColor: "var(--pb-success)",
+                                backgroundColor: "var(--pb-success-soft)",
+                              }}
+                            >
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                                style={{ backgroundColor: "var(--pb-success)", color: "var(--pb-on-primary)" }}
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                              </span>
+                              <div className="text-xs" style={{ color: "var(--pb-success)" }}>
+                                <div className="font-extrabold">FREE delivery unlocked on this order!</div>
+                                {savedFee > 0 && (
+                                  <div className="mt-0.5 font-medium opacity-80">
+                                    You're saving {formatINR(savedFee)} on delivery from {group.shop_name}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        const fee = groupDeliveryFee(group);
                         return (
                           <div
-                            className="mt-2 w-full rounded-lg px-3 py-2 text-xs"
+                            className="mt-2 w-full overflow-hidden rounded-xl border border-dashed"
                             style={{
-                              backgroundColor: unlocked
-                                ? "var(--pb-success-soft)"
-                                : "var(--pb-primary-soft)",
-                              color: unlocked
-                                ? "var(--pb-success)"
-                                : "var(--pb-primary-soft-text)",
+                              borderColor: "var(--pb-secondary)",
+                              backgroundColor: "var(--pb-secondary-soft)",
                             }}
                           >
-                            {unlocked ? (
-                              <span className="inline-flex items-center gap-1.5 font-bold">
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                FREE delivery unlocked on this order!
+                            <div className="flex items-center gap-2.5 px-3 pt-2.5">
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                                style={{ backgroundColor: "var(--pb-secondary)", color: "var(--pb-on-secondary)" }}
+                              >
+                                <Truck className="h-4 w-4" />
                               </span>
-                            ) : (
-                              <>
-                                <div className="font-bold">
-                                  Add {formatINR(freeAbove - group.subtotal)} more from{" "}
-                                  {group.shop_name} to get FREE delivery
+                              <div
+                                className="min-w-0 flex-1 text-xs"
+                                style={{ color: "var(--pb-secondary-soft-text)" }}
+                              >
+                                <div className="font-extrabold">
+                                  Add {formatINR(freeAbove - group.subtotal)} more for FREE delivery
                                 </div>
-                                <div
-                                  className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full"
-                                  style={{ backgroundColor: "var(--pb-border)" }}
-                                >
-                                  <div
-                                    className="h-full rounded-full transition-all"
-                                    style={{
-                                      width: `${Math.min(
-                                        100,
-                                        (group.subtotal / freeAbove) * 100
-                                      )}%`,
-                                      backgroundColor: "var(--pb-primary)",
-                                    }}
-                                  />
+                                <div className="mt-0.5 font-medium opacity-80">
+                                  {group.shop_name} ships orders above {formatINR(freeAbove)} free
+                                  {fee > 0 && <> — save {formatINR(fee)}</>}
                                 </div>
-                              </>
-                            )}
+                              </div>
+                              <span
+                                className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm"
+                                style={{ backgroundColor: "var(--pb-secondary)" }}
+                              >
+                                {pct}%
+                              </span>
+                            </div>
+                            <div className="mt-2.5 h-1.5 w-full" style={{ backgroundColor: "var(--pb-border)" }}>
+                              <div
+                                className="h-full rounded-r-full transition-all duration-500"
+                                style={{
+                                  width: `${pct}%`,
+                                  background:
+                                    "linear-gradient(90deg, var(--pb-secondary), var(--pb-primary))",
+                                }}
+                              />
+                            </div>
                           </div>
                         );
                       })()}
