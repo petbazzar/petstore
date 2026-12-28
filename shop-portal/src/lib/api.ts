@@ -1,5 +1,12 @@
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number, public readonly code?: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit & { token?: string | null } = {}
@@ -29,11 +36,17 @@ export async function apiFetch<T = any>(
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
+    let code: string | undefined;
     try {
       const err = await res.json();
-      detail = err.detail || detail;
+      if (err.detail && typeof err.detail === "object" && !Array.isArray(err.detail)) {
+        code = err.detail.code;
+        detail = err.detail.message || detail;
+      } else {
+        detail = err.detail || detail;
+      }
     } catch {}
-    throw new Error(detail);
+    throw new ApiError(detail, res.status, code);
   }
   return res.json();
 }

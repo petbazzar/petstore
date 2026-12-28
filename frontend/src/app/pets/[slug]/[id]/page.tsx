@@ -24,6 +24,7 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { StorefrontLoadError } from "@/components/StorefrontLoadError";
+import { LocationGate } from "@/components/LocationModal";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
@@ -32,7 +33,7 @@ export default function PetDetailPage() {
   const params = useParams();
   const slug = String(params?.slug || "");
   const id = String(params?.id || "");
-  const { user, showToast } = useApp();
+  const { user, showToast, locality } = useApp();
 
   const [viewerId] = useState(() => {
     if (typeof window === "undefined") return "";
@@ -43,7 +44,7 @@ export default function PetDetailPage() {
     }
     return v;
   });
-  const { data, loading, failed, error, retry } = useStorefrontRequest(id ? `/api/pets/${slug}/${id}?viewer=${encodeURIComponent(viewerId)}` : null);
+  const { data, loading, failed, error, retry } = useStorefrontRequest(id && locality ? `/api/pets/${slug}/${id}?viewer=${encodeURIComponent(viewerId)}` : null);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
 
   const [enqName, setEnqName] = useState("");
@@ -84,6 +85,18 @@ export default function PetDetailPage() {
       setSubmitting(false);
     }
   };
+
+  if (!locality) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <StorefrontHeader />
+        <main className="flex-1 px-4 py-12">
+          <LocationGate message="Set your delivery location to view this pet listing and enquire with the shop." />
+        </main>
+        <StorefrontFooter />
+      </div>
+    );
+  }
 
   if (id && loading) {
     return (

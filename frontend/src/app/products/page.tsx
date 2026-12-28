@@ -22,6 +22,7 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { StorefrontLoadError } from "@/components/StorefrontLoadError";
+import { LocationGate } from "@/components/LocationModal";
 import { Pager } from "@/components/Pager";
 import { formatINR } from "@/lib/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
@@ -576,6 +577,18 @@ function ProductsContent() {
       {label} <X className="h-3 w-3" />
     </ActionButton>
   );
+
+  if (!locality) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <StorefrontHeader />
+        <main className="flex-1 px-4 py-12">
+          <LocationGate message="Set your delivery location to browse products with exact delivery distance and shop availability." />
+        </main>
+        <StorefrontFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col">

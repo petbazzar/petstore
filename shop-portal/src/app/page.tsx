@@ -34,12 +34,14 @@ import {
   MessageSquare,
   Navigation,
   Share2,
+  Map,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { MobileLogin } from "@/components/MobileLogin";
 import { UnavailableItemDialog, type UnavailableItemTarget } from "@/components/UnavailableItemDialog";
+import { OrderMapPreview } from "@/components/OrderMapPreview";
 
 type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
 
@@ -185,6 +187,11 @@ export default function ShopPortalPage() {
   const [orderFilter, setOrderFilter] = useState<string>("all");
   const [orderSearch, setOrderSearch] = useState<string>("");
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [mapOpenFor, setMapOpenFor] = useState<number | null>(null);
+  const [waFor, setWaFor] = useState<number | null>(null);
+  const [waNumber, setWaNumber] = useState(() =>
+    typeof window !== "undefined" ? localStorage.getItem("pb_delivery_whatsapp") || "" : ""
+  );
   const [unavailableItem, setUnavailableItem] = useState<UnavailableItemTarget | null>(null);
   const [customData, setCustomData] = useState<any>({ requests: [], pet_types: [], categories: [] });
   const [loading, setLoading] = useState(true);
@@ -751,14 +758,17 @@ export default function ShopPortalPage() {
           `${o.delivery_address}, ${o.delivery_locality} ${o.delivery_pincode || ""}`.trim()
         )}`;
 
-  const shareOrder = async (o: any) => {
-    const text = [
+  const orderShareText = (o: any) =>
+    [
       `Delivery for order ${o.order_number}`,
       `Customer: ${o.customer_name || "-"} · ${o.customer_phone}`,
       `Address: ${o.delivery_address}, ${o.delivery_locality}${o.delivery_pincode ? ` - ${o.delivery_pincode}` : ""}`,
       `Map: ${orderMapUrl(o)}`,
       `COD to collect: ${formatINR(o.total_inr, 2)}`,
     ].join("\n");
+
+  const shareOrder = async (o: any) => {
+    const text = orderShareText(o);
     try {
       if (navigator.share) {
         await navigator.share({ title: `Order ${o.order_number}`, text });
@@ -773,6 +783,20 @@ export default function ShopPortalPage() {
     } catch {
       showToast("Could not share — open the map link and copy it manually");
     }
+  };
+
+  const sendWhatsApp = (o: any) => {
+    const digits = waNumber.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      showToast("Enter a valid WhatsApp number (10–15 digits, e.g. 919842100001)");
+      return;
+    }
+    localStorage.setItem("pb_delivery_whatsapp", digits);
+    window.open(
+      `https://wa.me/${digits}?text=${encodeURIComponent(orderShareText(o))}`,
+      "_blank"
+    );
+    setWaFor(null);
   };
 
   const cancelUnavailableItem = async (target: UnavailableItemTarget, quantity: number) => {
@@ -1740,6 +1764,14 @@ export default function ShopPortalPage() {
                                   <MapPin className="h-3 w-3" /> {o.delivery_address}, {o.delivery_locality}
                                   {o.delivery_pincode ? ` - ${o.delivery_pincode}` : ""} ({o.distance_km} km)
                                 </span>
+                                {Number(o.delivery_change_count || 0) > 0 && (
+                                  <span
+                                    className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    style={{ backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }}
+                                  >
+                                    Customer updated delivery address
+                                  </span>
+                                )}
                               </div>
                               <div className="mt-2 flex flex-wrap items-center gap-2">
                                 <a
@@ -1759,7 +1791,63 @@ export default function ShopPortalPage() {
                                 >
                                   <Share2 className="h-3.5 w-3.5" /> Share with team
                                 </ActionButton>
+                                {o.delivery_lat != null && o.delivery_lng != null && (
+                                  <ActionButton
+                                    onClick={() => setMapOpenFor(mapOpenFor === o.id ? null : o.id)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                                    style={{ borderColor: "var(--pb-border)" }}
+                                  >
+                                    <Map className="h-3.5 w-3.5" /> {mapOpenFor === o.id ? "Hide pin" : "View pin"}
+                                  </ActionButton>
+                                )}
+                                <ActionButton
+                                  onClick={() => setWaFor(waFor === o.id ? null : o.id)}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                                  style={{ borderColor: "var(--pb-border)" }}
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
+                                </ActionButton>
                               </div>
+                              {waFor === o.id && (
+                                <ActionForm
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    sendWhatsApp(o);
+                                  }}
+                                  className="mt-2 flex flex-wrap items-center gap-2"
+                                >
+                                  <input
+                                    value={waNumber}
+                                    onChange={(e) => setWaNumber(e.target.value)}
+                                    placeholder="Driver WhatsApp no. e.g. 919842100001"
+                                    className="w-64 rounded-xl border bg-white px-3 py-1.5 text-xs outline-none"
+                                    style={{ borderColor: "var(--pb-border)" }}
+                                  />
+                                  <ActionButton type="submit" className="pb-btn-primary rounded-xl px-3 py-1.5 text-xs font-bold">
+                                    Send location
+                                  </ActionButton>
+                                </ActionForm>
+                              )}
+                              {mapOpenFor === o.id && o.delivery_lat != null && o.delivery_lng != null && (
+                                <div className="mt-2 w-full max-w-md">
+                                  <OrderMapPreview
+                                    delivery={{
+                                      lat: Number(o.delivery_lat),
+                                      lng: Number(o.delivery_lng),
+                                      label: `${o.delivery_address}, ${o.delivery_locality}`,
+                                    }}
+                                    shop={
+                                      dashboard?.shop?.latitude != null && dashboard?.shop?.longitude != null
+                                        ? {
+                                            lat: Number(dashboard.shop.latitude),
+                                            lng: Number(dashboard.shop.longitude),
+                                            label: dashboard.shop.name || "Shop",
+                                          }
+                                        : null
+                                    }
+                                  />
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex flex-col items-end gap-2">

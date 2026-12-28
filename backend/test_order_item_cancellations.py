@@ -121,6 +121,7 @@ class OrderItemCancellationTests(unittest.TestCase):
         body = storefront.CheckoutRequest(
             items=[storefront.CartItemIn(listing_id=listing_id, quantity=qty) for listing_id, qty in entries],
             delivery_address="Test Address", delivery_locality="Madurai", delivery_pincode="625020", customer_phone="12345",
+            lat=9.93, lng=78.12,
         )
         return storefront.create_cod_order(body, self.customer)["orders"][0]
 

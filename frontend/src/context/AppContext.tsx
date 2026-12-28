@@ -80,16 +80,17 @@ interface AppContextValue {
   user: User | null;
   token: string | null;
   authLoading: boolean;
-  requestOtp: (phone: string, email?: string) => Promise<OtpChallenge>;
+  requestOtp: (phone?: string, email?: string) => Promise<OtpChallenge>;
   verifyOtp: (challengeId: string, otp: string, fullName?: string) => Promise<User>;
   logout: () => void;
   locality: Locality | null;
-  localities: Locality[];
   setLocality: (loc: Locality) => void;
   detectCurrentLocation: () => Promise<Locality | null>;
   locatingGps: boolean;
   locationModalOpen: boolean;
   setLocationModalOpen: (open: boolean) => void;
+  locationModalTab: "search" | "map";
+  openLocationModal: (tab?: "search" | "map") => void;
   cart: CartItem[];
   addToCart: (item: Omit<CartItem, "quantity">, qty?: number) => void;
   updateCartQty: (listingId: number, qty: number) => void;
@@ -108,10 +109,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [localities, setLocalities] = useState<Locality[]>([]);
   const [locality, setLocalityState] = useState<Locality | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationModalTab, setLocationModalTab] = useState<"search" | "map">("search");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -154,12 +155,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
     }
 
-    apiFetch<{ localities: Locality[] }>("/api/storefront/localities")
-      .then((res) => {
-        if (res.localities?.length) setLocalities(res.localities);
-      })
-      .catch(() => {});
   }, []);
+
+  const openLocationModal = (tab: "search" | "map" = "search") => {
+    setLocationModalTab(tab);
+    setLocationModalOpen(true);
+  };
 
   useEffect(() => {
     localStorage.setItem("pb_cart", JSON.stringify(cart));
@@ -234,8 +235,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const requestOtp = (phone: string, email?: string) => apiFetch<OtpChallenge>(
-    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, email: email || undefined, role: "customer" }) }
+  const requestOtp = (phone: string | undefined, email?: string) => apiFetch<OtpChallenge>(
+    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone: phone || undefined, email: email || undefined, role: "customer" }) }
   );
 
   const verifyOtp = async (challengeId: string, otp: string, fullName = "") => {
@@ -306,12 +307,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         verifyOtp,
         logout,
         locality,
-        localities,
         setLocality,
         detectCurrentLocation,
         locatingGps,
         locationModalOpen,
         setLocationModalOpen,
+        locationModalTab,
+        openLocationModal,
         cart,
         addToCart,
         updateCartQty,

@@ -50,7 +50,7 @@ def me(user: dict = Depends(get_current_user)):
 
 
 class OtpRequest(BaseModel):
-    phone: str = Field(min_length=10, max_length=30)
+    phone: str | None = Field(default=None, max_length=30)
     email: str | None = Field(default=None, max_length=254)
     role: Literal["customer", "shop_owner"]
 

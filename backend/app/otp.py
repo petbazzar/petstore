@@ -163,14 +163,16 @@ def send_email(email: str, code: str):
         raise HTTPException(502, "Unable to send OTP email. Please try again later") from None
 
 
-def request_otp(phone: str, role: str, source_ip: str, email: str | None = None) -> dict:
-    phone = normalize_phone(phone)
+def request_otp(phone: str | None, role: str, source_ip: str, email: str | None = None) -> dict:
+    normalized_phone = normalize_phone(phone) if phone else None
     if OTP_CHANNEL == "email":
         if not email:
             raise HTTPException(422, "Enter your email address")
         destination = normalize_email(email)
     else:
-        destination = phone
+        if not normalized_phone:
+            raise HTTPException(422, "Enter your mobile number")
+        destination = normalized_phone
     universal = bool(OTP_TEST_UNIVERSAL_CODE)
     if destination in TEST_DESTINATIONS:
         code = TEST_OTP
@@ -183,6 +185,16 @@ def request_otp(phone: str, role: str, source_ip: str, email: str | None = None)
     ensure_otp_schema()
     with get_db() as conn:
         with conn.cursor() as cur:
+            challenge_phone = normalized_phone or ""
+            if OTP_CHANNEL == "email" and not normalized_phone:
+                cur.execute(
+                    "SELECT phone FROM users WHERE lower(verified_email) = %s AND role = %s ORDER BY id LIMIT 1",
+                    (destination, role),
+                )
+                existing = cur.fetchone()
+                if not existing:
+                    raise HTTPException(422, {"code": "mobile_required", "message": "New here? Add your mobile number so shops and riders can reach you."})
+                challenge_phone = existing["phone"] or ""
             for key in sorted([f"otp-destination:{destination}", f"otp-ip:{source_ip}"]):
                 cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
             cur.execute("SELECT COUNT(*) AS count FROM auth_otp_challenges WHERE source_ip = %s AND created_at > %s", (source_ip, now - timedelta(hours=1)))
@@ -197,7 +209,7 @@ def request_otp(phone: str, role: str, source_ip: str, email: str | None = None)
             cur.execute("UPDATE auth_otp_challenges SET consumed = TRUE WHERE destination = %s AND role = %s", (destination, role))
             cur.execute(
                 "INSERT INTO auth_otp_challenges (id, phone, role, code_hash, expires_at, source_ip, channel, destination) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (challenge, phone, role, otp_digest(challenge, code), now + timedelta(minutes=5), source_ip, OTP_CHANNEL, destination),
+                (challenge, challenge_phone, role, otp_digest(challenge, code), now + timedelta(minutes=5), source_ip, OTP_CHANNEL, destination),
             )
             conn.commit()
     if destination not in TEST_DESTINATIONS and not universal:

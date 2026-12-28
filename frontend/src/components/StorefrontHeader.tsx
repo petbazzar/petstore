@@ -21,6 +21,7 @@ import {
   LocateFixed,
   Loader2,
   PlayCircle,
+  Map,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { UyimoLogo } from "@/components/Logo";
@@ -30,11 +31,9 @@ export function StorefrontHeader() {
     user,
     logout,
     locality,
-    localities,
-    setLocality,
     detectCurrentLocation,
     locatingGps,
-    setLocationModalOpen,
+    openLocationModal,
     cartCount,
     setAuthModalOpen,
   } = useApp();
@@ -99,7 +98,7 @@ export function StorefrontHeader() {
         {/* Location Selector */}
         <div className="relative hidden md:block">
           <ActionButton
-            onClick={() => (locality ? setLocOpen(!locOpen) : setLocationModalOpen(true))}
+            onClick={() => (locality ? setLocOpen(!locOpen) : openLocationModal("search"))}
             className="flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition hover:border-[var(--pb-primary)]"
             style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
           >
@@ -143,28 +142,28 @@ export function StorefrontHeader() {
                 )}
               </ActionButton>
               <div className="px-2 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
-                Or Pick a Madurai Area (Exact Distance)
+                Or set an exact delivery point
               </div>
-              {localities.map((loc) => (
-                <ActionButton
-                  key={loc.name}
-                  onClick={() => {
-                    setLocality(loc);
-                    setLocOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
-                    loc.name === locality?.name && !locality?.isGps ? "font-bold" : "hover:bg-neutral-50"
-                  }`}
-                  style={
-                    loc.name === locality?.name && !locality?.isGps
-                      ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
-                      : {}
-                  }
-                >
-                  <span>{loc.name}</span>
-                  <MapPin className="h-3 w-3 opacity-40" />
-                </ActionButton>
-              ))}
+              <ActionButton
+                onClick={() => {
+                  setLocOpen(false);
+                  openLocationModal("map");
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-bold hover:bg-neutral-50"
+              >
+                <Map className="h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                Pin exact point on map
+              </ActionButton>
+              <ActionButton
+                onClick={() => {
+                  setLocOpen(false);
+                  openLocationModal("search");
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-bold hover:bg-neutral-50"
+              >
+                <Search className="h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                Search address or area
+              </ActionButton>
             </div>
           )}
         </div>
@@ -285,6 +284,12 @@ export function StorefrontHeader() {
             <label className="block text-[11px] font-bold uppercase" style={{ color: "var(--pb-on-surface-muted)" }}>
               Delivery Location (Exact Distance)
             </label>
+            {locality && (
+              <div className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
+                <MapPin className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pb-secondary)" }} />
+                <span className="truncate">{locality.name}</span>
+              </div>
+            )}
             <ActionButton
               type="button"
               disabled={locatingGps}
@@ -304,27 +309,30 @@ export function StorefrontHeader() {
                 </>
               )}
             </ActionButton>
-            <select
-              value={locality ? (locality.isGps ? "__gps__" : locality.name) : ""}
-              onChange={(e) => {
-                const found = localities.find((l) => l.name === e.target.value);
-                if (found) setLocality(found);
-              }}
-              className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
-              style={{ borderColor: "var(--pb-border)" }}
-            >
-              {!locality && (
-                <option value="" disabled>
-                  Select delivery area
-                </option>
-              )}
-              {locality?.isGps && <option value="__gps__">GPS: {locality.name}</option>}
-              {localities.map((l) => (
-                <option key={l.name} value={l.name}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <ActionButton
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  openLocationModal("map");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border bg-white px-3 py-2 text-xs font-bold"
+                style={{ borderColor: "var(--pb-border)" }}
+              >
+                <Map className="h-3.5 w-3.5" style={{ color: "var(--pb-primary)" }} /> Pin on map
+              </ActionButton>
+              <ActionButton
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  openLocationModal("search");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border bg-white px-3 py-2 text-xs font-bold"
+                style={{ borderColor: "var(--pb-border)" }}
+              >
+                <Search className="h-3.5 w-3.5" style={{ color: "var(--pb-primary)" }} /> Search address
+              </ActionButton>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">

@@ -1,8 +1,9 @@
+import json
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.config import MADURAI_LOCALITIES
 from app.db import get_db, calc_distance_km, compute_delivery_quote
 from app.services.orders import ORDER_ITEMS_JOIN
@@ -866,8 +867,8 @@ class CheckoutRequest(BaseModel):
     delivery_locality: str
     delivery_pincode: str = ""
     customer_phone: str
-    lat: float = 9.9252
-    lng: float = 78.1490
+    lat: float
+    lng: float
     notes: str = ""
 
 
@@ -1002,6 +1003,149 @@ def my_orders(
             )
             orders = cur.fetchall()
             return {"orders": orders, "total": total, "page": page, "page_size": page_size}
+
+
+DELIVERY_EDITABLE_STATUSES = ("placed", "confirmed")
+
+
+class OrderDeliveryUpdate(BaseModel):
+    delivery_address: str
+    delivery_locality: str
+    delivery_pincode: str = ""
+    customer_phone: Optional[str] = None
+    lat: float
+    lng: float
+    expected_item_cancellation_version: Optional[int] = Field(default=None, ge=0, strict=True)
+
+
+def validate_delivery_update(body: OrderDeliveryUpdate, order: dict) -> dict:
+    """Pure preflight for PATCH /orders/{id}/delivery — raises HTTPException so it
+    is unit-testable without a DB. Returns cleaned fields."""
+    if order["status"] not in DELIVERY_EDITABLE_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="Delivery details can only be changed before the order is packed.",
+        )
+    if (
+        body.expected_item_cancellation_version is not None
+        and order["item_cancellation_version"] != body.expected_item_cancellation_version
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This order has changed. Review the latest quantities and COD amount.",
+        )
+    if not (-90 <= body.lat <= 90 and -180 <= body.lng <= 180):
+        raise HTTPException(status_code=400, detail="Invalid delivery coordinates")
+    address = body.delivery_address.strip()
+    locality = body.delivery_locality.strip()
+    if not address or not locality:
+        raise HTTPException(status_code=400, detail="Delivery address and locality are required")
+    phone = body.customer_phone.strip() if body.customer_phone is not None else None
+    if phone is not None and not phone:
+        raise HTTPException(status_code=400, detail="Contact phone cannot be empty")
+    return {
+        "address": address,
+        "locality": locality,
+        "pincode": body.delivery_pincode.strip(),
+        "phone": phone,
+    }
+
+
+@router.patch("/orders/{order_id}/delivery")
+def update_order_delivery(
+    order_id: int,
+    body: OrderDeliveryUpdate,
+    user: dict = Depends(get_current_user),
+):
+    with get_db() as conn:
+        ensure_location_tables(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM orders WHERE id = %s AND customer_id = %s FOR UPDATE",
+                (order_id, user["id"]),
+            )
+            order = cur.fetchone()
+            if not order:
+                raise HTTPException(status_code=404, detail="Order not found")
+            cleaned = validate_delivery_update(body, order)
+            # Server-side serviceability re-validation — the shop must still
+            # deliver to the new pin; the COD fee is recomputed on the current
+            # (possibly already item-cancelled) subtotal.
+            res = serviceability_by_id(
+                cur,
+                order["shop_id"],
+                body.lat,
+                body.lng,
+                cleaned["pincode"],
+                order_subtotal=float(order["subtotal_inr"]),
+            )
+            if not res["deliverable"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=res["reason"] or "The shop does not deliver to this location",
+                )
+            new_fee = float(res["delivery_fee_inr"] or 0)
+            new_dist = res["distance_km"]
+            new_total = float(order["subtotal_inr"]) + new_fee
+            previous = {
+                "delivery_address": order["delivery_address"],
+                "delivery_locality": order["delivery_locality"],
+                "delivery_pincode": order["delivery_pincode"],
+                "delivery_lat": order["delivery_lat"],
+                "delivery_lng": order["delivery_lng"],
+                "customer_phone": order["customer_phone"],
+                "delivery_charge_inr": float(order["delivery_charge_inr"]),
+            }
+            log_entry = {
+                "at": datetime.now(timezone.utc).isoformat(),
+                "by": "customer",
+                "old": previous,
+                "new": {
+                    "delivery_address": cleaned["address"],
+                    "delivery_locality": cleaned["locality"],
+                    "delivery_pincode": cleaned["pincode"],
+                    "delivery_lat": body.lat,
+                    "delivery_lng": body.lng,
+                    "customer_phone": cleaned["phone"] or order["customer_phone"],
+                    "delivery_charge_inr": new_fee,
+                },
+            }
+            cur.execute(
+                """
+                UPDATE orders SET
+                    delivery_address = %s, delivery_locality = %s, delivery_pincode = %s,
+                    delivery_lat = %s, delivery_lng = %s,
+                    customer_phone = COALESCE(%s, customer_phone),
+                    distance_km = %s, delivery_charge_inr = %s, total_inr = %s,
+                    delivery_change_count = delivery_change_count + 1,
+                    delivery_updated_at = NOW(),
+                    delivery_change_log = delivery_change_log || %s::jsonb,
+                    item_cancellation_version = item_cancellation_version + 1,
+                    updated_at = NOW()
+                WHERE id = %s
+                RETURNING *
+                """,
+                (
+                    cleaned["address"],
+                    cleaned["locality"],
+                    cleaned["pincode"],
+                    body.lat,
+                    body.lng,
+                    cleaned["phone"],
+                    new_dist,
+                    new_fee,
+                    new_total,
+                    json.dumps(log_entry),
+                    order_id,
+                ),
+            )
+            updated = cur.fetchone()
+            conn.commit()
+            return {
+                "order": updated,
+                "previous_delivery": previous,
+                "fee_change_inr": new_fee - previous["delivery_charge_inr"],
+            }
 
 
 # =============================================================================

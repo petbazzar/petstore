@@ -1,0 +1,7 @@
+BEGIN;
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_change_count INT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_updated_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_change_log JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+COMMIT;

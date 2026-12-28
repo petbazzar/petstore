@@ -5,11 +5,12 @@ import { ActionButton, ActionForm } from "@/components/ActionControls";
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 
 export function AuthModal() {
   const { authModalOpen, setAuthModalOpen, requestOtp, verifyOtp } = useApp();
   const [phone, setPhone] = useState("");
+  const [needPhone, setNeedPhone] = useState(false);
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [challenge, setChallenge] = useState("");
@@ -37,6 +38,7 @@ export function AuthModal() {
       setChallenge("");
       setOtp("");
       setError("");
+      setNeedPhone(false);
     }
   }, [authModalOpen]);
 
@@ -44,12 +46,13 @@ export function AuthModal() {
     setError("");
     setLoading(true);
     try {
-      const res = await requestOtp(phone, emailOtp ? email : undefined);
+      const res = await requestOtp(phone || undefined, emailOtp ? email : undefined);
       setChallenge(res.challenge_id);
       setSentTo(res.destination);
       setOtp("");
       setRetryAt(Date.now() + res.resend_after * 1000);
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === "mobile_required") setNeedPhone(true);
       setError(err instanceof Error ? err.message : "Unable to send OTP");
     } finally {
       setLoading(false);
@@ -87,9 +90,9 @@ export function AuthModal() {
           {emailOtp && <label className="block text-xs font-semibold">Email address
             <input type="email" autoComplete="email" required maxLength={254} value={email} disabled={!!challenge || loading} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" className="mt-1 w-full rounded-lg border px-3 py-2.5 text-base" />
           </label>}
-          <label className="block text-xs font-semibold">Mobile number (+91)
+          {(!emailOtp || needPhone) && <label className="block text-xs font-semibold">Mobile number (+91)
             <input type="tel" autoComplete="tel-national" required value={phone} disabled={!!challenge || loading} onChange={event => setPhone(event.target.value)} placeholder="10-digit mobile number" className="mt-1 w-full rounded-lg border px-3 py-2.5 text-base" />
-          </label>
+          </label>}
           {!challenge && <p className="text-[11px] opacity-60">Your name is taken from your email — you can edit it later in your account.</p>}
           {challenge && <label className="block text-xs font-semibold">{emailOtp ? "6-digit OTP from your email (valid for 5 minutes)" : "6-digit OTP (valid for 5 minutes)"}
             <input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={otp} onChange={event => setOtp(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2.5 text-base" />

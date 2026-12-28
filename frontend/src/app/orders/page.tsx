@@ -4,9 +4,10 @@ import { ActionButton } from "@/components/ActionControls";
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Package, Store, MapPin, Banknote, CheckCircle2, Clock } from "lucide-react";
+import { Package, Store, MapPin, Banknote, CheckCircle2, Clock, Pencil } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { OrderDeliveryEditor } from "@/components/OrderDeliveryEditor";
 import { Pager } from "@/components/Pager";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -29,14 +30,22 @@ interface OrderItem {
 interface Order {
   id: number;
   order_number: string;
+  shop_id: number;
   payment_method: string;
   status: string;
+  subtotal_inr: number;
   total_inr: number;
   delivery_charge_inr: number;
   distance_km: number;
   shop_name: string;
   delivery_address: string;
   delivery_locality: string;
+  delivery_pincode?: string;
+  delivery_lat?: number | null;
+  delivery_lng?: number | null;
+  customer_phone?: string;
+  item_cancellation_version: number;
+  delivery_change_count?: number;
   created_at: string;
   items: OrderItem[];
 }
@@ -50,12 +59,14 @@ const STEPS = [
 ];
 
 export default function OrdersPage() {
-  const { user, setAuthModalOpen } = useApp();
+  const { user, setAuthModalOpen, showToast } = useApp();
   const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     if (!user) {
@@ -100,7 +111,7 @@ export default function OrdersPage() {
       window.removeEventListener("pageshow", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [user, page]);
+  }, [user, page, refreshTick]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -260,9 +271,25 @@ export default function OrdersPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-50 px-6 py-3 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                     <span className="flex items-center gap-1">
                       <MapPin className="h-3.5 w-3.5" /> {order.delivery_address}, {order.delivery_locality}
+                      {Number(order.delivery_change_count || 0) > 0 && (
+                        <span className="ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }}>
+                          Address updated
+                        </span>
+                      )}
                     </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" /> Placed {new Date(order.created_at).toLocaleString()}
+                    <span className="flex items-center gap-3">
+                      {["placed", "confirmed"].includes(order.status) && (
+                        <ActionButton
+                          onClick={() => setEditingOrder(order)}
+                          className="inline-flex items-center gap-1 font-bold hover:underline"
+                          style={{ color: "var(--pb-primary)" }}
+                        >
+                          <Pencil className="h-3 w-3" /> Change delivery details
+                        </ActionButton>
+                      )}
+                      <span className="flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" /> Placed {new Date(order.created_at).toLocaleString()}
+                      </span>
                     </span>
                   </div>
                 </div>
@@ -272,6 +299,23 @@ export default function OrdersPage() {
           </div>
         )}
       </main>
+
+      {editingOrder && (
+        <OrderDeliveryEditor
+          order={editingOrder}
+          onClose={() => setEditingOrder(null)}
+          onSaved={(res) => {
+            setEditingOrder(null);
+            const feeChange = Number(res.fee_change_inr || 0);
+            showToast(
+              feeChange !== 0
+                ? `Delivery details updated — new COD total ${formatINR(res.order?.total_inr ?? 0, 2)}`
+                : "Delivery details updated"
+            );
+            setRefreshTick((t) => t + 1);
+          }}
+        />
+      )}
 
       <StorefrontFooter />
     </div>

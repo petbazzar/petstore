@@ -54,7 +54,7 @@ interface AppContextValue {
   user: User | null;
   token: string | null;
   authLoading: boolean;
-  requestOtp: (phone: string, email?: string) => Promise<OtpChallenge>;
+  requestOtp: (phone?: string, email?: string) => Promise<OtpChallenge>;
   verifyOtp: (challengeId: string, otp: string) => Promise<User>;
   logout: () => void;
   locality: Locality;
@@ -140,8 +140,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Delivery location set to ${loc.name}`);
   };
 
-  const requestOtp = (phone: string, email?: string) => apiFetch<OtpChallenge>(
-    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone, email: email || undefined, role: "shop_owner" }) }
+  const requestOtp = (phone: string | undefined, email?: string) => apiFetch<OtpChallenge>(
+    "/api/auth/otp/request", { method: "POST", body: JSON.stringify({ phone: phone || undefined, email: email || undefined, role: "shop_owner" }) }
   );
 
   const verifyOtp = async (challengeId: string, otp: string) => {

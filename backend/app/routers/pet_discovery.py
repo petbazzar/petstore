@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Form
 from pydantic import BaseModel
@@ -276,9 +276,10 @@ def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(Non
             if not row or row["approval_status"] not in ("approved", "published") or row["availability_status"] == "archived":
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
-            # Increment views — one count per unique viewer (logged-in user or
-            # browser session id); requests without a viewer key always count.
-            viewer_key = f"user:{user['id']}" if user else (f"anon:{viewer[:64]}" if viewer else None)
+            # Increment views — one count per unique viewer per day (logged-in
+            # user or browser session id); requests without a viewer key
+            # always count.
+            viewer_key = _viewer_key(user, viewer)
             new_view = viewer_key is None
             if viewer_key:
                 cur.execute(
@@ -397,6 +398,16 @@ def _ensure_favorites_table(cur):
         """
     )
     cur.execute("CREATE INDEX IF NOT EXISTS pet_favorites_listing ON pet_favorites (listing_id)")
+
+
+def _viewer_key(user: Optional[dict], viewer: Optional[str]) -> Optional[str]:
+    """Dedupe key for pet_views: one view per viewer per UTC day per listing.
+
+    Returns None for requests with no identifiable viewer — those always
+    count (no dedupe possible).
+    """
+    base = f"user:{user['id']}" if user else (f"anon:{viewer[:48]}" if viewer else None)
+    return f"{base}:{datetime.now(timezone.utc).date().isoformat()}" if base else None
 
 
 def _ensure_views_table(cur):

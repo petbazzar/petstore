@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionButton } from "@/components/ActionControls";
+import { ActionButton, ActionForm } from "@/components/ActionControls";
 
 import React, { useEffect, useRef, useState } from "react";
 import { LocateFixed, Loader2, MapPin, Search, X, Bookmark, Clock3, Map } from "lucide-react";
@@ -57,13 +57,21 @@ async function reverseGeocode(lat: number, lng: number): Promise<{ name: string;
   return { name, pincode };
 }
 
-function MapPicker({ onSelect }: { onSelect: (loc: Locality) => void }) {
+export function MapPicker({
+  onSelect,
+  initial,
+  focus,
+}: {
+  onSelect: (loc: Locality) => void;
+  initial?: { lat: number; lng: number };
+  focus?: { lat: number; lng: number } | null;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
+  const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(initial ?? null);
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
@@ -75,23 +83,53 @@ function MapPicker({ onSelect }: { onSelect: (loc: Locality) => void }) {
   useEffect(() => {
     if (!ready || !ref.current || mapRef.current) return;
     const L = window.L;
-    const map = L.map(ref.current).setView([9.9252, 78.1198], 12);
+    const map = L.map(ref.current).setView(
+      initial ? [initial.lat, initial.lng] : [9.9252, 78.1198],
+      initial ? 16 : 12
+    );
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
       maxZoom: 19,
     }).addTo(map);
-    map.on("click", (e: any) => {
-      if (markerRef.current) markerRef.current.setLatLng(e.latlng);
-      else markerRef.current = L.marker(e.latlng, { draggable: true }).addTo(map);
-      setPicked({ lat: e.latlng.lat, lng: e.latlng.lng });
-    });
+    const dropMarker = (latlng: any) => {
+      if (markerRef.current) {
+        markerRef.current.setLatLng(latlng);
+      } else {
+        const marker = L.marker(latlng, { draggable: true }).addTo(map);
+        marker.on("dragend", () => {
+          const p = marker.getLatLng();
+          setPicked({ lat: p.lat, lng: p.lng });
+        });
+        markerRef.current = marker;
+      }
+      setPicked({ lat: latlng.lat, lng: latlng.lng });
+    };
+    map.on("click", (e: any) => dropMarker(e.latlng));
+    if (initial) dropMarker({ lat: initial.lat, lng: initial.lng });
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !focus || !mapRef.current) return;
+    const L = window.L;
+    mapRef.current.flyTo([focus.lat, focus.lng], 16);
+    if (markerRef.current) markerRef.current.setLatLng([focus.lat, focus.lng]);
+    else {
+      const marker = L.marker([focus.lat, focus.lng], { draggable: true }).addTo(mapRef.current);
+      marker.on("dragend", () => {
+        const p = marker.getLatLng();
+        setPicked({ lat: p.lat, lng: p.lng });
+      });
+      markerRef.current = marker;
+    }
+    setPicked({ lat: focus.lat, lng: focus.lng });
+  }, [focus, ready]);
 
   const confirm = async () => {
     if (!picked) return;
@@ -153,7 +191,7 @@ export function LocationModal() {
     locationModalOpen,
     setLocationModalOpen,
     locality,
-    localities,
+    locationModalTab,
     setLocality,
     detectCurrentLocation,
     locatingGps,
@@ -161,7 +199,10 @@ export function LocationModal() {
   } = useApp();
 
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<"areas" | "map">("areas");
+  const [tab, setTab] = useState<"search" | "map">("search");
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<any[] | null>(null);
+  const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number } | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<any[]>([]);
   const [recents, setRecents] = useState<any[]>([]);
 
@@ -182,15 +223,51 @@ export function LocationModal() {
       .catch(() => {});
   }, [locationModalOpen, user]);
 
+  useEffect(() => {
+    if (locationModalOpen) setTab(locationModalTab);
+  }, [locationModalOpen, locationModalTab]);
+
+  useEffect(() => {
+    if (!locationModalOpen || !locality) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLocationModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [locationModalOpen, locality, setLocationModalOpen]);
+
   if (!locationModalOpen) return null;
   const canClose = Boolean(locality);
   const outsideServiceArea = Boolean(
     locality && kmFromMadurai(locality.lat, locality.lng) > SERVICE_AREA_KM
   );
-  const ql = q.trim().toLowerCase();
-  const filtered = ql
-    ? localities.filter((l) => l.name.toLowerCase().includes(ql) || l.pincode.includes(ql))
-    : localities;
+
+  const searchAddress = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const query = q.trim();
+    if (!query || searching) return;
+    setSearching(true);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+          query
+        )}&countrycodes=in&limit=6&viewbox=77.8,10.3,78.7,9.6`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (!res.ok) throw new Error("search failed");
+      const data = await res.json();
+      setSearchResults(Array.isArray(data) ? data : []);
+    } catch {
+      setSearchResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const pickSearchResult = (r: any) => {
+    setMapFocus({ lat: Number(r.lat), lng: Number(r.lon) });
+    setTab("map");
+  };
 
   const pickRecent = (r: any) =>
     setLocality({ name: r.name, pincode: r.pincode || "", lat: r.lat, lng: r.lng, isGps: r.is_gps });
@@ -226,8 +303,14 @@ export function LocationModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-      <div className="pb-card relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-6 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      onClick={() => canClose && setLocationModalOpen(false)}
+    >
+      <div
+        className="pb-card relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {canClose && (
           <ActionButton
             onClick={() => setLocationModalOpen(false)}
@@ -322,10 +405,10 @@ export function LocationModal() {
         <div className="mt-4 flex rounded-xl border p-1 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
           <ActionButton
             type="button"
-            onClick={() => setTab("areas")}
-            className={`flex-1 rounded-lg py-1.5 ${tab === "areas" ? "bg-neutral-100" : ""}`}
+            onClick={() => setTab("search")}
+            className={`flex-1 rounded-lg py-1.5 ${tab === "search" ? "bg-neutral-100" : ""}`}
           >
-            Search area / pincode
+            Search address / area
           </ActionButton>
           <ActionButton
             type="button"
@@ -336,48 +419,55 @@ export function LocationModal() {
           </ActionButton>
         </div>
 
-        {tab === "areas" ? (
+        {tab === "search" ? (
           <>
-            <div className="mt-3 flex items-center gap-2 rounded-xl border bg-white px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+            <ActionForm
+              onSubmit={searchAddress}
+              className="mt-3 flex items-center gap-2 rounded-xl border bg-white px-3 py-2"
+              style={{ borderColor: "var(--pb-border)" }}
+            >
               <Search className="h-4 w-4 shrink-0" style={{ color: "var(--pb-on-surface-muted)" }} />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search locality or pincode..."
+                placeholder="Search your street, area or landmark..."
                 className="w-full text-base outline-none"
               />
-            </div>
+              <ActionButton
+                type="submit"
+                disabled={searching || !q.trim()}
+                className="shrink-0 text-xs font-bold disabled:opacity-50"
+                style={{ color: "var(--pb-primary)" }}
+              >
+                {searching ? "Searching..." : "Search"}
+              </ActionButton>
+            </ActionForm>
             <div className="mt-1 max-h-52 overflow-y-auto">
-              {filtered.map((loc) => (
-                <ActionButton
-                  key={loc.name}
-                  onClick={() => setLocality(loc)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                    loc.name === locality?.name && !locality?.isGps ? "font-bold" : "hover:bg-neutral-50"
-                  }`}
-                  style={
-                    loc.name === locality?.name && !locality?.isGps
-                      ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
-                      : {}
-                  }
-                >
-                  <span>
-                    {loc.name}
-                    {loc.pincode && <span className="opacity-60"> · {loc.pincode}</span>}
-                  </span>
-                  <MapPin className="h-3.5 w-3.5 opacity-40" />
-                </ActionButton>
-              ))}
-              {filtered.length === 0 && (
+              {searchResults === null ? (
                 <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                  No matching areas — try a different name or pincode, or drop a pin on the map.
+                  Search for your street, area or a nearby landmark — then confirm the exact pin on the map.
                 </div>
+              ) : searchResults.length === 0 ? (
+                <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  No matches — try a nearby landmark, or drop a pin on the map.
+                </div>
+              ) : (
+                searchResults.map((r, i) => (
+                  <ActionButton
+                    key={i}
+                    onClick={() => pickSearchResult(r)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-neutral-50"
+                  >
+                    <span className="line-clamp-2">{r.display_name}</span>
+                    <MapPin className="h-3.5 w-3.5 shrink-0 opacity-40" />
+                  </ActionButton>
+                ))
               )}
             </div>
           </>
         ) : (
           <div className="mt-3">
-            <MapPicker onSelect={(loc) => setLocality(loc)} />
+            <MapPicker onSelect={(loc) => setLocality(loc)} focus={mapFocus} />
           </div>
         )}
 

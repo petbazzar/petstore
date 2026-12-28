@@ -17,6 +17,7 @@ import {
   ArrowRight,
   LocateFixed,
   Loader2,
+  Pencil,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -33,7 +34,7 @@ export default function CartPage() {
     locality,
     detectCurrentLocation,
     locatingGps,
-    setLocationModalOpen,
+    openLocationModal,
     setAuthModalOpen,
     showToast,
   } = useApp();
@@ -161,7 +162,7 @@ export default function CartPage() {
       return;
     }
     if (!locality) {
-      setLocationModalOpen(true);
+      openLocationModal("search");
       return;
     }
     setError("");
@@ -361,23 +362,35 @@ export default function CartPage() {
                     <div>
                       <div className="mb-1 flex items-center justify-between">
                         <label className="text-xs font-bold">Delivery Location (Exact Distance)</label>
-                        <ActionButton
-                          type="button"
-                          disabled={locatingGps}
-                          onClick={detectCurrentLocation}
-                          className="inline-flex items-center gap-1 text-xs font-bold hover:underline"
-                          style={{ color: "var(--pb-primary)" }}
-                        >
-                          {locatingGps ? (
-                            <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Locating...
-                            </>
-                          ) : (
-                            <>
-                              <LocateFixed className="h-3.5 w-3.5" /> Use Current GPS
-                            </>
+                        <div className="flex items-center gap-3">
+                          <ActionButton
+                            type="button"
+                            disabled={locatingGps}
+                            onClick={detectCurrentLocation}
+                            className="inline-flex items-center gap-1 text-xs font-bold hover:underline"
+                            style={{ color: "var(--pb-primary)" }}
+                          >
+                            {locatingGps ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Locating...
+                              </>
+                            ) : (
+                              <>
+                                <LocateFixed className="h-3.5 w-3.5" /> Use Current GPS
+                              </>
+                            )}
+                          </ActionButton>
+                          {locality && (
+                            <ActionButton
+                              type="button"
+                              onClick={() => openLocationModal("search")}
+                              className="inline-flex items-center gap-1 text-xs font-bold hover:underline"
+                              style={{ color: "var(--pb-primary)" }}
+                            >
+                              <Pencil className="h-3 w-3" /> Change
+                            </ActionButton>
                           )}
-                        </ActionButton>
+                        </div>
                       </div>
                       <div
                         className="rounded-xl border px-3.5 py-2.5 text-sm font-semibold"
@@ -394,7 +407,7 @@ export default function CartPage() {
                         ) : (
                           <ActionButton
                             type="button"
-                            onClick={() => setLocationModalOpen(true)}
+                            onClick={() => openLocationModal("search")}
                             className="w-full text-left font-bold hover:underline"
                             style={{ color: "var(--pb-primary)" }}
                           >

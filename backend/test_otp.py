@@ -196,6 +196,40 @@ class OtpTests(unittest.TestCase):
                 self.assertEqual(error.exception.status_code, 422)
         send.assert_not_called()
 
+    def test_sms_request_requires_phone(self):
+        with patch.object(otp, "send_sms") as send:
+            for phone in (None, ""):
+                with self.assertRaises(HTTPException) as error:
+                    otp.request_otp(phone, "customer", "127.0.0.1")
+                self.assertEqual(error.exception.status_code, 422)
+        send.assert_not_called()
+
+    def test_email_request_without_phone_returns_mobile_required_for_new_account(self):
+        db, _, cur = self.database([None])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), patch.object(otp, "send_email") as send:
+            with self.assertRaises(HTTPException) as error:
+                otp.request_otp(None, "customer", "127.0.0.1", "new@example.com")
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(error.exception.detail["code"], "mobile_required")
+        lookup = next(call for call in cur.execute.call_args_list if call.args[0].startswith("SELECT phone FROM users"))
+        self.assertEqual(lookup.args[1], ("new@example.com", "customer"))
+        send.assert_not_called()
+
+    def test_email_request_without_phone_reuses_stored_phone_for_existing_account(self):
+        db, _, cur = self.database([{"phone": "+919876543210"}, {"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), patch.object(otp, "send_email") as send:
+            result = otp.request_otp(None, "customer", "127.0.0.1", "owner@example.com")
+        self.assertEqual(result["destination"], "owner@example.com")
+        send.assert_called_once()
+        insert = next(call.args[1] for call in cur.execute.call_args_list if call.args[0].startswith("INSERT"))
+        self.assertEqual(insert[1], "+919876543210")
+
+    def test_email_request_with_phone_skips_account_lookup(self):
+        db, _, cur = self.database([{"count": 0}])
+        with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), patch.object(otp, "send_email"):
+            otp.request_otp("9876543210", "customer", "127.0.0.1", "owner@example.com")
+        self.assertFalse(any(call.args[0].startswith("SELECT phone FROM users") for call in cur.execute.call_args_list))
+
     def test_test_email_never_sends(self):
         db, _, _ = self.database([{"count": 0}])
         with patch.object(otp, "OTP_CHANNEL", "email"), patch.object(otp, "get_db", db), patch.object(otp, "OTP_TEST_ENABLED", True), patch.object(otp, "send_email") as send:

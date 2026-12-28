@@ -27,6 +27,7 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { StorefrontLoadError } from "@/components/StorefrontLoadError";
+import { LocationGate } from "@/components/LocationModal";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 
@@ -239,7 +240,7 @@ function VideoFeedCard({
 }
 
 export default function PetsDiscoveryPage() {
-  const { user, showToast } = useApp();
+  const { user, showToast, locality } = useApp();
   const [mode, setMode] = useState<"feed" | "browse" | "favorites">("feed");
   const [favIds, setFavIds] = useState<Set<number>>(new Set());
   const [muted, setMuted] = useState(true);
@@ -704,6 +705,18 @@ export default function PetsDiscoveryPage() {
       </div>
     </div>
   );
+
+  if (!locality) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <StorefrontHeader />
+        <main className="flex-1 px-4 py-12">
+          <LocationGate message="Set your delivery location to discover pets from shops that serve your area." />
+        </main>
+        <StorefrontFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col">

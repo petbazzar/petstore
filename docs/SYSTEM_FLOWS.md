@@ -202,7 +202,11 @@ cache keys all derive from `(lat, lng, pincode)`.
   logged-in users or an opaque `client_key` (`localStorage["pb_client_key"]`,
   `g_<random><ts>`) for guests.
 
-### 3.2 The four ways a location is chosen (`LocationModal.tsx`)
+### 3.2 The ways a location is chosen (`LocationModal.tsx`)
+
+Every stored location is an **exact pin** — the curated `MADURAI_LOCALITIES`
+centroid list was removed from the UI so distance, fee, ETA and the shop's
+delivery pin are always computed for the customer's real point. Sources:
 
 1. **GPS**: `navigator.geolocation.getCurrentPosition`
    (`enableHighAccuracy`, 10 s timeout, 60 s max age). Coordinates are
@@ -211,16 +215,21 @@ cache keys all derive from `(lat, lng, pincode)`.
    `suburb|neighbourhood|city_district|town|village|road` + `city` +
    `postcode`. If reverse geocoding fails, the label falls back to
    `Current Location (lat, lng)` with empty pincode — GPS still works.
-2. **Curated locality list**: `GET /api/storefront/localities` returns the
-   hardcoded `MADURAI_LOCALITIES` (8 named areas with lat/lng/pincode, from
-   `config.py`). Search filters by name substring or pincode.
-   `GET /api/storefront/localities/search?q=` does the same server-side.
+2. **Address/area search → confirm pin**: free-text Nominatim forward
+   geocode (`/search?format=jsonv2&q=…&countrycodes=in&limit=6&viewbox=
+   77.8,10.3,78.7,9.6` — viewbox biases toward Madurai without bounding).
+   Picking a result flies the map there and drops a **draggable marker**;
+   the customer confirms the exact pin. Never stores the result's
+   coordinates without the map-confirm step.
 3. **Map pin**: Leaflet 1.9.4 loaded on demand from unpkg + OSM tiles,
    centered on Madurai (9.9252, 78.1198). Tap → draggable marker → confirm →
    same Nominatim reverse geocode → `setLocality`.
 4. **Saved address / recent**: logged-in users' `customer_addresses` (label,
    locality, city, pincode, lat/lng) and the last-used list
    (`GET /api/locations/recent`).
+
+`GET /api/storefront/localities` (+ `/search`) and `MADURAI_LOCALITIES` are
+deprecated — retained only for the QA harness; no app consumer remains.
 
 Every selection goes through `setLocality()` → updates state +
 localStorage + `recordRecentLocation()` (fire-and-forget `POST
@@ -241,6 +250,12 @@ localStorage + `recordRecentLocation()` (fire-and-forget `POST
 (9.9252, 78.1198); if > **75 km** it warns "we currently serve Madurai
 only… you can still browse". This is advisory UI — the real enforcement is
 per-shop serviceability (§4) at checkout.
+
+**Location is mandatory for catalog browsing.** The modal auto-opens on
+first visit and cannot be dismissed until a location is set; `LocationGate`
+also blocks rendering on `/`, `/products`, `/products/{slug}`, `/services`,
+`/pets`, and `/pets/{slug}/{id}` when no locality exists. `/orders`,
+`/my-pets`, and `/cart` (checkout still requires a location) are not gated.
 
 ### 3.5 Distance math (`db.py::calc_distance_km`)
 
@@ -415,7 +430,8 @@ recomputes at checkout.
 ### 7.2 `POST /api/orders` (auth required)
 
 Body: `{items:[{listing_id, quantity}], delivery_address, delivery_locality,
-delivery_pincode, customer_phone, lat, lng, notes}`.
+delivery_pincode, customer_phone, lat, lng, notes}` — `lat`/`lng` are
+required (a missing pin is a 422, never a silent Madurai-center order).
 
 1. Empty cart or non-positive qty → 400.
 2. Each listing loaded `FOR UPDATE` (locks stock row; join brings variant,
@@ -443,6 +459,22 @@ delivery_pincode, customer_phone, lat, lng, notes}`.
 
 `GET /api/orders/my` — paginated (8/page), joins shop name/locality/phone,
 embeds `order_items` per order.
+
+### 7.4 Post-order delivery change — `PATCH /api/orders/{id}/delivery`
+
+Customer-owned (`customer_id = user.id`, `FOR UPDATE` lock). Allowed only
+while `status ∈ ('placed','confirmed')` — 409 afterwards. Requires
+`delivery_address`, `delivery_locality`, `lat`, `lng` (optional
+`delivery_pincode`, `customer_phone`, `expected_item_cancellation_version`
+guard). Re-runs `serviceability_by_id` against the new pin — undeliverable
+→ 400 with no mutation. On success recomputes `distance_km`,
+`delivery_charge_inr`, `total_inr` on the current subtotal, appends an
+old→new entry to `orders.delivery_change_log` (JSONB), bumps
+`delivery_change_count`/`delivery_updated_at`, and increments
+`item_cancellation_version` so any shop session acting on a stale order is
+forced to re-read. The customer UI previews the new fee first via the
+existing `GET /api/storefront/serviceability` endpoint; the shop portal
+surfaces a "Customer updated delivery address" badge.
 
 ---
 
