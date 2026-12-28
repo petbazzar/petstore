@@ -14,8 +14,30 @@ import {
   MessageSquare,
   AlertCircle,
   Sparkles,
+  Copy,
+  MessageCircle,
 } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
+
+// Public customer-site origin for shareable pet links. Set
+// NEXT_PUBLIC_SITE_URL in production; locally we fall back to the
+// customer storefront dev server on :3000.
+const CUSTOMER_SITE = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+
+const petShareUrl = (pet: any) => {
+  let base = CUSTOMER_SITE;
+  if (!base && typeof window !== "undefined") {
+    const { protocol, hostname } = window.location;
+    base =
+      hostname === "localhost" || hostname === "127.0.0.1"
+        ? `${protocol}//${hostname}:3000`
+        : window.location.origin;
+  }
+  return `${base}/pets/${pet.slug || "pet"}/${pet.id}`;
+};
+
+const petShareText = (pet: any) =>
+  `Check out ${pet.pet_name ? `${pet.pet_name} — ` : ""}${pet.breed_name} (${pet.species_name}) on Uyimo: ${petShareUrl(pet)}`;
 
 const MEDIA_CATEGORIES = [
   { value: "MAIN_VIDEO", label: "Main Showcase Video (Primary)" },
@@ -345,6 +367,22 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
     await loadAll();
   };
 
+  const copyPetLink = async (pet: any) => {
+    try {
+      await navigator.clipboard.writeText(petShareUrl(pet));
+      onToast("Customer link copied — paste it anywhere to share");
+    } catch {
+      onToast("Could not copy link");
+    }
+  };
+
+  const sharePetWhatsApp = (pet: any) => {
+    window.open(`https://wa.me/?text=${encodeURIComponent(petShareText(pet))}`, "_blank");
+  };
+
+  const isPublicListing = (pet: any) =>
+    ["approved", "published"].includes(pet.approval_status) && pet.availability_status !== "sold";
+
   const handleUploadMedia = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadListing || !uploadFile) return;
@@ -542,6 +580,24 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {isPublicListing(pet) && (
+                    <>
+                      <ActionButton
+                        onClick={() => copyPetLink(pet)}
+                        title={petShareUrl(pet)}
+                        className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      >
+                        <Copy className="h-3.5 w-3.5" /> Copy Link
+                      </ActionButton>
+                      <ActionButton
+                        onClick={() => sharePetWhatsApp(pet)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                      </ActionButton>
+                    </>
+                  )}
                   <ActionButton
                     onClick={() => openDetail(pet)}
                     className="inline-flex items-center gap-1 rounded-xl border bg-white px-3 py-1.5 text-xs font-bold hover:border-[var(--pb-primary)]"

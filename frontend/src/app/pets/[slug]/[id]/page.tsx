@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Users,
+  Copy,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -279,6 +280,35 @@ export default function PetDetailPage() {
                   {pet.description}
                 </p>
               )}
+
+              <div className="mt-5 flex flex-wrap gap-2 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
+                <ActionButton
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(window.location.href);
+                      showToast("Link copied — share it with friends");
+                    } catch {
+                      showToast("Could not copy link");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2 text-xs font-bold hover:border-[var(--pb-primary)]"
+                  style={{ borderColor: "var(--pb-border)" }}
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy Link
+                </ActionButton>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Check out ${pet.pet_name ? `${pet.pet_name} — ` : ""}${pet.breed_name} (${pet.species_name}) on Uyimo: ${
+                      typeof window !== "undefined" ? window.location.href : ""
+                    }`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> Share on WhatsApp
+                </a>
+              </div>
             </div>
 
             {/* Section 3: Health Information */}
