@@ -296,6 +296,59 @@ export default function CartPage() {
                           {serviceability[group.shop_id].reason}
                         </div>
                       )}
+                      {(() => {
+                        const freeAbove =
+                          Number(
+                            serviceability[group.shop_id]?.free_delivery_above_inr ??
+                              group.free_delivery_above_inr
+                          ) || 0;
+                        if (freeAbove <= 0) return null;
+                        if (serviceability[group.shop_id] && !serviceability[group.shop_id].deliverable)
+                          return null;
+                        const unlocked = group.subtotal >= freeAbove;
+                        return (
+                          <div
+                            className="mt-2 w-full rounded-lg px-3 py-2 text-xs"
+                            style={{
+                              backgroundColor: unlocked
+                                ? "var(--pb-success-soft)"
+                                : "var(--pb-primary-soft)",
+                              color: unlocked
+                                ? "var(--pb-success)"
+                                : "var(--pb-primary-soft-text)",
+                            }}
+                          >
+                            {unlocked ? (
+                              <span className="inline-flex items-center gap-1.5 font-bold">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                FREE delivery unlocked on this order!
+                              </span>
+                            ) : (
+                              <>
+                                <div className="font-bold">
+                                  Add {formatINR(freeAbove - group.subtotal)} more from{" "}
+                                  {group.shop_name} to get FREE delivery
+                                </div>
+                                <div
+                                  className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full"
+                                  style={{ backgroundColor: "var(--pb-border)" }}
+                                >
+                                  <div
+                                    className="h-full rounded-full transition-all"
+                                    style={{
+                                      width: `${Math.min(
+                                        100,
+                                        (group.subtotal / freeAbove) * 100
+                                      )}%`,
+                                      backgroundColor: "var(--pb-primary)",
+                                    }}
+                                  />
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
