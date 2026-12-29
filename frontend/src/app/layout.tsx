@@ -4,7 +4,6 @@ import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
 import { AuthModal } from "@/components/AuthModal";
 import { LocationModal } from "@/components/LocationModal";
-import { ThemeDrawer } from "@/components/ThemeDrawer";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 
 export const metadata: Metadata = {
@@ -34,7 +33,6 @@ export default function RootLayout({
           {children}
           <AuthModal />
           <LocationModal />
-          <ThemeDrawer />
           <Suspense fallback={null}>
             <AnalyticsTracker />
           </Suspense>

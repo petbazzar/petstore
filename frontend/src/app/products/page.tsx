@@ -317,7 +317,7 @@ function ProductsContent() {
   const checkRow = (checked: boolean, onToggle: () => void, label: string, count?: number) => (
     <label key={label} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2.5 text-xs hover:bg-neutral-100">
       <span className="flex items-center gap-2 font-medium">
-        <input type="checkbox" checked={checked} onChange={onToggle} className="h-4 w-4 rounded accent-[#1B4D3E]" />
+        <input type="checkbox" checked={checked} onChange={onToggle} className="h-4 w-4 rounded accent-[var(--pb-primary)]" />
         {label}
       </span>
       {count !== undefined && <span className="text-[11px] opacity-60">({count})</span>}
@@ -548,7 +548,7 @@ function ProductsContent() {
               type="checkbox"
               checked={inStockOnly}
               onChange={(e) => updateParams({ in_stock: e.target.checked ? "true" : "" })}
-              className="h-4 w-4 accent-[#1B4D3E]"
+              className="h-4 w-4 accent-[var(--pb-primary)]"
             />
           </label>
           <label
@@ -564,7 +564,7 @@ function ProductsContent() {
               checked={deliverableOnly}
               disabled={!locality}
               onChange={(e) => updateParams({ deliverable_only: e.target.checked ? "true" : "" })}
-              className="h-4 w-4 accent-[#1B4D3E]"
+              className="h-4 w-4 accent-[var(--pb-primary)]"
             />
           </label>
         </div>

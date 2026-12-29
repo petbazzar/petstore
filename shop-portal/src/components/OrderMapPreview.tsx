@@ -57,11 +57,13 @@ export function OrderMapPreview({
           .bindTooltip(`Delivery: ${delivery.label}`);
         if (shop && shop.lat != null && shop.lng != null) {
           points.push([shop.lat, shop.lng]);
+          const brandColor =
+            getComputedStyle(document.documentElement).getPropertyValue("--pb-primary").trim() || "#082B68";
           L.circleMarker([shop.lat, shop.lng], {
             radius: 7,
-            color: "#1B4D3E",
+            color: brandColor,
             weight: 2,
-            fillColor: "#1B4D3E",
+            fillColor: brandColor,
             fillOpacity: 0.85,
           })
             .addTo(map)

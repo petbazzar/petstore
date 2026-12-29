@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
-import { ThemeDrawer } from "@/components/ThemeDrawer";
 
 export const metadata: Metadata = {
   title: "Uyimo Shop Owner Portal",
@@ -23,7 +22,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased" style={{ fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif' }}>
         <AppProvider>
           {children}
-          <ThemeDrawer />
         </AppProvider>
       </body>
     </html>

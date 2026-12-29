@@ -2086,7 +2086,7 @@ export default function ShopPortalPage() {
                       type="checkbox"
                       checked={delEnabled}
                       onChange={(e) => setDelEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#1B4D3E]"
+                      className="h-4 w-4 accent-[var(--pb-primary)]"
                     />
                     Delivery {delEnabled ? "Enabled" : "Disabled"}
                   </label>
@@ -2247,7 +2247,7 @@ export default function ShopPortalPage() {
                           type="checkbox"
                           checked={Boolean((svcSettings as any)[cap.key])}
                           onChange={(e) => setSvcSettings({ ...svcSettings, [cap.key]: e.target.checked })}
-                          className="h-4 w-4 accent-[#1B4D3E]"
+                          className="h-4 w-4 accent-[var(--pb-primary)]"
                         />
                       </label>
                     ))}
@@ -2278,7 +2278,7 @@ export default function ShopPortalPage() {
                               type="checkbox"
                               checked={svcSettings.grooming_pickup_drop}
                               onChange={(e) => setSvcSettings({ ...svcSettings, grooming_pickup_drop: e.target.checked })}
-                              className="h-4 w-4 accent-[#1B4D3E]"
+                              className="h-4 w-4 accent-[var(--pb-primary)]"
                             />
                             Enable Pickup &amp; Drop for Grooming
                           </label>
@@ -2289,7 +2289,7 @@ export default function ShopPortalPage() {
                               type="checkbox"
                               checked={svcSettings.hostel_pickup_drop}
                               onChange={(e) => setSvcSettings({ ...svcSettings, hostel_pickup_drop: e.target.checked })}
-                              className="h-4 w-4 accent-[#1B4D3E]"
+                              className="h-4 w-4 accent-[var(--pb-primary)]"
                             />
                             Enable Pickup &amp; Drop for Pet Hostel
                           </label>
@@ -2594,7 +2594,7 @@ export default function ShopPortalPage() {
                   type="checkbox"
                   checked={modalTarget.isActive}
                   onChange={(e) => setModalTarget({ ...modalTarget, isActive: e.target.checked })}
-                  className="h-4 w-4 accent-[#1B4D3E]"
+                  className="h-4 w-4 accent-[var(--pb-primary)]"
                 />
               </label>
 
