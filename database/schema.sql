@@ -417,6 +417,8 @@ CREATE TABLE IF NOT EXISTS pet_listings (
     color VARCHAR(80) DEFAULT '',
     description TEXT DEFAULT '',
     price_inr NUMERIC(10, 2),
+    male_price_inr NUMERIC(10, 2),
+    female_price_inr NUMERIC(10, 2),
     price_type VARCHAR(30) NOT NULL DEFAULT 'fixed'
       CHECK (price_type IN ('fixed', 'negotiable', 'contact_for_price')),
     availability_status VARCHAR(30) NOT NULL DEFAULT 'available'

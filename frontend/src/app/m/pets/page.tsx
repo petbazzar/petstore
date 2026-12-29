@@ -21,17 +21,14 @@ import { Share } from "@capacitor/share";
 import { ActionButton, ActionForm } from "@/components/ActionControls";
 import { LocationGate } from "@/components/LocationModal";
 import { Sheet } from "@/components/mobile/ui";
-import { sendPetEnquiry, type PetListing } from "@/features/pets/api";
+import { sendPetEnquiry, petPriceLabel, type PetListing } from "@/features/pets/api";
 import { usePetFeed } from "@/features/pets/usePetFeed";
 import { useApp } from "@/context/AppContext";
 
 const SHARE_BASE = "https://uyimo.in";
 
-function priceLabel(pet: PetListing) {
-  if (pet.price_type === "contact_for_price" || !pet.price_inr) return "Price on request";
-  const p = `₹${Number(pet.price_inr).toLocaleString("en-IN")}`;
-  return pet.price_type === "negotiable" ? `${p} · Negotiable` : p;
-}
+const priceLabel = (pet: PetListing) =>
+  petPriceLabel(pet, { contactLabel: "Price on request", negotiableSuffix: " · Negotiable" });
 
 function PetSlide({
   pet,

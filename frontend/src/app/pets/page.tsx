@@ -30,6 +30,7 @@ import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { LocationGate } from "@/components/LocationModal";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
+import { petPriceLabel } from "@/features/pets/api";
 
 function VideoFeedCard({
   pet,
@@ -102,10 +103,7 @@ function VideoFeedCard({
     }
   };
 
-  const priceDisplay =
-    pet.price_type === "contact_for_price" || !pet.price_inr
-      ? "Contact shop for price"
-      : `₹${Number(pet.price_inr).toLocaleString("en-IN")}${pet.price_type === "negotiable" ? " (Negotiable)" : ""}`;
+  const priceDisplay = petPriceLabel(pet);
 
   return (
     <div
@@ -943,9 +941,7 @@ export default function PetsDiscoveryPage() {
                         </div>
 
                         <div className="mt-2.5 text-sm font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                          {pet.price_type === "contact_for_price" || !pet.price_inr
-                            ? "Contact shop for price"
-                            : `₹${Number(pet.price_inr).toLocaleString("en-IN")}`}
+                          {petPriceLabel(pet, { negotiableSuffix: "" })}
                         </div>
 
                         <div className="mt-2 flex items-center justify-between text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>

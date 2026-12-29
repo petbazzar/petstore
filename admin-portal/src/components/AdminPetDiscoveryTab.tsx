@@ -6,6 +6,21 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, Plus, Film, Tags } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
+// Pair listings can carry a bundle price (price_inr) plus per-sex prices.
+const petPriceLabel = (pet: any) => {
+  const fmt = (v: any) => `₹${Number(v).toLocaleString("en-IN")}`;
+  if (pet.gender === "Pair" && (pet.male_price_inr || pet.female_price_inr)) {
+    return [
+      pet.price_inr ? `Pair ${fmt(pet.price_inr)}` : null,
+      pet.male_price_inr ? `Male ${fmt(pet.male_price_inr)}` : null,
+      pet.female_price_inr ? `Female ${fmt(pet.female_price_inr)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return pet.price_inr ? fmt(pet.price_inr) : "Contact for price";
+};
+
 export function AdminPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (msg: string) => void; refreshSignal?: number }) {
   const [data, setData] = useState<any>({ listings: [], breeds: [], breed_requests: [] });
   const [species, setSpecies] = useState<any[]>([]);
@@ -136,7 +151,7 @@ export function AdminPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: 
                 </div>
                 <div className="mt-1 opacity-75">
                   Shop: <strong>{pet.shop_name}</strong> ({pet.shop_locality}) · {pet.age_label} · {pet.gender} ·{" "}
-                  {pet.price_inr ? `₹${Number(pet.price_inr).toLocaleString("en-IN")}` : "Contact for price"}
+                  {petPriceLabel(pet)}
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">

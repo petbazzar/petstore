@@ -432,6 +432,19 @@ def _ensure_sold_at_column(cur):
     cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ")
 
 
+def _ensure_pair_price_columns(cur):
+    """Per-sex prices for Pair listings (migration 012)."""
+    cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS male_price_inr NUMERIC(10, 2)")
+    cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS female_price_inr NUMERIC(10, 2)")
+
+
+def _resolve_pair_prices(gender: str, price_type: str, male: Optional[float], female: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """Per-sex prices only apply to Pair listings carrying a numeric price."""
+    if gender != "Pair" or price_type == "contact_for_price":
+        return None, None
+    return male, female
+
+
 def ensure_pet_notification_schema(cur):
     """Seen-tracking columns powering the shop portal's attention badges.
 
@@ -535,6 +548,8 @@ class ShopPetListingCreate(BaseModel):
     color: str = ""
     description: str = ""
     price_inr: Optional[float] = None
+    male_price_inr: Optional[float] = None
+    female_price_inr: Optional[float] = None
     price_type: str = "fixed"
     availability_status: str = "available"
     submit_for_approval: bool = True
@@ -557,6 +572,8 @@ class ShopPetListingUpdate(BaseModel):
     color: Optional[str] = None
     description: Optional[str] = None
     price_inr: Optional[float] = None
+    male_price_inr: Optional[float] = None
+    female_price_inr: Optional[float] = None
     price_type: Optional[str] = None
     availability_status: Optional[str] = None
     submit_for_approval: Optional[bool] = None
@@ -586,6 +603,7 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
         with conn.cursor() as cur:
             _ensure_favorites_table(cur)
             _ensure_sold_at_column(cur)
+            _ensure_pair_price_columns(cur)
             ensure_pet_notification_schema(cur)
             purged_urls = _purge_sold_listings(cur)
             conn.commit()
@@ -677,6 +695,7 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
 def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
+            _ensure_pair_price_columns(cur)
             shop = _get_owner_shop(cur, user["id"])
             cur.execute("SELECT id, name, pet_type_id FROM breeds WHERE id = %s AND is_active = TRUE", (body.breed_id,))
             breed = cur.fetchone()
@@ -687,12 +706,16 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
             # Listings go live immediately — no admin approval required.
             approval_status = "approved"
             price_val = None if body.price_type == "contact_for_price" else body.price_inr
+            male_price, female_price = _resolve_pair_prices(
+                body.gender, body.price_type, body.male_price_inr, body.female_price_inr
+            )
 
             cur.execute(
                 """
                 INSERT INTO pet_listings (
                     shop_id, pet_type_id, breed_id, slug, pet_name, age_months, date_of_birth,
-                    gender, color, description, price_inr, price_type, availability_status,
+                    gender, color, description, price_inr, male_price_inr, female_price_inr,
+                    price_type, availability_status,
                     approval_status, vaccination_details, deworming_details, vet_exam_details,
                     mother_name, mother_description, father_name, father_description,
                     show_shop_phone, whatsapp_number
@@ -700,6 +723,7 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
                 VALUES (
                     %s, %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s, %s,
+                    %s, %s,
                     %s, %s, %s, %s,
                     %s, %s, %s, %s,
                     %s, %s
@@ -709,7 +733,8 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
                 (
                     shop["id"], body.pet_type_id, body.breed_id, slug, body.pet_name.strip(),
                     body.age_months, body.date_of_birth, body.gender, body.color.strip(),
-                    body.description.strip(), price_val, body.price_type, body.availability_status,
+                    body.description.strip(), price_val, male_price, female_price,
+                    body.price_type, body.availability_status,
                     approval_status, body.vaccination_details.strip(), body.deworming_details.strip(),
                     body.vet_exam_details.strip(), body.mother_name.strip(), body.mother_description.strip(),
                     body.father_name.strip(), body.father_description.strip(),
@@ -734,6 +759,7 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
             _ensure_sold_at_column(cur)
+            _ensure_pair_price_columns(cur)
             new_approval = existing["approval_status"]
             if body.submit_for_approval is True:
                 # Publishing is instant — shops no longer wait for admin approval.
@@ -744,12 +770,20 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
             new_price_type = body.price_type if body.price_type is not None else existing["price_type"]
             new_price = None if new_price_type == "contact_for_price" else (body.price_inr if body.price_inr is not None else existing["price_inr"])
 
+            # Per-sex prices: explicit keys (even null) overwrite; omitted keys
+            # keep the stored value; non-Pair/contact-for-price clears both.
+            new_gender = body.gender if body.gender is not None else existing["gender"]
+            male_in = body.male_price_inr if "male_price_inr" in body.model_fields_set else existing.get("male_price_inr")
+            female_in = body.female_price_inr if "female_price_inr" in body.model_fields_set else existing.get("female_price_inr")
+            new_male_price, new_female_price = _resolve_pair_prices(new_gender, new_price_type, male_in, female_in)
+
             new_availability = body.availability_status if body.availability_status is not None else existing["availability_status"]
             cur.execute(
                 """
                 UPDATE pet_listings
                 SET pet_name = %s, age_months = %s, date_of_birth = %s, gender = %s, color = %s,
-                    description = %s, price_inr = %s, price_type = %s, availability_status = %s,
+                    description = %s, price_inr = %s, male_price_inr = %s, female_price_inr = %s,
+                    price_type = %s, availability_status = %s,
                     sold_at = CASE WHEN %s = 'sold' THEN COALESCE(sold_at, NOW()) ELSE NULL END,
                     approval_status = %s, vaccination_details = %s, deworming_details = %s,
                     vet_exam_details = %s, mother_name = %s, mother_description = %s,
@@ -762,10 +796,12 @@ def shop_update_pet(listing_id: int, body: ShopPetListingUpdate, user: dict = De
                     body.pet_name if body.pet_name is not None else existing["pet_name"],
                     body.age_months if body.age_months is not None else existing["age_months"],
                     body.date_of_birth if body.date_of_birth is not None else existing["date_of_birth"],
-                    body.gender if body.gender is not None else existing["gender"],
+                    new_gender,
                     body.color if body.color is not None else existing["color"],
                     body.description if body.description is not None else existing["description"],
                     new_price,
+                    new_male_price,
+                    new_female_price,
                     new_price_type,
                     new_availability,
                     new_availability,

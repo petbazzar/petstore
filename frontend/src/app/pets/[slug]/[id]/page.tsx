@@ -28,6 +28,7 @@ import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { LocationGate } from "@/components/LocationModal";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, ApiError } from "@/lib/api";
+import { petPriceLabel } from "@/features/pets/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 
 export default function PetDetailPage() {
@@ -142,10 +143,7 @@ export default function PetDetailPage() {
   const activeItem = primaryMedia[activeMediaIdx] || primaryMedia[0];
   const isSold = pet.availability_status === "sold";
 
-  const priceDisplay =
-    pet.price_type === "contact_for_price" || !pet.price_inr
-      ? "Contact shop for price"
-      : `₹${Number(pet.price_inr).toLocaleString("en-IN")}${pet.price_type === "negotiable" ? " (Negotiable)" : ""}`;
+  const priceDisplay = petPriceLabel(pet);
 
   return (
     <div className="min-h-screen flex flex-col">

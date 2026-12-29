@@ -39,6 +39,21 @@ const petShareUrl = (pet: any) => {
 const petShareText = (pet: any) =>
   `Check out ${pet.pet_name ? `${pet.pet_name} — ` : ""}${pet.breed_name} (${pet.species_name}) on Uyimo: ${petShareUrl(pet)}`;
 
+const formatInr = (v: any) => `₹${Number(v).toLocaleString("en-IN")}`;
+
+// Pair listings can carry a bundle price (price_inr) plus per-sex prices.
+const petPriceLabel = (pet: any) => {
+  if (pet.price_type === "contact_for_price") return "Contact shop for price";
+  if (pet.gender === "Pair" && (pet.male_price_inr || pet.female_price_inr)) {
+    const parts: string[] = [];
+    if (pet.price_inr) parts.push(`Pair ${formatInr(pet.price_inr)}`);
+    if (pet.male_price_inr) parts.push(`Male ${formatInr(pet.male_price_inr)}`);
+    if (pet.female_price_inr) parts.push(`Female ${formatInr(pet.female_price_inr)}`);
+    return parts.join(" · ");
+  }
+  return pet.price_inr ? formatInr(pet.price_inr) : "Contact shop for price";
+};
+
 const MEDIA_CATEGORIES = [
   { value: "MAIN_VIDEO", label: "Main Showcase Video (Primary)" },
   { value: "PET_PHOTO", label: "Pet Photograph" },
@@ -107,6 +122,8 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
   const [gender, setGender] = useState("Male");
   const [priceType, setPriceType] = useState("fixed");
   const [priceInr, setPriceInr] = useState("");
+  const [malePriceInr, setMalePriceInr] = useState("");
+  const [femalePriceInr, setFemalePriceInr] = useState("");
   const [mainVideoFile, setMainVideoFile] = useState<File | null>(null);
   const [petPhotoFile, setPetPhotoFile] = useState<File | null>(null);
   const [motherMediaFile, setMotherMediaFile] = useState<File | null>(null);
@@ -167,6 +184,8 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
       date_of_birth: pet.date_of_birth || "",
       price_type: pet.price_type || "fixed",
       price_inr: pet.price_inr ?? "",
+      male_price_inr: pet.male_price_inr ?? "",
+      female_price_inr: pet.female_price_inr ?? "",
       whatsapp_number: pet.whatsapp_number || "",
       show_shop_phone: pet.show_shop_phone ?? true,
       vaccination_details: pet.vaccination_details || "",
@@ -190,6 +209,8 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
           ...patchBody,
           age_months: Math.max(0.2, (Number(dForm.age_months) || 0) + (Number(age_days) || 0) / 30.4375),
           price_inr: dForm.price_type === "contact_for_price" || dForm.price_inr === "" ? null : Number(dForm.price_inr),
+          male_price_inr: dForm.price_type === "contact_for_price" || dForm.male_price_inr === "" ? null : Number(dForm.male_price_inr),
+          female_price_inr: dForm.price_type === "contact_for_price" || dForm.female_price_inr === "" ? null : Number(dForm.female_price_inr),
           date_of_birth: dForm.date_of_birth || null,
         }),
       });
@@ -292,6 +313,8 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
   const resetAddForm = () => {
     setBreedId("");
     setPriceInr("");
+    setMalePriceInr("");
+    setFemalePriceInr("");
     setMainVideoFile(null);
     setPetPhotoFile(null);
     setMotherMediaFile(null);
@@ -318,6 +341,8 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
           gender,
           price_type: priceType,
           price_inr: priceType === "contact_for_price" || !priceInr ? null : Number(priceInr),
+          male_price_inr: gender !== "Pair" || priceType === "contact_for_price" || !malePriceInr ? null : Number(malePriceInr),
+          female_price_inr: gender !== "Pair" || priceType === "contact_for_price" || !femalePriceInr ? null : Number(femalePriceInr),
         }),
       });
       const listingId = res.listing?.id;
@@ -560,10 +585,7 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
                     </span>
                   </div>
                   <div className="mt-1 text-xs opacity-75">
-                    {pet.age_label} · {pet.gender} ·{" "}
-                    {pet.price_type === "contact_for_price" || !pet.price_inr
-                      ? "Contact shop for price"
-                      : `₹${Number(pet.price_inr).toLocaleString("en-IN")}`}
+                    {pet.age_label} · {pet.gender} · {petPriceLabel(pet)}
                     {" · "}
                     {(pet.media || []).length} media item(s)
                   </div>
@@ -828,9 +850,21 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
                 </div>
                 {priceType !== "contact_for_price" && (
                   <div>
-                    <label className="mb-1 block font-bold">Price (INR)</label>
-                    <input type="number" min="0" value={priceInr} onChange={(e) => setPriceInr(e.target.value)} placeholder="e.g. 15000" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                    <label className="mb-1 block font-bold">{gender === "Pair" ? "Pair Price — both together (INR)" : "Price (INR)"}</label>
+                    <input type="number" min="0" value={priceInr} onChange={(e) => setPriceInr(e.target.value)} placeholder="e.g. 25000" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                   </div>
+                )}
+                {priceType !== "contact_for_price" && gender === "Pair" && (
+                  <>
+                    <div>
+                      <label className="mb-1 block font-bold">Male Price (INR)</label>
+                      <input type="number" min="0" value={malePriceInr} onChange={(e) => setMalePriceInr(e.target.value)} placeholder="e.g. 15000" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold">Female Price (INR)</label>
+                      <input type="number" min="0" value={femalePriceInr} onChange={(e) => setFemalePriceInr(e.target.value)} placeholder="e.g. 12000" className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -874,7 +908,7 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
             <h3 className="text-lg font-extrabold">{detailPet.pet_name || detailPet.breed_name}</h3>
             <p className="text-xs opacity-70">
               {detailPet.species_name} · {detailPet.breed_name} · {detailPet.age_label} · {detailPet.gender}
-              {" · "}{detailPet.price_type === "contact_for_price" || !detailPet.price_inr ? "Contact for price" : `₹${Number(detailPet.price_inr).toLocaleString("en-IN")}`}
+              {" · "}{petPriceLabel(detailPet)}
             </p>
 
             {/* Media preview — how it looks publicly */}
@@ -928,9 +962,21 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
               </div>
               {dForm.price_type !== "contact_for_price" && (
                 <div>
-                  <label className="mb-1 block font-bold">Price (INR)</label>
+                  <label className="mb-1 block font-bold">{dForm.gender === "Pair" ? "Pair Price — both together (INR)" : "Price (INR)"}</label>
                   <input type="number" min="0" value={dForm.price_inr} onChange={(e) => setDForm({ ...dForm, price_inr: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
                 </div>
+              )}
+              {dForm.price_type !== "contact_for_price" && dForm.gender === "Pair" && (
+                <>
+                  <div>
+                    <label className="mb-1 block font-bold">Male Price (INR)</label>
+                    <input type="number" min="0" value={dForm.male_price_inr} onChange={(e) => setDForm({ ...dForm, male_price_inr: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold">Female Price (INR)</label>
+                    <input type="number" min="0" value={dForm.female_price_inr} onChange={(e) => setDForm({ ...dForm, female_price_inr: e.target.value })} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
+                  </div>
+                </>
               )}
               <div>
                 <label className="mb-1 block font-bold">WhatsApp Number</label>

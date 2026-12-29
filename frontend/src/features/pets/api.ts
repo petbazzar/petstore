@@ -10,6 +10,8 @@ export interface PetListing {
   gender?: string;
   color?: string;
   price_inr?: number;
+  male_price_inr?: number;
+  female_price_inr?: number;
   price_type?: "fixed" | "negotiable" | "contact_for_price";
   availability_status?: string;
   health_verified_by_platform?: boolean;
@@ -32,6 +34,27 @@ export interface PetFiltersMeta {
 export interface PetsPage {
   pets: PetListing[];
   has_more?: boolean;
+}
+
+const inr = (v: number) => `₹${Number(v).toLocaleString("en-IN")}`;
+
+// Pair listings can carry a bundle price (price_inr) plus per-sex prices;
+// everything else shows the single listing price.
+export function petPriceLabel(
+  pet: PetListing,
+  opts: { contactLabel?: string; negotiableSuffix?: string } = {}
+): string {
+  const contact = opts.contactLabel ?? "Contact shop for price";
+  const neg = pet.price_type === "negotiable" ? (opts.negotiableSuffix ?? " (Negotiable)") : "";
+  if (pet.price_type === "contact_for_price") return contact;
+  if (pet.gender === "Pair" && (pet.male_price_inr || pet.female_price_inr)) {
+    const parts: string[] = [];
+    if (pet.price_inr) parts.push(`Pair ${inr(pet.price_inr)}`);
+    if (pet.male_price_inr) parts.push(`Male ${inr(pet.male_price_inr)}`);
+    if (pet.female_price_inr) parts.push(`Female ${inr(pet.female_price_inr)}`);
+    return parts.join(" · ") + neg;
+  }
+  return pet.price_inr ? inr(pet.price_inr) + neg : contact;
 }
 
 export function getPets(params: URLSearchParams, signal?: AbortSignal) {
