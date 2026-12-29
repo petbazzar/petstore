@@ -1,8 +1,11 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Geolocation } from "@capacitor/geolocation";
 import { apiFetch } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
+import { DogCatchOverlay } from "@/components/mobile/DogLoader";
 
 export interface User {
   id: number;
@@ -115,6 +118,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [locationModalTab, setLocationModalTab] = useState<"search" | "map">("search");
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [treatKey, setTreatKey] = useState(0);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -176,19 +180,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const detectCurrentLocation = async (): Promise<Locality | null> => {
-    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+    const isNative = Capacitor.isNativePlatform();
+    if (!isNative && (typeof window === "undefined" || !("geolocation" in navigator))) {
       showToast("GPS location is not supported in this browser");
       return null;
     }
     setLocatingGps(true);
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
+      let pos: GeolocationPosition;
+      if (isNative) {
+        // Capacitor plugin triggers the Android runtime permission dialog.
+        const perm = await Geolocation.requestPermissions();
+        if (perm.location !== "granted" && perm.coarseLocation !== "granted") {
+          throw { code: 1 };
+        }
+        const p = await Geolocation.getCurrentPosition({
           enableHighAccuracy: true,
           timeout: 10000,
           maximumAge: 60000,
         });
-      });
+        pos = {
+          coords: {
+            latitude: p.coords.latitude,
+            longitude: p.coords.longitude,
+            accuracy: p.coords.accuracy,
+            altitude: p.coords.altitude,
+            altitudeAccuracy: p.coords.altitudeAccuracy,
+            heading: p.coords.heading,
+            speed: p.coords.speed,
+            toJSON: () => ({}),
+          },
+          timestamp: p.timestamp,
+          toJSON: () => ({}),
+        } as GeolocationPosition;
+      } else {
+        pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 60000,
+          });
+        });
+      }
       const lat = Number(pos.coords.latitude.toFixed(5));
       const lng = Number(pos.coords.longitude.toFixed(5));
       let label = `Current Location (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
@@ -227,7 +260,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err: any) {
       const msg =
         err?.code === 1
-          ? "Location permission denied — please allow GPS in browser settings"
+          ? isNative
+            ? "Location permission denied — allow it in Android Settings → Apps → Uyimo"
+            : "Location permission denied — please allow GPS in browser settings"
           : "Unable to detect current GPS location";
       showToast(msg);
       return null;
@@ -279,6 +314,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       return [...prev, { ...item, quantity: qty }];
     });
+    setTreatKey((k) => k + 1);
     showToast(`Added ${item.product_name} (${item.shop_name}) to cart`);
   };
 
@@ -334,6 +370,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+      {treatKey > 0 && <DogCatchOverlay key={treatKey} onDone={() => setTreatKey(0)} />}
       {toast && (
         <div
           className="fixed bottom-6 right-6 z-50 rounded-xl px-5 py-3 text-sm font-medium text-white shadow-xl transition-all"

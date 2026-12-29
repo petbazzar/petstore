@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Uyimo</string>
+    <string name="title_activity_main">Uyimo</string>
+    <string name="package_name">com.uyimo.app</string>
+    <string name="custom_url_scheme">com.uyimo.app</string>
+</resources>

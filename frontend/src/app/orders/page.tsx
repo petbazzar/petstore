@@ -8,6 +8,7 @@ import { Package, Store, MapPin, Banknote, CheckCircle2, Clock, Pencil } from "l
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { OrderDeliveryEditor } from "@/components/OrderDeliveryEditor";
+import { TrackerDog } from "@/components/mobile/DogLoader";
 import { Pager } from "@/components/Pager";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -220,6 +221,7 @@ export default function OrdersPage() {
                   {/* Visual Progress Stepper */}
                   {order.status !== "cancelled" ? (
                     <div className="border-b px-6 py-5" style={{ borderColor: "var(--pb-border)" }}>
+                      <TrackerDog index={stepIdx} total={STEPS.length} />
                       <div className="grid grid-cols-5 gap-2">
                         {STEPS.map((st, i) => {
                           const done = i <= stepIdx;

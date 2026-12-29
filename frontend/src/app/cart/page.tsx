@@ -12,7 +12,6 @@ import {
   Store,
   Banknote,
   Truck,
-  ShoppingBag,
   CheckCircle2,
   ArrowRight,
   LocateFixed,
@@ -22,6 +21,7 @@ import {
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { useApp } from "@/context/AppContext";
+import { HungryDog, DogDeliverOverlay } from "@/components/mobile/DogLoader";
 import { apiFetch, formatINR } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 
@@ -246,7 +246,7 @@ export default function CartPage() {
           </div>
         ) : cart.length === 0 ? (
           <div className="pb-card mx-auto max-w-lg p-12 text-center">
-            <ShoppingBag className="mx-auto h-12 w-12 opacity-30" />
+            <HungryDog size={140} />
             <h1 className="mt-4 text-xl font-extrabold">Your cart is empty</h1>
             <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
               Explore genuine pet food, treats, litter, and gear from verified Madurai shops.
@@ -639,6 +639,8 @@ export default function CartPage() {
       </main>
 
       <StorefrontFooter />
+
+      {submitting && <DogDeliverOverlay />}
     </div>
   );
 }

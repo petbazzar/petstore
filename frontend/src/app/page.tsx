@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   MapPin,
@@ -24,6 +25,16 @@ import { useApp } from "@/context/AppContext";
 
 export default function HomePage() {
   const { locality } = useApp();
+  const router = useRouter();
+
+  // Inside the Capacitor app shell, land on the mobile-native UI instead.
+  useEffect(() => {
+    import("@capacitor/core")
+      .then(({ Capacitor }) => {
+        if (Capacitor.isNativePlatform()) router.replace("/m");
+      })
+      .catch(() => {});
+  }, [router]);
   const { data, loading, failed, retry } = useStorefrontRequest(locality
     ? `/api/storefront/home?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`
     : null);
