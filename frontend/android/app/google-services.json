@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1007464265154",
+    "project_id": "uyimo-8f297",
+    "storage_bucket": "uyimo-8f297.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1007464265154:android:a00040d487c2488d44125b",
+        "android_client_info": {
+          "package_name": "com.uyimo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyByG0fh4Kk4qX2lmGHVEgJI2CsTLxUsHF0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

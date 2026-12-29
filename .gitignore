@@ -16,3 +16,6 @@ build/
 !.env.example
 qa-reports/.token
 database/research/
+
+# Firebase service-account keys (private — google-services.json is fine)
+firebase-service-account*.json

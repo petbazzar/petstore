@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { apiFetch } from "@/lib/api";
+import { initPushNotifications, syncDeviceToken, removeDeviceToken } from "@/lib/push";
 import { trackEvent } from "@/lib/analytics";
 import { DogCatchOverlay } from "@/components/mobile/DogLoader";
 
@@ -146,11 +147,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCart(JSON.parse(savedCart));
       } catch {}
     }
+    initPushNotifications();
     const savedToken = localStorage.getItem("pb_token");
     if (savedToken) {
       setToken(savedToken);
       apiFetch<{ user: User }>("/api/auth/me", { token: savedToken })
-        .then((res) => setUser(res.user))
+        .then((res) => {
+          setUser(res.user);
+          syncDeviceToken(savedToken);
+        })
         .catch(() => {
           localStorage.removeItem("pb_token");
           setToken(null);
@@ -283,12 +288,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("pb_token", res.access_token);
     setToken(res.access_token);
     setUser(res.user);
+    syncDeviceToken(res.access_token);
     setAuthModalOpen(false);
     showToast(`Welcome, ${res.user.full_name}`);
     return res.user;
   };
 
   const logout = () => {
+    const saved = localStorage.getItem("pb_token");
+    removeDeviceToken(saved);
     localStorage.removeItem("pb_token");
     setToken(null);
     setUser(null);

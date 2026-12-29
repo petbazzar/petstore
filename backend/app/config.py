@@ -39,6 +39,9 @@ SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
 ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "")
 ADMIN_BOOTSTRAP_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "")
 ADMIN_BOOTSTRAP_NAME = os.getenv("ADMIN_BOOTSTRAP_NAME", "Platform Admin")
+# Firebase Cloud Messaging: path to the service-account key JSON (downloaded
+# from the Firebase console) or the JSON content inline. Unset = sends no-op.
+FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
 # Pilot mode: shop "missing product" and "missing breed" requests are approved
 # instantly (master product/variant + listing created, breed added) instead of
 # queueing for platform-admin review. Set to "false" to restore the admin queue.

@@ -10,6 +10,7 @@ from app.auth import require_role, create_access_token
 from app.config import AUTO_APPROVE_SHOP_REQUESTS
 from app.services import delivery_config as dc
 from app.services import events
+from app.services import fcm
 from app.services.custom_requests import create_master_product_for_request
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.routers.pet_discovery import ensure_pet_notification_schema
@@ -542,6 +543,15 @@ ORDER_STATUS_TRANSITIONS = {
     "cancelled": (),
 }
 
+# Customer-facing push copy per order status (sent after the update commits).
+ORDER_STATUS_PUSH = {
+    "confirmed": ("Order confirmed", "The shop accepted your order and is preparing it."),
+    "packed": ("Order packed", "Your order is packed and waiting for pickup."),
+    "out_for_delivery": ("Out for delivery", "Your order is on the way — arriving soon."),
+    "delivered": ("Order delivered", "Your order was delivered. Enjoy!"),
+    "cancelled": ("Order cancelled", "The shop cancelled your order. Any charge will be refunded."),
+}
+
 
 def _lock_shop_order(cur, shop_id: int, order_id: int) -> dict:
     cur.execute("SELECT * FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE", (order_id, shop_id))
@@ -583,6 +593,13 @@ def update_order_status(order_id: int, body: OrderStatusUpdate, user: dict = Dep
             events.notify(cur, events.shop_topic(shop["id"]))
             events.notify(cur, events.user_topic(order["customer_id"]))
             conn.commit()
+            title, msg = ORDER_STATUS_PUSH.get(body.status, ("Order update", "Your order status changed."))
+            fcm.notify_user(
+                order["customer_id"],
+                f"{title} · {order['order_number']}",
+                msg,
+                {"deep_link": "/m/orders", "order_id": str(order_id)},
+            )
             return {"order": order}
 
 
@@ -670,6 +687,15 @@ def cancel_unavailable_order_item(
             events.notify(cur, events.shop_topic(shop["id"]))
             events.notify(cur, events.user_topic(order["customer_id"]))
             conn.commit()
+            fcm.notify_user(
+                order["customer_id"],
+                f"Item unavailable · {order['order_number']}",
+                (
+                    f"{body.quantity} item(s) were unavailable and removed from your order."
+                    + (" The order was cancelled." if all_cancelled else " Your total was updated.")
+                ),
+                {"deep_link": "/m/orders", "order_id": str(order_id)},
+            )
     if listing:
         for prefix in ("storefront:product:", "storefront:products:", "storefront:home:"):
             cache.invalidate_prefix(prefix)

@@ -1,14 +1,15 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
   MapPin,
   PawPrint,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   User,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
@@ -17,12 +18,23 @@ const TABS = [
   { href: "/m", label: "Home", icon: Home },
   { href: "/m/products", label: "Shop", icon: ShoppingBag },
   { href: "/m/pets", label: "Pets", icon: PawPrint },
-  { href: "/m/cart", label: "Cart", icon: ShoppingCart },
+  { href: "/m/services", label: "Services", icon: Sparkles },
   { href: "/m/account", label: "Me", icon: User },
 ];
 
 export function MobileShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+
+  // Push-notification taps carry `data.deep_link` → route inside the app.
+  useEffect(() => {
+    const onPushOpen = (e: Event) => {
+      const link = (e as CustomEvent<string>).detail;
+      if (typeof link === "string" && link.startsWith("/m")) router.push(link);
+    };
+    window.addEventListener("uyimo:push-open", onPushOpen);
+    return () => window.removeEventListener("uyimo:push-open", onPushOpen);
+  }, [router]);
   const {
     cartCount,
     locality,
@@ -54,6 +66,22 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
               {locatingGps ? "Detecting location…" : locality ? locality.name : "Set delivery location"}
             </span>
           </button>
+          <Link
+            href="/m/cart"
+            aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
+            className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border"
+            style={{ borderColor: "var(--pb-border)" }}
+          >
+            <ShoppingCart className="h-4.5 w-4.5" style={{ color: "var(--pb-primary)" }} />
+            {cartCount > 0 && (
+              <span
+                className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-extrabold text-white"
+                style={{ backgroundColor: "var(--pb-secondary)" }}
+              >
+                {cartCount > 99 ? "99+" : cartCount}
+              </span>
+            )}
+          </Link>
           <button
             type="button"
             onClick={() => (user ? undefined : setAuthModalOpen(true))}
@@ -75,14 +103,6 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
       >
         {TABS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
-          const badge = href === "/m/cart" && cartCount > 0 && (
-            <span
-              className="absolute -right-1.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-extrabold text-white"
-              style={{ backgroundColor: "var(--pb-secondary)" }}
-            >
-              {cartCount > 99 ? "99+" : cartCount}
-            </span>
-          );
           return (
             <Link
               key={href}
@@ -90,23 +110,19 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
               className="relative flex min-h-[54px] flex-col items-center justify-center gap-1 py-1.5"
               aria-current={active ? "page" : undefined}
             >
-              {active ? (
-                <span className="flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5">
-                  <span className="relative">
-                    <Icon className="h-[18px] w-[18px] text-white" strokeWidth={2.4} />
-                    {badge}
-                  </span>
-                  <span className="text-[11px] font-extrabold text-white">{label}</span>
-                </span>
-              ) : (
-                <>
-                  <span className="relative">
-                    <Icon className="h-5 w-5 text-white/55" strokeWidth={2} />
-                    {badge}
-                  </span>
-                  <span className="text-[10px] font-bold text-white/55">{label}</span>
-                </>
-              )}
+              <span className="relative">
+                <Icon
+                  className={`h-5 w-5 transition-colors ${active ? "text-white" : "text-white/55"}`}
+                  strokeWidth={active ? 2.4 : 2}
+                />
+              </span>
+              <span
+                className={`text-[10px] transition-colors ${
+                  active ? "font-extrabold text-white" : "font-bold text-white/55"
+                }`}
+              >
+                {label}
+              </span>
             </Link>
           );
         })}
