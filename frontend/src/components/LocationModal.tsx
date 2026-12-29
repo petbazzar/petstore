@@ -242,27 +242,43 @@ export function LocationModal() {
     locality && kmFromMadurai(locality.lat, locality.lng) > SERVICE_AREA_KM
   );
 
-  const searchAddress = async (e?: React.FormEvent) => {
+  const searchAddress = async (e?: React.FormEvent, signal?: AbortSignal) => {
     e?.preventDefault();
     const query = q.trim();
     if (!query || searching) return;
     setSearching(true);
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&q=${encodeURIComponent(
           query
         )}&countrycodes=in&limit=6&viewbox=77.8,10.3,78.7,9.6`,
-        { headers: { Accept: "application/json" } }
+        { headers: { Accept: "application/json" }, signal }
       );
       if (!res.ok) throw new Error("search failed");
       const data = await res.json();
       setSearchResults(Array.isArray(data) ? data : []);
     } catch {
-      setSearchResults([]);
+      if (!signal?.aborted) setSearchResults([]);
     } finally {
-      setSearching(false);
+      if (!signal?.aborted) setSearching(false);
     }
   };
+
+  // Google Maps-style autocomplete — debounced suggestions while typing.
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 3) {
+      setSearchResults(null);
+      return;
+    }
+    const controller = new AbortController();
+    const t = window.setTimeout(() => void searchAddress(undefined, controller.signal), 450);
+    return () => {
+      window.clearTimeout(t);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
   const pickSearchResult = (r: any) => {
     setMapFocus({ lat: Number(r.lat), lng: Number(r.lon) });
@@ -442,26 +458,42 @@ export function LocationModal() {
                 {searching ? "Searching..." : "Search"}
               </ActionButton>
             </ActionForm>
-            <div className="mt-1 max-h-52 overflow-y-auto">
+            <div className="mt-1 max-h-60 overflow-y-auto">
+              {searching && (
+                <div className="px-3 pt-2 text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Searching…
+                </div>
+              )}
               {searchResults === null ? (
                 <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                  Search for your street, area or a nearby landmark — then confirm the exact pin on the map.
+                  Start typing — suggestions appear as you type. Then confirm the exact pin on the map.
                 </div>
               ) : searchResults.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                   No matches — try a nearby landmark, or drop a pin on the map.
                 </div>
               ) : (
-                searchResults.map((r, i) => (
-                  <ActionButton
-                    key={i}
-                    onClick={() => pickSearchResult(r)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-neutral-50"
-                  >
-                    <span className="line-clamp-2">{r.display_name}</span>
-                    <MapPin className="h-3.5 w-3.5 shrink-0 opacity-40" />
-                  </ActionButton>
-                ))
+                searchResults.map((r, i) => {
+                  const primary = r.name || r.display_name.split(",")[0];
+                  const secondary = r.display_name.startsWith(primary)
+                    ? r.display_name.slice(primary.length).replace(/^,\s*/, "")
+                    : r.display_name;
+                  return (
+                    <ActionButton
+                      key={i}
+                      onClick={() => pickSearchResult(r)}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-neutral-50"
+                    >
+                      <MapPin className="h-4 w-4 shrink-0 opacity-40" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold">{primary}</span>
+                        <span className="block truncate text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {secondary}
+                        </span>
+                      </span>
+                    </ActionButton>
+                  );
+                })
               )}
             </div>
           </>
