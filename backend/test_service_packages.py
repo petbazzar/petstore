@@ -17,6 +17,7 @@ from app.routers.shop import (
 
 OWNER = {"id": 1, "role": "shop_owner", "full_name": "Test Owner"}
 SHOP_ROW = {"id": 42, "owner_user_id": 1, "name": "Test Pets"}
+FOCUSED = {"id": 1, "slug": "dogs", "name": "Dogs"}  # PET_TYPE_FOCUS resolution
 
 
 def mock_db(fetchone=None, fetchall=None):
@@ -142,7 +143,7 @@ class ServicePackageHandlerTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 400)
 
     def test_create_commits_and_invalidates_cache(self):
-        db, conn, _ = mock_db(fetchone=[SHOP_ROW, package_row()])
+        db, conn, cur = mock_db(fetchone=[SHOP_ROW, FOCUSED, package_row()])
         with patch.object(shop, "get_db", db):
             result = shop.create_service_package(
                 ServicePackageIn(service_type="grooming", variant_name="Basic Bath", price_inr=499), OWNER
@@ -165,7 +166,7 @@ class ServicePackageHandlerTests(unittest.TestCase):
 
     def test_update_commits_and_invalidates_cache(self):
         updated = package_row(service_type="training", price_inr=2500)
-        db, conn, cur = mock_db(fetchone=[SHOP_ROW, package_row(), updated])
+        db, conn, cur = mock_db(fetchone=[SHOP_ROW, package_row(), FOCUSED, updated])
         with patch.object(shop, "get_db", db):
             result = shop.update_service_package(
                 7, ServicePackageUpdate(service_type="training", price_inr=2500), OWNER

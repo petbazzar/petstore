@@ -15,6 +15,7 @@ from app.routers.shop import CustomProductSubmit
 OWNER = {"id": 1, "role": "shop_owner", "full_name": "Test Owner"}
 ADMIN = {"id": 2, "role": "admin", "full_name": "Test Admin"}
 SHOP_ROW = {"id": 42, "owner_user_id": 1, "name": "Test Pets"}
+FOCUSED = {"id": 1, "slug": "dogs", "name": "Dogs"}  # PET_TYPE_FOCUS resolution
 
 
 def mock_db(fetchone=None, fetchall=None):
@@ -75,6 +76,7 @@ class CustomProductAutoApproveTests(unittest.TestCase):
         db, conn, cur = mock_db(
             fetchone=[
                 SHOP_ROW,          # _get_owner_shop
+                FOCUSED,           # focus_pet_type
                 req_row(),         # INSERT custom_product_requests RETURNING
                 None,              # SELECT brands by slug -> new brand
                 {"id": 5},         # INSERT brands RETURNING
@@ -101,17 +103,17 @@ class CustomProductAutoApproveTests(unittest.TestCase):
 
     def test_flag_off_keeps_pending(self):
         patch.object(shop, "AUTO_APPROVE_SHOP_REQUESTS", False).start()
-        db, conn, cur = mock_db(fetchone=[SHOP_ROW, req_row()])
+        db, conn, cur = mock_db(fetchone=[SHOP_ROW, FOCUSED, req_row()])
         with patch.object(shop, "get_db", db):
             result = shop.submit_custom_product(product_submit(), OWNER)
         self.assertEqual(result["request"]["status"], "pending")
         self.assertEqual(result["message"], "Submitted for Platform Admin approval")
         conn.commit.assert_called_once()
         self.cache.invalidate_prefix.assert_not_called()
-        # Only the shop lookup + request insert ran; nothing was created
-        # (pg_notify calls are event fan-out, not catalog mutations).
+        # Only the shop lookup + focus lookup + request insert ran; nothing was
+        # created (pg_notify calls are event fan-out, not catalog mutations).
         sql_calls = [c.args[0] for c in cur.execute.call_args_list if "pg_notify" not in c.args[0]]
-        self.assertEqual(len(sql_calls), 2)
+        self.assertEqual(len(sql_calls), 3)
 
 
 class AdminApproveCreateTests(unittest.TestCase):
@@ -179,6 +181,7 @@ class BreedRequestAutoApproveTests(unittest.TestCase):
         db, conn, cur = mock_db(
             fetchone=[
                 SHOP_ROW,        # _get_owner_shop
+                FOCUSED,         # focus_pet_type
                 None,            # SELECT breeds duplicate check
                 None,            # SELECT breed_requests pending duplicate
                 {"id": 7},       # INSERT breed_requests RETURNING
@@ -200,7 +203,7 @@ class BreedRequestAutoApproveTests(unittest.TestCase):
 
     def test_flag_off_keeps_pending(self):
         patch.object(pet_discovery, "AUTO_APPROVE_SHOP_REQUESTS", False).start()
-        db, conn, _ = mock_db(fetchone=[SHOP_ROW, None, None, {"id": 7, "status": "pending"}])
+        db, conn, _ = mock_db(fetchone=[SHOP_ROW, FOCUSED, None, None, {"id": 7, "status": "pending"}])
         with patch.object(pet_discovery, "get_db", db):
             result = pet_discovery.shop_request_breed(
                 BreedRequestCreate(pet_type_id=1, proposed_name="Kanni"), OWNER

@@ -16,6 +16,7 @@ from app.routers.pet_discovery import (
 OWNER = {"id": 1, "role": "shop_owner", "full_name": "Test Owner"}
 SHOP_ROW = {"id": 42, "owner_user_id": 1, "name": "Test Pets", "phone": "919842100001"}
 BREED_ROW = {"id": 5, "name": "Shih Tzu", "pet_type_id": 1}
+FOCUSED = {"id": 1, "slug": "dogs", "name": "Dogs"}  # PET_TYPE_FOCUS resolution
 
 
 def mock_db(fetchone=None, fetchall=None):
@@ -122,7 +123,7 @@ class CreatePairPriceTests(unittest.TestCase):
                        price_inr=25000, male_price_inr=15000, female_price_inr=12000)
         payload.update(overrides)
         body = ShopPetListingCreate(**payload)
-        ctx, conn, cur = mock_db(fetchone=[SHOP_ROW, BREED_ROW, listing_row()])
+        ctx, conn, cur = mock_db(fetchone=[SHOP_ROW, BREED_ROW, FOCUSED, listing_row()])
         with patch.object(pet_discovery, "get_db", ctx):
             pet_discovery.shop_create_pet(body, OWNER)
         return sql_and_params(cur, "INSERT INTO pet_listings")[1]
