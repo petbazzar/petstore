@@ -110,6 +110,7 @@ def _summary_rows():
         ("AS views_today", [{
             "views_today": 5, "views_window": 40,
             "cart_adds_window": 6, "checkouts_window": 3,
+            "clicks_today": 2, "clicks_window": 11,
         }]),
         # _window_totals: unique visitors
         ("visitor_key) AS v", [{
@@ -123,11 +124,13 @@ def _summary_rows():
         ("AS pet_views_today", [{
             "pet_views_today": 4, "pet_views_window": 30,
             "enquiries_today": 1, "enquiries_window": 7,
+            "enquiries_pending_now": 2,
         }]),
         # _daily_series: site_events grouped
         ("GROUP BY 1, 2", [
             {"day": today, "event_type": "page_view", "cnt": 5, "uniques": 3},
             {"day": today, "event_type": "add_to_cart", "cnt": 2, "uniques": 2},
+            {"day": today, "event_type": "contact_click", "cnt": 2, "uniques": 2},
             {"day": yesterday, "event_type": "page_view", "cnt": 8, "uniques": 6},
         ]),
         # _daily_series: orders
@@ -137,6 +140,29 @@ def _summary_rows():
         # _daily_series: pet_views
         ("AS cnt FROM pet_views", [
             {"day": today, "cnt": 4},
+        ]),
+        # _enquiry_block: status split (marker must precede the generic
+        # pet_enquiries marker — the status query also contains it)
+        ("GROUP BY status", [
+            {"status": "new", "cnt": 3},
+            {"status": "contacted", "cnt": 2},
+            {"status": "closed", "cnt": 2},
+        ]),
+        # _enquiry_block: by shop (GROUP BY marker — "JOIN shops s ON" also
+        # appears in the recent-feed query, so it can't be the marker)
+        ("GROUP BY s.id, s.name, s.locality", [
+            {"id": 5, "shop_name": "Test Pets", "locality": "Anna Nagar", "enquiries": 4, "pending": 2},
+        ]),
+        # _enquiry_block: recent feed
+        ("ORDER BY e.created_at DESC", [
+            {"id": 31, "customer_name": "Asha", "status": "new",
+             "created_at": None, "pet_name": "Bruno", "breed": "Labrador", "shop_name": "Test Pets"},
+        ]),
+        # _enquiry_block: click channels
+        ("meta->>'channel'", [
+            {"channel": "whatsapp", "cnt": 6},
+            {"channel": "call", "cnt": 4},
+            {"channel": "share_whatsapp", "cnt": 1},
         ]),
         # _daily_series: pet_enquiries
         ("AS cnt FROM pet_enquiries", [
@@ -177,7 +203,8 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(t["orders"], {"today": 2, "window": 9})
         self.assertEqual(t["gmv_inr"], {"today": 1500.0, "window": 12000.0})
         self.assertEqual(t["pet_views"], {"today": 4, "window": 30})
-        self.assertEqual(t["enquiries"], {"today": 1, "window": 7})
+        self.assertEqual(t["enquiries"], {"today": 1, "window": 7, "pending": 2})
+        self.assertEqual(t["contact_clicks"], {"today": 2, "window": 11})
         self.assertEqual(t["add_to_cart"], {"window": 6})
         self.assertEqual(t["checkout_started"], {"window": 3})
 
@@ -190,6 +217,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(today_row["pet_views"], 4)
         self.assertEqual(today_row["enquiries"], 1)
         self.assertEqual(today_row["add_to_cart"], 2)
+        self.assertEqual(today_row["contact_clicks"], 2)
         yesterday_row = out["daily"][-2]
         self.assertEqual(yesterday_row["page_views"], 8)
         self.assertEqual(yesterday_row["orders"], 0)
@@ -204,6 +232,18 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(f["add_to_cart"], 6)
         self.assertEqual(f["checkout_started"], 3)
         self.assertEqual(f["orders"], 9)
+
+        pf = out["pet_funnel"]
+        self.assertEqual(pf["pet_detail_views"], 12)
+        self.assertEqual(pf["contact_clicks"], 11)
+        self.assertEqual(pf["enquiries"], 7)
+
+        ed = out["enquiry_detail"]
+        self.assertEqual(ed["by_status"], {"new": 3, "contacted": 2, "closed": 2})
+        self.assertEqual(ed["by_shop"][0]["shop_name"], "Test Pets")
+        self.assertEqual(ed["by_shop"][0]["pending"], 2)
+        self.assertEqual(ed["recent"][0]["pet_name"], "Bruno")
+        self.assertEqual(ed["click_channels"], {"whatsapp": 6, "call": 4, "share_whatsapp": 1})
 
     def test_days_clamped(self):
         cur = FakeCursor(_summary_rows())
@@ -278,6 +318,23 @@ class TrackEventEndpointTests(unittest.TestCase):
         insert_params = next(p for s, p in cur.queries if "INSERT INTO site_events" in s)
         self.assertEqual(insert_params[4], 7)  # user_id
         self.assertIsNone(insert_params[5])  # visitor_key ignored when authed
+
+    def test_contact_click_accepted(self):
+        cur = FakeCursor()
+        ctx, conn = _mock_db_ctx(cur)
+        with patch.object(analytics_router, "get_db", ctx):
+            res = analytics_router.track_event(
+                analytics_router.TrackEventBody(
+                    event_type="contact_click",
+                    path="/pets/lab/9",
+                    meta={"listing_id": 9, "channel": "whatsapp"},
+                ),
+                user=None,
+            )
+        self.assertEqual(res, {"ok": True})
+        insert_params = next(p for s, p in cur.queries if "INSERT INTO site_events" in s)
+        self.assertEqual(insert_params[0], "contact_click")
+        self.assertEqual(insert_params[2], "pet_detail")
 
     def test_non_root_path_normalized(self):
         cur = FakeCursor()

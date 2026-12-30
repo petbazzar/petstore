@@ -17,7 +17,8 @@ user-agent stored.
 
 - **Table** — `site_events` (migration `010_site_analytics.sql`, also in
   `schema.sql`): one row per event, **no dedupe** — "visits" means page loads.
-  Columns: `event_type` (`page_view` | `add_to_cart` | `checkout_started`),
+  Columns: `event_type` (`page_view` | `add_to_cart` | `checkout_started` |
+  `contact_click` — added by migration `013_enquiry_analytics.sql`),
   `portal` (default `customer`), `page` (normalized bucket), `path` (raw path),
   `user_id` (nullable, SET NULL on user delete), `visitor_key` (anonymous id),
   `meta` JSONB, `created_at`. Unique visitors are computed as
@@ -34,11 +35,16 @@ user-agent stored.
   - `record_event(...)` — INSERT + `events.notify(cur, ADMIN_TOPIC,
     "analytics")` **inside** the transaction (transactional NOTIFY; the
     existing `/api/admin/events` stream emits `event: analytics`).
-  - `summary(cur, days)` — ~8 read queries: KPI totals (today / 7d / window),
-    gap-filled daily series (visits, uniques, orders, GMV, pet views,
-    enquiries), per-page breakdown, top pet listings (views/enquiries/
-    favorites), top products (qty/revenue), and the purchase funnel
-    (visitors → detail views → cart adds → checkouts → orders).
+  - `summary(cur, days)` — ~12 read queries: KPI totals (today / 7d / window,
+    including contact taps and pending enquiries), gap-filled daily series
+    (visits, uniques, orders, GMV, pet views, contact taps, enquiries),
+    per-page breakdown, top pet listings (views/enquiries/favorites), top
+    products (qty/revenue), the purchase funnel (visitors → detail views →
+    cart adds → checkouts → orders), the pet-enquiry funnel (pet detail
+    views → call/WhatsApp/share taps → enquiries), and `enquiry_detail`:
+    enquiry status split (new/contacted/closed), enquiries by shop with
+    pending counts, a recent-enquiries feed, and contact-click channels from
+    `meta->>'channel'`.
 
 - **Endpoints** — `backend/app/routers/analytics.py`:
   - `POST /api/analytics/event` — public, fire-and-forget; optional Bearer
@@ -55,7 +61,10 @@ user-agent stored.
   layout inside `<Suspense>`; `usePathname` + `useSearchParams` fire one
   `page_view` per load and per client-side navigation). `add_to_cart` is
   emitted from `AppContext.addToCart`, `checkout_started` from the cart
-  submit handler — these capture pre-purchase intent that no table records.
+  submit handler, and `contact_click` from the `tel:` / `wa.me` / share
+  buttons on the pet detail page and the feed enquiry dialog
+  (`meta.channel` = call | whatsapp | share_copy | share_whatsapp) — these
+  capture pre-purchase / pre-enquiry intent that no table records.
 
 - **Admin portal** — new "Site Analytics" tab
   (`admin-portal/src/components/AdminAnalyticsTab.tsx`, `?tab=analytics`):
@@ -67,12 +76,15 @@ user-agent stored.
 
 Each tracked event emits `event: analytics` on the existing admin SSE stream
 (the `pg_notify` rides inside the INSERT transaction — no extra round trip).
-The admin page's `subscribeEvents` callback branches on the event name:
-`analytics` events bump the tab's `refreshSignal` **debounced to ≥ 5 s** and
-skip the metrics refetch entirely; all other events keep existing behavior.
-When no admin is subscribed the NOTIFY is dropped (`publish()` sees an empty
-subscriber set), so tracking costs zero extra DB reads. The aggregation
-queries run only while an admin has the tab open.
+Enquiry creation, enquiry status changes, and order placement emit the same
+`analytics` ping alongside their existing topic notifications, so the tab
+live-updates for those metrics too. The admin page's `subscribeEvents`
+callback branches on the event name: `analytics` events bump the tab's
+`refreshSignal` **debounced to ≥ 5 s** and skip the metrics refetch entirely;
+all other events keep existing behavior. When no admin is subscribed the
+NOTIFY is dropped (`publish()` sees an empty subscriber set), so tracking
+costs zero extra DB reads. The aggregation queries run only while an admin
+has the tab open.
 
 ## 4. Verification
 
@@ -84,10 +96,12 @@ queries run only while an admin has the tab open.
 
 ## 5. Rollout
 
-Apply `database/migrations/010_site_analytics.sql` before deploying the API
-on an existing database (also lazily ensured by `ensure_analytics_schema`
-when the DB role allows). Deploy order: migration → API → portals (the
-tracker no-ops harmlessly if the endpoint isn't live yet).
+Apply `database/migrations/010_site_analytics.sql` and
+`013_enquiry_analytics.sql` (widens the `event_type` CHECK for
+`contact_click`) before deploying the API on an existing database — both are
+also applied lazily by `ensure_analytics_schema` when the DB role allows
+(the 013 ALTER is idempotent DROP/ADD). Deploy order: migration → API →
+portals (the tracker no-ops harmlessly if the endpoint isn't live yet).
 
 ## 6. Non-goals
 

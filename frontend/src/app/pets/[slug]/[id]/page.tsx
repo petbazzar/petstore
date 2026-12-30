@@ -28,6 +28,7 @@ import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { LocationGate } from "@/components/LocationModal";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, ApiError } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 import { petPriceLabel } from "@/features/pets/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 
@@ -282,6 +283,7 @@ export default function PetDetailPage() {
               <div className="mt-5 flex flex-wrap gap-2 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
                 <ActionButton
                   onClick={async () => {
+                    trackEvent("contact_click", window.location.pathname, { listing_id: pet.id, channel: "share_copy" });
                     try {
                       await navigator.clipboard.writeText(window.location.href);
                       showToast("Link copied — share it with friends");
@@ -300,6 +302,7 @@ export default function PetDetailPage() {
                       typeof window !== "undefined" ? window.location.href : ""
                     }`
                   )}`}
+                  onClick={() => trackEvent("contact_click", window.location.pathname, { listing_id: pet.id, channel: "share_whatsapp" })}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
@@ -414,6 +417,7 @@ export default function PetDetailPage() {
               {pet.shop_phone && (
                 <a
                   href={`tel:${pet.shop_phone}`}
+                  onClick={() => trackEvent("contact_click", window.location.pathname, { listing_id: pet.id, channel: "call" })}
                   className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-extrabold hover:bg-neutral-50"
                   style={{ borderColor: "var(--pb-border)" }}
                 >
@@ -423,6 +427,7 @@ export default function PetDetailPage() {
               {pet.whatsapp_number && !isSold && (
                 <a
                   href={`https://wa.me/${pet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${pet.shop_name}, I am enquiring about ${pet.pet_name || pet.breed_name} (${pet.breed_name}) on Uyimo.`)}`}
+                  onClick={() => trackEvent("contact_click", window.location.pathname, { listing_id: pet.id, channel: "whatsapp" })}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-700"

@@ -26,7 +26,7 @@ from typing import Optional
 
 from app.services import events
 
-ALLOWED_EVENT_TYPES = ("page_view", "add_to_cart", "checkout_started")
+ALLOWED_EVENT_TYPES = ("page_view", "add_to_cart", "checkout_started", "contact_click")
 
 # Path -> page bucket. First match wins; detail rules precede list rules.
 _PAGE_RULES = [
@@ -67,7 +67,7 @@ def ensure_analytics_schema(cur) -> None:
         CREATE TABLE IF NOT EXISTS site_events (
             id BIGSERIAL PRIMARY KEY,
             event_type VARCHAR(40) NOT NULL
-              CHECK (event_type IN ('page_view', 'add_to_cart', 'checkout_started')),
+              CHECK (event_type IN ('page_view', 'add_to_cart', 'checkout_started', 'contact_click')),
             portal VARCHAR(20) NOT NULL DEFAULT 'customer',
             page VARCHAR(60) NOT NULL,
             path TEXT NOT NULL,
@@ -81,6 +81,14 @@ def ensure_analytics_schema(cur) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_site_events_created ON site_events(created_at)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_site_events_type_created ON site_events(event_type, created_at)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_site_events_page_created ON site_events(page, created_at)")
+    # Tables created before migration 013 carry the narrower CHECK — widen it.
+    cur.execute("ALTER TABLE site_events DROP CONSTRAINT IF EXISTS site_events_event_type_check")
+    cur.execute(
+        """
+        ALTER TABLE site_events ADD CONSTRAINT site_events_event_type_check
+            CHECK (event_type IN ('page_view', 'add_to_cart', 'checkout_started', 'contact_click'))
+        """
+    )
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS pet_views (
@@ -154,7 +162,9 @@ def _window_totals(cur, days: int) -> dict:
             COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE) AS views_today,
             COUNT(*) AS views_window,
             COUNT(*) FILTER (WHERE event_type = 'add_to_cart') AS cart_adds_window,
-            COUNT(*) FILTER (WHERE event_type = 'checkout_started') AS checkouts_window
+            COUNT(*) FILTER (WHERE event_type = 'checkout_started') AS checkouts_window,
+            COUNT(*) FILTER (WHERE event_type = 'contact_click' AND created_at >= CURRENT_DATE) AS clicks_today,
+            COUNT(*) FILTER (WHERE event_type = 'contact_click') AS clicks_window
         FROM site_events
         WHERE created_at >= CURRENT_DATE - (%s::int - 1)
         """,
@@ -199,7 +209,9 @@ def _window_totals(cur, days: int) -> dict:
             (SELECT COUNT(*) FROM pet_enquiries
              WHERE created_at >= CURRENT_DATE) AS enquiries_today,
             (SELECT COUNT(*) FROM pet_enquiries
-             WHERE created_at >= CURRENT_DATE - (%s::int - 1)) AS enquiries_window
+             WHERE created_at >= CURRENT_DATE - (%s::int - 1)) AS enquiries_window,
+            (SELECT COUNT(*) FROM pet_enquiries
+             WHERE status = 'new') AS enquiries_pending_now
         """,
         (days, days),
     )
@@ -218,7 +230,12 @@ def _window_totals(cur, days: int) -> dict:
         "orders": {"today": int(od["orders_today"]), "window": int(od["orders_window"])},
         "gmv_inr": {"today": float(od["gmv_today"]), "window": float(od["gmv_window"])},
         "pet_views": {"today": int(pets["pet_views_today"]), "window": int(pets["pet_views_window"])},
-        "enquiries": {"today": int(pets["enquiries_today"]), "window": int(pets["enquiries_window"])},
+        "enquiries": {
+            "today": int(pets["enquiries_today"]),
+            "window": int(pets["enquiries_window"]),
+            "pending": int(pets["enquiries_pending_now"]),
+        },
+        "contact_clicks": {"today": int(ev["clicks_today"]), "window": int(ev["clicks_window"])},
         "add_to_cart": {"window": int(ev["cart_adds_window"])},
         "checkout_started": {"window": int(ev["checkouts_window"])},
     }
@@ -268,7 +285,9 @@ def _daily_series(cur, days: int) -> list[dict]:
     per_day: dict[str, dict] = {}
     for r in ev_rows:
         d = r["day"].isoformat()
-        slot = per_day.setdefault(d, {"page_views": 0, "unique_visitors": 0, "add_to_cart": 0, "checkout_started": 0})
+        slot = per_day.setdefault(
+            d, {"page_views": 0, "unique_visitors": 0, "add_to_cart": 0, "checkout_started": 0, "contact_clicks": 0}
+        )
         if r["event_type"] == "page_view":
             slot["page_views"] += int(r["cnt"])
             slot["unique_visitors"] += int(r["uniques"])
@@ -276,6 +295,8 @@ def _daily_series(cur, days: int) -> list[dict]:
             slot["add_to_cart"] += int(r["cnt"])
         elif r["event_type"] == "checkout_started":
             slot["checkout_started"] += int(r["cnt"])
+        elif r["event_type"] == "contact_click":
+            slot["contact_clicks"] += int(r["cnt"])
 
     today = date.today()
     out = []
@@ -294,6 +315,7 @@ def _daily_series(cur, days: int) -> list[dict]:
                 "enquiries": int(enq_rows.get(d, 0)),
                 "add_to_cart": slot.get("add_to_cart", 0),
                 "checkout_started": slot.get("checkout_started", 0),
+                "contact_clicks": slot.get("contact_clicks", 0),
             }
         )
     return out
@@ -329,6 +351,65 @@ def _top_pets(cur, limit: int = 10) -> list[dict]:
         (limit,),
     )
     return [dict(r) for r in cur.fetchall()]
+
+
+def _enquiry_block(cur, days: int) -> dict:
+    """Pet-enquiry detail: status split, per-shop load, latest feed, and the
+    contact-click channels (call / WhatsApp / share taps) that precede them."""
+    cur.execute(
+        """
+        SELECT status, COUNT(*) AS cnt FROM pet_enquiries
+        WHERE created_at >= CURRENT_DATE - (%s::int - 1)
+        GROUP BY status
+        """,
+        (days,),
+    )
+    by_status = {r["status"]: int(r["cnt"]) for r in cur.fetchall()}
+    cur.execute(
+        """
+        SELECT s.id, s.name AS shop_name, s.locality,
+               COUNT(*) AS enquiries,
+               COUNT(*) FILTER (WHERE e.status = 'new') AS pending
+        FROM pet_enquiries e
+        JOIN shops s ON s.id = e.shop_id
+        WHERE e.created_at >= CURRENT_DATE - (%s::int - 1)
+        GROUP BY s.id, s.name, s.locality
+        ORDER BY enquiries DESC, pending DESC, s.id
+        LIMIT 10
+        """,
+        (days,),
+    )
+    by_shop = [dict(r) for r in cur.fetchall()]
+    cur.execute(
+        """
+        SELECT e.id, e.customer_name, e.status, e.created_at,
+               COALESCE(NULLIF(pl.pet_name, ''), b.name) AS pet_name,
+               b.name AS breed, s.name AS shop_name
+        FROM pet_enquiries e
+        JOIN pet_listings pl ON pl.id = e.listing_id
+        JOIN breeds b ON b.id = pl.breed_id
+        JOIN shops s ON s.id = e.shop_id
+        ORDER BY e.created_at DESC
+        LIMIT 10
+        """,
+    )
+    recent = [dict(r) for r in cur.fetchall()]
+    cur.execute(
+        """
+        SELECT meta->>'channel' AS channel, COUNT(*) AS cnt
+        FROM site_events
+        WHERE event_type = 'contact_click' AND created_at >= CURRENT_DATE - (%s::int - 1)
+        GROUP BY 1 ORDER BY cnt DESC
+        """,
+        (days,),
+    )
+    click_channels = {r["channel"] or "unknown": int(r["cnt"]) for r in cur.fetchall()}
+    return {
+        "by_status": by_status,
+        "by_shop": by_shop,
+        "recent": recent,
+        "click_channels": click_channels,
+    }
 
 
 def _top_products(cur, days: int, limit: int = 10) -> list[dict]:
@@ -377,4 +458,10 @@ def summary(cur, days: int = 30) -> dict:
             "checkout_started": totals["checkout_started"]["window"],
             "orders": totals["orders"]["window"],
         },
+        "pet_funnel": {
+            "pet_detail_views": sum(p["views"] for p in pages if p["page"] == "pet_detail"),
+            "contact_clicks": totals["contact_clicks"]["window"],
+            "enquiries": totals["enquiries"]["window"],
+        },
+        "enquiry_detail": _enquiry_block(cur, days),
     }

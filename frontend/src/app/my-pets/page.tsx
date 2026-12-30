@@ -922,7 +922,7 @@ export default function MyPetsPage() {
                     style={{ borderColor: "var(--pb-border)" }}
                   />
                 </div>
-                {!editingPetId && (
+                {!editingPetId && petTypes.length > 1 && (
                   <div>
                     <label className="mb-1 block font-bold">Pet Type *</label>
                     <select

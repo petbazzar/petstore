@@ -672,28 +672,32 @@ function ProductsContent() {
 
         {/* Pet switcher + saved pets */}
         <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-          <ActionButton
-            onClick={() => selectPet("")}
-            className="shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition"
-            style={!pet ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" } : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
-          >
-            All Pets
-          </ActionButton>
-          {(filters?.pet_types || []).map((pt: any) => {
-            const active = pet === pt.slug;
-            return (
+          {(filters?.pet_types || []).length > 1 && (
+            <>
               <ActionButton
-                key={pt.id}
-                onClick={() => selectPet(pt.slug)}
-                className="flex shrink-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-4 text-xs font-bold transition"
-                style={active ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" } : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
+                onClick={() => selectPet("")}
+                className="shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition"
+                style={!pet ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" } : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
               >
-                <img src={pt.image_url} alt={pt.name} className="h-6 w-6 rounded-full object-cover" />
-                <span>{pt.name}</span>
-                <span className="opacity-70">({pt.product_count})</span>
+                All Pets
               </ActionButton>
-            );
-          })}
+              {(filters?.pet_types || []).map((pt: any) => {
+                const active = pet === pt.slug;
+                return (
+                  <ActionButton
+                    key={pt.id}
+                    onClick={() => selectPet(pt.slug)}
+                    className="flex shrink-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-4 text-xs font-bold transition"
+                    style={active ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" } : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
+                  >
+                    <img src={pt.image_url} alt={pt.name} className="h-6 w-6 rounded-full object-cover" />
+                    <span>{pt.name}</span>
+                    <span className="opacity-70">({pt.product_count})</span>
+                  </ActionButton>
+                );
+              })}
+            </>
+          )}
           {myPets.length > 0 && (
             <>
               <span className="mx-1 w-px shrink-0 self-stretch" style={{ backgroundColor: "var(--pb-border)" }} />

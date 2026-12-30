@@ -52,19 +52,25 @@ export function initPushNotifications() {
   if (!Capacitor.isNativePlatform() || wired) return;
   wired = true;
 
-  PushNotifications.addListener("registration", ({ value }) => {
-    localStorage.setItem(TOKEN_KEY, value);
-    sendTokenToBackend(value, localStorage.getItem("pb_token"));
-  });
+  try {
+    PushNotifications.addListener("registration", ({ value }) => {
+      localStorage.setItem(TOKEN_KEY, value);
+      sendTokenToBackend(value, localStorage.getItem("pb_token"));
+    });
 
-  PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
-    const link = event.notification?.data?.deep_link;
-    if (typeof link === "string" && link.startsWith("/m")) {
-      window.dispatchEvent(new CustomEvent("uyimo:push-open", { detail: link }));
-    }
-  });
+    PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
+      const link = event.notification?.data?.deep_link;
+      if (typeof link === "string" && link.startsWith("/m")) {
+        window.dispatchEvent(new CustomEvent("uyimo:push-open", { detail: link }));
+      }
+    });
 
-  PushNotifications.requestPermissions().then((res) => {
-    if (res.receive === "granted") PushNotifications.register();
-  });
+    PushNotifications.requestPermissions()
+      .then((res) => {
+        if (res.receive === "granted") PushNotifications.register();
+      })
+      .catch(() => {});
+  } catch {
+    // Plugin not present in the installed native build — push stays off.
+  }
 }

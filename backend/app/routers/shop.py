@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
-from app.config import AUTO_APPROVE_SHOP_REQUESTS
+from app.config import AUTO_APPROVE_SHOP_REQUESTS, PET_TYPE_FOCUS
+from app.services.pet_focus import focus_pet_type
 from app.services import delivery_config as dc
 from app.services import events
 from app.services import fcm
@@ -152,9 +153,16 @@ def catalog_filters(user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
             _get_owner_shop(cur, user)
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            focused = focus_pet_type(cur)
+            cur.execute(
+                f"SELECT * FROM pet_types {'WHERE id = %s' if focused else ''} ORDER BY display_order",
+                [focused["id"]] if focused else [],
+            )
             pet_types = cur.fetchall()
-            cur.execute("SELECT * FROM categories ORDER BY display_order")
+            cur.execute(
+                f"SELECT * FROM categories {'WHERE pet_type_id = %s OR pet_type_id IS NULL' if focused else ''} ORDER BY display_order",
+                [focused["id"]] if focused else [],
+            )
             categories = cur.fetchall()
             cur.execute("SELECT * FROM brands ORDER BY name")
             brands = cur.fetchall()
@@ -175,6 +183,10 @@ def search_master_catalog(
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused:
+                    pet_type_id = focused["id"]
             where = ["mp.is_active = TRUE", "pv.is_active = TRUE", APPROVED_FILTER]
             params: list = []
             if q:
@@ -719,9 +731,16 @@ def list_shop_custom_requests(user: dict = Depends(require_role("shop_owner", "a
                 (shop["id"],),
             )
             requests_list = cur.fetchall()
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            focused = focus_pet_type(cur)
+            cur.execute(
+                f"SELECT * FROM pet_types {'WHERE id = %s' if focused else ''} ORDER BY display_order",
+                [focused["id"]] if focused else [],
+            )
             pet_types = cur.fetchall()
-            cur.execute("SELECT * FROM categories ORDER BY display_order")
+            cur.execute(
+                f"SELECT * FROM categories {'WHERE pet_type_id = %s OR pet_type_id IS NULL' if focused else ''} ORDER BY display_order",
+                [focused["id"]] if focused else [],
+            )
             categories = cur.fetchall()
             return {"requests": requests_list, "pet_types": pet_types, "categories": categories}
 
@@ -744,6 +763,10 @@ def submit_custom_product(body: CustomProductSubmit, user: dict = Depends(requir
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused and body.pet_type_id != focused["id"]:
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {focused['name']} products are supported right now"})
             cur.execute(
                 """
                 INSERT INTO custom_product_requests
@@ -1099,6 +1122,11 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            pkg_pet_types = body.pet_types or ["Dogs", "Cats"]
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused:
+                    pkg_pet_types = [focused["name"]]
             cur.execute(
                 """
                 INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, duration_label, is_active)
@@ -1107,7 +1135,7 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
                 """,
                 (
                     shop["id"], body.service_type, body.variant_name.strip(),
-                    body.pet_types or ["Dogs", "Cats"], body.description.strip(),
+                    pkg_pet_types, body.description.strip(),
                     body.price_inr, body.price_on_request, body.duration_label.strip(), body.is_active,
                 ),
             )
@@ -1128,6 +1156,12 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                 raise HTTPException(status_code=404, detail="Service variant not found")
             validate_service_package_update(body, existing)
 
+            pkg_pet_types = body.pet_types if body.pet_types is not None else existing["pet_types"]
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused:
+                    pkg_pet_types = [focused["name"]]
+
             cur.execute(
                 """
                 UPDATE shop_service_packages
@@ -1146,7 +1180,7 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                 (
                     body.service_type if body.service_type is not None else existing["service_type"],
                     body.variant_name.strip() if body.variant_name is not None else existing["variant_name"],
-                    body.pet_types if body.pet_types is not None else existing["pet_types"],
+                    pkg_pet_types,
                     body.description.strip() if body.description is not None else existing["description"],
                     body.price_inr if body.price_inr is not None else existing["price_inr"],
                     body.price_on_request if body.price_on_request is not None else existing["price_on_request"],

@@ -541,7 +541,7 @@ CREATE INDEX IF NOT EXISTS idx_recent_locations_client ON customer_recent_locati
 CREATE TABLE IF NOT EXISTS site_events (
     id BIGSERIAL PRIMARY KEY,
     event_type VARCHAR(40) NOT NULL
-      CHECK (event_type IN ('page_view', 'add_to_cart', 'checkout_started')),
+      CHECK (event_type IN ('page_view', 'add_to_cart', 'checkout_started', 'contact_click')),
     portal VARCHAR(20) NOT NULL DEFAULT 'customer',
     page VARCHAR(60) NOT NULL,
     path TEXT NOT NULL,

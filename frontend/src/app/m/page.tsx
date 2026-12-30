@@ -107,7 +107,7 @@ export default function MobileHome() {
         />
       </form>
 
-      {petTypes.length > 0 && (
+      {petTypes.length > 1 && (
         <section className="mt-6">
           <div className="mb-3 flex items-center justify-between px-4">
             <h2 className="text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>Shop by Pet</h2>

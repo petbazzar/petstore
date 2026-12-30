@@ -236,12 +236,6 @@ export function LocationModal() {
     return () => window.removeEventListener("keydown", onKey);
   }, [locationModalOpen, locality, setLocationModalOpen]);
 
-  if (!locationModalOpen) return null;
-  const canClose = Boolean(locality);
-  const outsideServiceArea = Boolean(
-    locality && kmFromMadurai(locality.lat, locality.lng) > SERVICE_AREA_KM
-  );
-
   const searchAddress = async (e?: React.FormEvent, signal?: AbortSignal) => {
     e?.preventDefault();
     const query = q.trim();
@@ -265,6 +259,9 @@ export function LocationModal() {
   };
 
   // Google Maps-style autocomplete — debounced suggestions while typing.
+  // NOTE: must stay above the `if (!locationModalOpen) return null` below —
+  // hooks after an early return crash with React error #310 (hook count
+  // changes when the modal opens).
   useEffect(() => {
     const query = q.trim();
     if (query.length < 3) {
@@ -279,6 +276,12 @@ export function LocationModal() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
+
+  if (!locationModalOpen) return null;
+  const canClose = Boolean(locality);
+  const outsideServiceArea = Boolean(
+    locality && kmFromMadurai(locality.lat, locality.lng) > SERVICE_AREA_KM
+  );
 
   const pickSearchResult = (r: any) => {
     setMapFocus({ lat: Number(r.lat), lng: Number(r.lon) });

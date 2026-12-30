@@ -18,6 +18,8 @@ from app.services.product_facets import (
     pack_size_predicate,
 )
 from app.services.tables import ensure_location_tables
+from app.services.pet_focus import focus_pet_type
+from app.config import PET_TYPE_FOCUS
 from app.cache import cache
 from app.auth import get_current_user
 
@@ -39,27 +41,30 @@ def storefront_home(
     lng: float = Query(78.1490),
     pincode: str = Query(""),
 ):
-    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}:{pincode}"
+    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{PET_TYPE_FOCUS}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order ASC")
+            pt_where = "WHERE slug = %s" if PET_TYPE_FOCUS else ""
+            cur.execute(f"SELECT * FROM pet_types {pt_where} ORDER BY display_order ASC", [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [])
             pet_types = cur.fetchall()
 
             cur.execute(
-                """
+                f"""
                 SELECT c.*, pt.slug AS pet_slug, pt.name AS pet_name
                 FROM categories c
                 LEFT JOIN pet_types pt ON pt.id = c.pet_type_id
+                {"WHERE pt.slug = %s" if PET_TYPE_FOCUS else ""}
                 ORDER BY c.display_order ASC
-                """
+                """,
+                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
             )
             categories = cur.fetchall()
 
             cur.execute(
-                """
+                f"""
                 SELECT
                     mp.id, mp.name, mp.slug, mp.image_url, mp.tags, mp.is_featured,
                     b.name AS brand_name, pt.name AS pet_type_name, pt.slug AS pet_type_slug,
@@ -76,11 +81,13 @@ def storefront_home(
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
                 WHERE mp.is_active = TRUE
                   AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
+                  {"AND pt.slug = %s" if PET_TYPE_FOCUS else ""}
                 GROUP BY mp.id, b.name, pt.name, pt.slug, c.name, c.slug
                 HAVING COUNT(DISTINCT sl.shop_id) > 0
                 ORDER BY mp.is_featured DESC, mp.id ASC
                 LIMIT 12
-                """
+                """,
+                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
             )
             featured_products = cur.fetchall()
 
@@ -166,6 +173,7 @@ def list_products(
         f":{life_stage}:{breed_size}:{diet}:{concern}:{pack_size}"
         f":{min_price}:{max_price}:{min_discount}:{in_stock}:{deliverable_only}"
         f":{q}:{shop_id}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{sort}:{page}:{page_size}"
+        f":{PET_TYPE_FOCUS}"
     )
     cached = cache.get(cache_key)
     if cached is not None:
@@ -188,6 +196,8 @@ def list_products(
                 row = cur.fetchone()
                 if row:
                     effective_pet = row["slug"]
+            if PET_TYPE_FOCUS:
+                effective_pet = PET_TYPE_FOCUS
 
             brand_list = _csv_list(brand)
             tag_list = _csv_list(tags)
@@ -384,6 +394,7 @@ def list_products(
             # ---- disjunctive facets: counts ignore their own dimension's selection ----
             pet_types = facet_query(
                 "pet_type_id", "pet_types pt", "pt.*", "pt", "pet",
+                "pt.slug = %s" if PET_TYPE_FOCUS else "", [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
             )
             pet_types.sort(key=lambda r: r["display_order"])
 
@@ -517,7 +528,7 @@ def product_detail(
     lng: float = Query(78.1490),
     pincode: str = Query(""),
 ):
-    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}:{pincode}"
+    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{PET_TYPE_FOCUS}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -537,7 +548,7 @@ def product_detail(
                 (slug,),
             )
             product = cur.fetchone()
-            if not product:
+            if not product or (PET_TYPE_FOCUS and product["pet_type_slug"] != PET_TYPE_FOCUS):
                 raise HTTPException(status_code=404, detail="Product not found")
 
             cur.execute(
@@ -634,7 +645,7 @@ def list_services(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
 ):
-    cache_key = f"storefront:services:{pet}:{service_type}:{q}:{round(lat, 2)}:{round(lng, 2)}"
+    cache_key = f"storefront:services:{pet}:{service_type}:{q}:{round(lat, 2)}:{round(lng, 2)}:{PET_TYPE_FOCUS}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -652,6 +663,9 @@ def list_services(
 
     with get_db() as conn:
         with conn.cursor() as cur:
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                pet_label = focused["name"] if focused else pet_label
             where = [
                 "s.status = 'approved'",
                 "(s.offers_grooming = TRUE OR s.offers_hostel = TRUE OR s.offers_vet = TRUE OR s.offers_training = TRUE OR s.offers_mating = TRUE)",
@@ -747,7 +761,10 @@ def list_services(
 
             results.sort(key=lambda x: x["distance_km"])
 
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            cur.execute(
+                f"SELECT * FROM pet_types {'WHERE slug = %s' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
+                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+            )
             pet_types = cur.fetchall()
             payload = {"services": results, "pet_types": pet_types}
             cache.set(cache_key, payload, ttl=90)
@@ -982,6 +999,7 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
             for sid in by_shop:
                 events.notify(cur, events.shop_topic(sid))
             events.notify(cur, events.ADMIN_TOPIC)
+            events.notify(cur, events.ADMIN_TOPIC, "analytics")
             events.notify(cur, events.user_topic(user["id"]))
             conn.commit()
             return {"orders": created_orders, "message": "Cash on Delivery order placed successfully"}
@@ -1410,7 +1428,10 @@ def get_my_pets(user: dict = Depends(get_current_user)):
                 enriched_pets.append(p_dict)
 
             action_reminders.sort(key=lambda x: (x["days_until_due"] if x["days_until_due"] is not None else 9999))
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            cur.execute(
+                f"SELECT * FROM pet_types {'WHERE slug = %s' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
+                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+            )
             pet_types = cur.fetchall()
             return {
                 "pets": enriched_pets,
@@ -1424,7 +1445,12 @@ def get_my_pets(user: dict = Depends(get_current_user)):
 def create_pet(body: PetCreate, user: dict = Depends(get_current_user)):
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT slug, image_url FROM pet_types WHERE id = %s", (body.pet_type_id,))
+            pet_type_id = body.pet_type_id
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused:
+                    pet_type_id = focused["id"]
+            cur.execute("SELECT slug, image_url FROM pet_types WHERE id = %s", (pet_type_id,))
             pt = cur.fetchone()
             img = pt["image_url"] if pt else "/images/pet-dog.jpg"
             pet_slug = pt["slug"] if pt else "dogs"
@@ -1442,7 +1468,7 @@ def create_pet(body: PetCreate, user: dict = Depends(get_current_user)):
                 RETURNING *
                 """,
                 (
-                    user["id"], body.name.strip(), body.pet_type_id, body.breed.strip(),
+                    user["id"], body.name.strip(), pet_type_id, body.breed.strip(),
                     dob, age_info["computed_age_months"], body.weight_kg, body.gender,
                     body.is_neutered, body.microchip_id.strip(), body.allergies.strip(),
                     body.vet_name.strip(), body.vet_phone.strip(), img, body.notes.strip(),

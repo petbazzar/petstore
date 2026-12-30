@@ -6,7 +6,8 @@ from pydantic import BaseModel
 from app.db import get_db
 from app.auth import get_current_user, get_optional_user, require_role
 from app.cache import cache
-from app.config import AUTO_APPROVE_SHOP_REQUESTS
+from app.config import AUTO_APPROVE_SHOP_REQUESTS, PET_TYPE_FOCUS
+from app.services.pet_focus import focus_pet_type
 from app.services import events
 from app.storage import upload_to_supabase_storage, delete_from_supabase_storage
 
@@ -87,23 +88,28 @@ def _attach_media_and_age(cur, listings: list[dict], hide_private_phone: bool = 
 # =============================================================================
 @router.get("/pets/filters")
 def get_pet_discovery_filters():
-    cache_key = "pet_discovery:filters"
+    cache_key = f"pet_discovery:filters:{PET_TYPE_FOCUS}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, name, slug, image_url FROM pet_types ORDER BY display_order ASC")
+            cur.execute(
+                f"SELECT id, name, slug, image_url FROM pet_types {'WHERE slug = %s' if PET_TYPE_FOCUS else ''} ORDER BY display_order ASC",
+                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+            )
             species = cur.fetchall()
             cur.execute(
-                """
+                f"""
                 SELECT b.id, b.pet_type_id, b.name, b.slug, b.origin, b.size_category,
                        pt.slug AS species_slug, pt.name AS species_name
                 FROM breeds b
                 JOIN pet_types pt ON pt.id = b.pet_type_id
                 WHERE b.is_active = TRUE
+                {'AND pt.slug = %s' if PET_TYPE_FOCUS else ''}
                 ORDER BY pt.display_order ASC, b.name ASC
-                """
+                """,
+                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
             )
             breeds = cur.fetchall()
             cur.execute(
@@ -146,9 +152,12 @@ def discover_pets(
     Public Pet Discovery endpoint for both Video Feed & Browse Grid.
     Strictly returns ONLY approved/published listings and NEVER returns SOLD or ARCHIVED pets.
     """
+    if PET_TYPE_FOCUS:
+        species = PET_TYPE_FOCUS
     cache_key = (
         f"pet_discovery:list:{species}:{breed_id}:{gender}:{min_age}:{max_age}:"
         f"{location}:{min_price}:{max_price}:{shop_id}:{availability}:{q}:{sort}:{mode}:{limit}:{offset}"
+        f":{PET_TYPE_FOCUS}"
     )
     cached = cache.get(cache_key)
     if cached is not None:
@@ -274,7 +283,12 @@ def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(Non
                 (listing_id,),
             )
             row = cur.fetchone()
-            if not row or row["approval_status"] not in ("approved", "published") or row["availability_status"] == "archived":
+            if (
+                not row
+                or row["approval_status"] not in ("approved", "published")
+                or row["availability_status"] == "archived"
+                or (PET_TYPE_FOCUS and row["species_slug"] != PET_TYPE_FOCUS)
+            ):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
             # Increment views — one count per unique viewer per day (logged-in
@@ -353,11 +367,15 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate, user: Optional[d
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, shop_id, availability_status, approval_status FROM pet_listings WHERE id = %s",
+                """
+                SELECT pl.id, pl.shop_id, pl.availability_status, pl.approval_status, pt.slug AS species_slug
+                FROM pet_listings pl JOIN pet_types pt ON pt.id = pl.pet_type_id
+                WHERE pl.id = %s
+                """,
                 (listing_id,),
             )
             pl = cur.fetchone()
-            if not pl or pl["approval_status"] not in ("approved", "published"):
+            if not pl or pl["approval_status"] not in ("approved", "published") or (PET_TYPE_FOCUS and pl["species_slug"] != PET_TYPE_FOCUS):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
             if pl["availability_status"] in ("sold", "archived"):
                 raise HTTPException(status_code=400, detail="This pet is no longer available for enquiries.")
@@ -380,6 +398,7 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate, user: Optional[d
             )
             enq = cur.fetchone()
             events.notify(cur, events.shop_topic(pl["shop_id"]))
+            events.notify(cur, events.ADMIN_TOPIC, "analytics")
             conn.commit()
             return {"enquiry": enq}
 
@@ -495,9 +514,10 @@ def list_my_favorite_pets(user: dict = Depends(get_current_user)):
                 JOIN pet_types pt ON pt.id = pl.pet_type_id
                 JOIN shops s ON s.id = pl.shop_id
                 WHERE pf.user_id = %s
+                {'AND pt.slug = %s' if PET_TYPE_FOCUS else ''}
                 ORDER BY pf.created_at DESC
                 """,
-                (user["id"],),
+                (user["id"], PET_TYPE_FOCUS) if PET_TYPE_FOCUS else (user["id"],),
             )
             rows = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
             return {"pets": rows, "favorite_ids": [r["id"] for r in rows]}
@@ -508,8 +528,16 @@ def toggle_pet_favorite(listing_id: int, user: dict = Depends(get_current_user))
     with get_db() as conn:
         with conn.cursor() as cur:
             _ensure_favorites_table(cur)
-            cur.execute("SELECT id FROM pet_listings WHERE id = %s", (listing_id,))
-            if not cur.fetchone():
+            cur.execute(
+                """
+                SELECT pl.id, pt.slug AS species_slug
+                FROM pet_listings pl JOIN pet_types pt ON pt.id = pl.pet_type_id
+                WHERE pl.id = %s
+                """,
+                (listing_id,),
+            )
+            fav_row = cur.fetchone()
+            if not fav_row or (PET_TYPE_FOCUS and fav_row["species_slug"] != PET_TYPE_FOCUS):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
             cur.execute(
                 "DELETE FROM pet_favorites WHERE user_id = %s AND listing_id = %s RETURNING id",
@@ -701,6 +729,10 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
             breed = cur.fetchone()
             if not breed or breed["pet_type_id"] != body.pet_type_id:
                 raise HTTPException(status_code=400, detail="Selected breed is not valid for this species")
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused and body.pet_type_id != focused["id"]:
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {focused['name']} listings are supported right now"})
 
             slug = _slugify(f"{breed['name']}-{body.pet_name or 'pet'}")
             # Listings go live immediately — no admin approval required.
@@ -964,6 +996,10 @@ def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_ro
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user["id"])
+            if PET_TYPE_FOCUS:
+                focused = focus_pet_type(cur)
+                if focused and body.pet_type_id != focused["id"]:
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {focused['name']} breeds are supported right now"})
             # Prevent duplicate existing breed
             cur.execute("SELECT id, name FROM breeds WHERE pet_type_id = %s AND normalized_name = %s", (body.pet_type_id, norm))
             if cur.fetchone():
@@ -1029,6 +1065,7 @@ def shop_update_enquiry_status(enquiry_id: int, body: ShopEnquiryUpdate, user: d
             if not row:
                 raise HTTPException(status_code=404, detail="Enquiry not found")
             events.notify(cur, events.shop_topic(shop["id"]))
+            events.notify(cur, events.ADMIN_TOPIC, "analytics")
             conn.commit()
             return {"enquiry": row}
 

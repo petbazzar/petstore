@@ -223,12 +223,16 @@ function ProductsInner() {
               <SlidersHorizontal className="h-3.5 w-3.5" /> Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
             </span>
           </Chip>
-          <Chip active={!pet} onClick={() => setPet("")}>All pets</Chip>
-          {petTypes.map((pt: any) => (
-            <Chip key={pt.slug || pt.name} active={pet === (pt.slug || pt.name)} onClick={() => setPet(pet === (pt.slug || pt.name) ? "" : (pt.slug || pt.name))}>
-              {pt.name}
-            </Chip>
-          ))}
+          {petTypes.length > 1 && (
+            <>
+              <Chip active={!pet} onClick={() => setPet("")}>All pets</Chip>
+              {petTypes.map((pt: any) => (
+                <Chip key={pt.slug || pt.name} active={pet === (pt.slug || pt.name)} onClick={() => setPet(pet === (pt.slug || pt.name) ? "" : (pt.slug || pt.name))}>
+                  {pt.name}
+                </Chip>
+              ))}
+            </>
+          )}
         </div>
         {categories.length > 0 && (
           <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto px-4">

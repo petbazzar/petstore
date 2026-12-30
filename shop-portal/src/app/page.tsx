@@ -2392,7 +2392,7 @@ export default function ShopPortalPage() {
                     <div>
                       <label className="mb-1 block text-xs font-bold">Supported Pets</label>
                       <div className="flex flex-wrap gap-2 text-xs">
-                        {["Dogs", "Cats", "Birds", "Fish & Aquatics", "Small Pets"].map((pet) => {
+                        {(masterFilters.pet_types?.length ? masterFilters.pet_types.map((pt: any) => pt.name) : ["Dogs", "Cats", "Birds", "Fish & Aquatics", "Small Pets"]).map((pet: string) => {
                           const checked = newPkg.pet_types.includes(pet);
                           return (
                             <label key={pet} className="inline-flex cursor-pointer items-center gap-1 rounded-full border bg-white px-2.5 py-1 font-semibold" style={{ borderColor: "var(--pb-border)" }}>

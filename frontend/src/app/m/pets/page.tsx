@@ -30,7 +30,7 @@ const SHARE_BASE = "https://uyimo.in";
 const priceLabel = (pet: PetListing) =>
   petPriceLabel(pet, { contactLabel: "Price on request", negotiableSuffix: " · Negotiable" });
 
-function PetSlide({
+const PetSlide = React.memo(function PetSlide({
   pet,
   index,
   active,
@@ -84,6 +84,19 @@ function PetSlide({
     if (!active) setPaused(false);
   }, [active, near, paused]);
 
+  // Fully release decoder/network buffers when the player unmounts (slide
+  // leaves the keep-alive window or the feed unmounts). Detached <video>
+  // nodes can keep media resources alive in the WebView otherwise.
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    return () => {
+      vid.pause();
+      vid.removeAttribute("src");
+      vid.load();
+    };
+  }, [near, pet.main_video?.url]);
+
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = muted;
   }, [muted]);
@@ -120,11 +133,13 @@ function PetSlide({
           playsInline
           muted={muted}
           loop
-          preload="metadata"
+          preload={active ? "auto" : "metadata"}
+          disablePictureInPicture
+          disableRemotePlayback
           onClick={() => setPaused((p) => !p)}
         />
       ) : pet.thumbnail_url ? (
-        <img src={pet.thumbnail_url} alt={pet.breed_name} className="h-full w-full object-cover" />
+        <img src={pet.thumbnail_url} alt={pet.breed_name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-neutral-900">
           <PawPrint className="h-16 w-16 text-white/20" />
@@ -227,7 +242,7 @@ function PetSlide({
       </div>
     </div>
   );
-}
+});
 
 function PetsFeedInner() {
   const { locality, user, setAuthModalOpen, showToast } = useApp();
@@ -274,11 +289,16 @@ function PetsFeedInner() {
     [loadMore]
   );
 
-  const onToggleFavorite = async (pet: PetListing) => {
-    const res = await toggleFavorite(pet, !!user);
-    if (res === "auth") setAuthModalOpen(true);
-    else showToast(favIds.has(pet.id) ? "Added to your shortlist" : "Removed from shortlist");
-  };
+  const onToggleFavorite = useCallback(
+    async (pet: PetListing) => {
+      const res = await toggleFavorite(pet, !!user);
+      if (res === "auth") setAuthModalOpen(true);
+      else showToast(favIds.has(pet.id) ? "Added to your shortlist" : "Removed from shortlist");
+    },
+    [toggleFavorite, user, setAuthModalOpen, showToast, favIds]
+  );
+
+  const onToggleMute = useCallback(() => setMuted((m) => !m), []);
 
   const submitEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -330,12 +350,12 @@ function PetsFeedInner() {
 
   return (
     <div className="flex h-full flex-col bg-black">
-      {/* Static top bar — text tabs (Shorts/FOX style) + position counter */}
+      {/* Static top bar — text tabs (Shorts/FOX style) */}
       <div
         className="z-20 flex shrink-0 items-end gap-1 border-b border-white/10 px-3 pt-[calc(env(safe-area-inset-top)+0.5rem)]"
         style={{ backgroundColor: "rgba(0,0,0,0.85)", backdropFilter: "blur(8px)" }}
       >
-        {!savedOnly && speciesList.length > 0 ? (
+        {!savedOnly && speciesList.length > 1 ? (
           <div className="no-scrollbar flex min-w-0 flex-1 gap-5 overflow-x-auto">
             {[
               { key: "", label: "All" },
@@ -356,12 +376,7 @@ function PetsFeedInner() {
             })}
           </div>
         ) : (
-          <div className="flex-1 pb-2 text-sm font-extrabold text-white">Saved pets</div>
-        )}
-        {pets.length > 0 && (
-          <span className="mb-1.5 shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white/90">
-            {activeIndex + 1} · {pets.length}
-          </span>
+          <div className="flex-1 pb-2 text-sm font-extrabold text-white">{savedOnly ? "Saved pets" : speciesList[0]?.name || "Pets"}</div>
         )}
       </div>
 
@@ -373,7 +388,7 @@ function PetsFeedInner() {
         {pets.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-white">
             <PawPrint className="h-10 w-10 text-white/30" />
-            <p className="text-sm text-white/70">{savedOnly ? "No pets in your shortlist yet." : "No pets available right now — try another species or check back soon."}</p>
+            <p className="text-sm text-white/70">{savedOnly ? "No pets in your shortlist yet." : speciesList.length > 1 ? "No pets available right now — try another species or check back soon." : "No pets available right now — check back soon."}</p>
           </div>
         ) : (
           pets.map((pet, i) => (
@@ -386,7 +401,7 @@ function PetsFeedInner() {
               muted={muted}
               showHint={i === 0 && pets.length > 1 && !savedOnly}
               onVisible={onVisible}
-              onToggleMute={() => setMuted((m) => !m)}
+              onToggleMute={onToggleMute}
               onEnquire={setEnquiryPet}
               favorited={favIds.has(pet.id)}
               onToggleFavorite={onToggleFavorite}

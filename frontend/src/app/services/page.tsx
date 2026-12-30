@@ -194,7 +194,7 @@ export default function ServicesPage() {
         </div>
 
         {/* STEP 1: SELECT YOUR PET FIRST */}
-        {petTypes.length > 0 && <section className="mb-8">
+        {petTypes.length > 1 && <section className="mb-8">
           <div className="mb-3 flex items-center gap-2">
             <span
               className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white"
@@ -248,7 +248,7 @@ export default function ServicesPage() {
               className="mr-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white"
               style={{ backgroundColor: "var(--pb-secondary)" }}
             >
-              {petTypes.length > 0 ? 2 : 1}
+              {petTypes.length > 1 ? 2 : 1}
             </span>
             {SERVICE_TABS.map((tab) => {
               const active = serviceType === tab.key;

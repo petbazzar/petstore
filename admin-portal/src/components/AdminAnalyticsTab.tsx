@@ -10,6 +10,8 @@ import {
   Film,
   RefreshCw,
   Radio,
+  MessageCircle,
+  PhoneCall,
 } from "lucide-react";
 import { apiFetch, formatINR } from "@/lib/api";
 
@@ -117,6 +119,8 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
 
   const t = data?.totals || {};
   const funnel = data?.funnel || {};
+  const petFunnel = data?.pet_funnel || {};
+  const enquiry = data?.enquiry_detail || {};
   const daily: any[] = data?.daily || [];
   const maxViews = Math.max(1, ...daily.map((d) => d.page_views));
   const funnelSteps = [
@@ -126,6 +130,17 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
     { label: "Checkout started", value: funnel.checkout_started },
     { label: "Orders placed", value: funnel.orders },
   ];
+  const petFunnelSteps = [
+    { label: "Pet detail views", value: petFunnel.pet_detail_views },
+    { label: "Call / WhatsApp / share taps", value: petFunnel.contact_clicks },
+    { label: "Enquiries submitted", value: petFunnel.enquiries },
+  ];
+  const CHANNEL_LABELS: Record<string, string> = {
+    call: "Calls",
+    whatsapp: "WhatsApp to shop",
+    share_whatsapp: "WhatsApp shares",
+    share_copy: "Link copies",
+  };
 
   return (
     <div className="space-y-6">
@@ -159,7 +174,7 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <Kpi icon={Eye} label="Site visits today" value={t.page_views?.today ?? 0}
           sub={`${t.page_views?.d7 ?? 0} in last 7d · ${t.page_views?.window ?? 0} in ${data?.window_days}d`} />
         <Kpi icon={Users} label="Unique visitors today" value={t.unique_visitors?.today ?? 0}
@@ -167,7 +182,20 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
         <Kpi icon={ShoppingCart} label="Orders today" value={t.orders?.today ?? 0}
           sub={`${formatINR(t.gmv_inr?.today)} GMV today · ${formatINR(t.gmv_inr?.window)} in ${data?.window_days}d`} />
         <Kpi icon={Film} label="Pet views today" value={t.pet_views?.today ?? 0}
-          sub={`${t.pet_views?.window ?? 0} in ${data?.window_days}d · ${t.enquiries?.window ?? 0} enquiries`} />
+          sub={`${t.pet_views?.window ?? 0} in ${data?.window_days}d`} />
+        <Kpi icon={MessageCircle} label="Enquiries today" value={t.enquiries?.today ?? 0}
+          sub={
+            <>
+              {t.enquiries?.window ?? 0} in {data?.window_days}d
+              {(t.enquiries?.pending ?? 0) > 0 && (
+                <span className="font-bold" style={{ color: "var(--pb-secondary)" }}>
+                  {" "}· {t.enquiries.pending} awaiting reply
+                </span>
+              )}
+            </>
+          } />
+        <Kpi icon={PhoneCall} label="Contact taps today" value={t.contact_clicks?.today ?? 0}
+          sub={`${t.contact_clicks?.window ?? 0} call/WhatsApp/share taps in ${data?.window_days}d`} />
       </div>
 
       <div className="pb-card p-5">
@@ -191,6 +219,121 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
               </React.Fragment>
             );
           })}
+        </div>
+      </div>
+
+      <div className="pb-card p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-bold">Pet enquiry funnel — last {data?.window_days} days</div>
+          <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+            {Object.entries(enquiry.click_channels || {}).map(([ch, n]) => (
+              <span key={ch} className="rounded-full px-2 py-0.5" style={{ backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }}>
+                {CHANNEL_LABELS[ch] || ch}: {n as number}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-stretch gap-2">
+          {petFunnelSteps.map((s, i) => {
+            const prev = i > 0 ? petFunnelSteps[i - 1].value : null;
+            const pct = prev ? Math.round((100 * (s.value || 0)) / prev) : null;
+            return (
+              <React.Fragment key={s.label}>
+                {i > 0 && (
+                  <div className="flex items-center text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                    {pct !== null && <span className="mr-1 rounded-full px-1.5 py-0.5" style={{ backgroundColor: "var(--pb-surface)" }}>{pct}%</span>}
+                    →
+                  </div>
+                )}
+                <div className="min-w-[120px] flex-1 rounded-xl border px-3 py-2.5" style={{ borderColor: "var(--pb-border)" }}>
+                  <div className="text-lg font-extrabold">{s.value ?? 0}</div>
+                  <div className="text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>{s.label}</div>
+                </div>
+              </React.Fragment>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+          {["new", "contacted", "closed"].map((st) => (
+            <span
+              key={st}
+              className="rounded-full px-2.5 py-1 capitalize"
+              style={
+                st === "new"
+                  ? { backgroundColor: "var(--pb-secondary-soft)", color: "var(--pb-secondary-soft-text)" }
+                  : { backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }
+              }
+            >
+              {st}: {(enquiry.by_status || {})[st] || 0}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div className="pb-card overflow-hidden">
+          <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
+            Enquiries by shop — last {data?.window_days} days
+          </div>
+          <table className="w-full">
+            <thead>
+              <tr><Th>Shop</Th><Th right>Enquiries</Th><Th right>Awaiting reply</Th></tr>
+            </thead>
+            <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
+              {(enquiry.by_shop || []).map((s: any) => (
+                <tr key={s.id}>
+                  <Td bold>{s.shop_name} <span className="font-medium opacity-60">· {s.locality}</span></Td>
+                  <Td right>{s.enquiries}</Td>
+                  <Td right>
+                    {s.pending > 0 ? (
+                      <span className="rounded-full px-2 py-0.5 font-bold" style={{ backgroundColor: "var(--pb-secondary-soft)", color: "var(--pb-secondary-soft-text)" }}>
+                        {s.pending}
+                      </span>
+                    ) : 0}
+                  </Td>
+                </tr>
+              ))}
+              {!(enquiry.by_shop || []).length && (
+                <tr><td colSpan={3} className="px-5 py-6 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>No enquiries in this window.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="pb-card overflow-hidden">
+          <div className="border-b px-5 py-4 font-bold" style={{ borderColor: "var(--pb-border)" }}>
+            Recent enquiries
+          </div>
+          <div className="divide-y px-5" style={{ borderColor: "var(--pb-border)" }}>
+            {(enquiry.recent || []).map((e: any) => (
+              <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs">
+                <div>
+                  <span className="font-bold">{e.customer_name}</span>
+                  <span className="opacity-70"> enquired about </span>
+                  <span className="font-bold">{e.pet_name}</span>
+                  <span className="opacity-60"> ({e.breed}) · {e.shop_name}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="rounded-full px-2 py-0.5 font-bold capitalize"
+                    style={
+                      e.status === "new"
+                        ? { backgroundColor: "var(--pb-secondary-soft)", color: "var(--pb-secondary-soft-text)" }
+                        : e.status === "contacted"
+                        ? { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                        : { backgroundColor: "var(--pb-surface)", color: "var(--pb-on-surface-muted)" }
+                    }
+                  >
+                    {e.status}
+                  </span>
+                  <span className="opacity-60">{new Date(e.created_at).toLocaleString()}</span>
+                </div>
+              </div>
+            ))}
+            {!(enquiry.recent || []).length && (
+              <div className="py-6 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>No enquiries yet.</div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -251,7 +394,7 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
           <div className="max-h-96 overflow-y-auto">
             <table className="w-full">
               <thead className="sticky top-0">
-                <tr><Th>Date</Th><Th>Visits</Th><Th right>Uniques</Th><Th right>Orders</Th><Th right>GMV</Th><Th right>Pet views</Th><Th right>Enquiries</Th></tr>
+                <tr><Th>Date</Th><Th>Visits</Th><Th right>Uniques</Th><Th right>Orders</Th><Th right>GMV</Th><Th right>Pet views</Th><Th right>Contact taps</Th><Th right>Enquiries</Th></tr>
               </thead>
               <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
                 {[...daily].reverse().map((d) => (
@@ -267,6 +410,7 @@ export function AdminAnalyticsTab({ refreshSignal = 0 }: { refreshSignal?: numbe
                     <Td right>{d.orders}</Td>
                     <Td right>{d.gmv_inr ? formatINR(d.gmv_inr) : "—"}</Td>
                     <Td right>{d.pet_views}</Td>
+                    <Td right>{d.contact_clicks}</Td>
                     <Td right>{d.enquiries}</Td>
                   </tr>
                 ))}

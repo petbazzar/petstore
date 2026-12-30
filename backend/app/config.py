@@ -46,6 +46,11 @@ FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").s
 # instantly (master product/variant + listing created, breed added) instead of
 # queueing for platform-admin review. Set to "false" to restore the admin queue.
 AUTO_APPROVE_SHOP_REQUESTS = os.getenv("AUTO_APPROVE_SHOP_REQUESTS", "true").lower() == "true"
+# Optional single-species storefront focus (pet_types slug, e.g. "dogs"). When
+# set, customer-facing list/read endpoints only expose that species' breeds,
+# listings, products and service packages; non-focus records stay in the DB but
+# are unreachable. Empty = all species (default).
+PET_TYPE_FOCUS = os.getenv("PET_TYPE_FOCUS", "").strip().lower()
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(

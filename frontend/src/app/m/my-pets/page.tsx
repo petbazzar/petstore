@@ -178,12 +178,14 @@ export default function MobileMyPets() {
             <input required value={petName} onChange={(e) => setPetName(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-3 text-sm" style={{ borderColor: "var(--pb-border)" }} placeholder="e.g. Bruno" />
           </label>
           <div className="grid grid-cols-2 gap-2.5">
-            <label className="block text-xs font-bold">
-              Type *
-              <select value={petTypeId} onChange={(e) => setPetTypeId(Number(e.target.value))} className="mt-1 w-full rounded-xl border px-3 py-3 text-sm font-normal" style={{ borderColor: "var(--pb-border)" }}>
-                {petTypes.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
-            </label>
+            {petTypes.length > 1 && (
+              <label className="block text-xs font-bold">
+                Type *
+                <select value={petTypeId} onChange={(e) => setPetTypeId(Number(e.target.value))} className="mt-1 w-full rounded-xl border px-3 py-3 text-sm font-normal" style={{ borderColor: "var(--pb-border)" }}>
+                  {petTypes.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+            )}
             <label className="block text-xs font-bold">
               Gender
               <select value={gender} onChange={(e) => setGender(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-3 text-sm font-normal" style={{ borderColor: "var(--pb-border)" }}>

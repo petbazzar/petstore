@@ -5,7 +5,7 @@ import { apiFetch } from "./api";
 // Anonymous visitors reuse the pb_client_key id shared with guest location
 // recents (AppContext.getClientKey) — one stable anonymous identity per browser.
 
-export type AnalyticsEventType = "page_view" | "add_to_cart" | "checkout_started";
+export type AnalyticsEventType = "page_view" | "add_to_cart" | "checkout_started" | "contact_click";
 
 function visitorKey(): string | undefined {
   try {

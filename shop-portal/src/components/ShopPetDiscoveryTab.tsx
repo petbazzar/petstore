@@ -789,22 +789,24 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
 
             <div className="mt-4 space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-bold">Species *</label>
-                  <select
-                    value={petTypeId}
-                    onChange={(e) => {
-                      setPetTypeId(Number(e.target.value));
-                      setBreedId("");
-                    }}
-                    className="w-full rounded-xl border px-3 py-2"
-                    style={{ borderColor: "var(--pb-border)" }}
-                  >
-                    {(meta.species || []).map((s: any) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                </div>
+                {(meta.species || []).length > 1 && (
+                  <div>
+                    <label className="mb-1 block font-bold">Species *</label>
+                    <select
+                      value={petTypeId}
+                      onChange={(e) => {
+                        setPetTypeId(Number(e.target.value));
+                        setBreedId("");
+                      }}
+                      className="w-full rounded-xl border px-3 py-2"
+                      style={{ borderColor: "var(--pb-border)" }}
+                    >
+                      {(meta.species || []).map((s: any) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 flex items-center justify-between font-bold">
                     <span>Breed (Master List) *</span>
@@ -1164,11 +1166,13 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
             <h3 className="text-base font-extrabold">Add New Centralized Breed</h3>
             <p className="mt-0.5 text-xs opacity-70">New breeds are added to the master list instantly for all shops.</p>
             <ActionForm onSubmit={handleSubmitBreedRequest} className="mt-4 space-y-3 text-xs">
-              <select value={reqSpeciesId} onChange={(e) => setReqSpeciesId(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
-                {(meta.species || []).map((s: any) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
+              {(meta.species || []).length > 1 && (
+                <select value={reqSpeciesId} onChange={(e) => setReqSpeciesId(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+                  {(meta.species || []).map((s: any) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              )}
               <input required placeholder="Proposed Breed Name *" value={reqBreedName} onChange={(e) => setReqBreedName(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <textarea rows={2} placeholder="Short Breed Description" value={reqBreedDesc} onChange={(e) => setReqBreedDesc(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />
               <input placeholder="Reason for request" value={reqReason} onChange={(e) => setReqReason(e.target.value)} className="w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--pb-border)" }} />

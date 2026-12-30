@@ -135,7 +135,7 @@ export default function HomePage() {
         ) : null}
 
         {/* SHOP BY PET — Visual Pet Portrait Cards */}
-        {petTypes.length > 0 && <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
+        {petTypes.length > 1 && <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
           <div className="mb-6 flex items-end justify-between">
             <div>
               <span

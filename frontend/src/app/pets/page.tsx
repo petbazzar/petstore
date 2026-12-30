@@ -30,6 +30,7 @@ import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { LocationGate } from "@/components/LocationModal";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 import { petPriceLabel } from "@/features/pets/api";
 
 function VideoFeedCard({
@@ -555,23 +556,25 @@ export default function PetsDiscoveryPage() {
         )}
       </div>
 
-      <div>
-        <label className="mb-1 block font-bold opacity-75">Species</label>
-        <select
-          value={species}
-          onChange={(e) => {
-            setSpecies(e.target.value);
-            setBreedId("");
-          }}
-          className="w-full rounded-xl border bg-white px-3 py-2"
-          style={{ borderColor: "var(--pb-border)" }}
-        >
-          <option value="">All Species</option>
-          {(filtersMeta.species || []).map((s: any) => (
-            <option key={s.id} value={s.slug}>{s.name}</option>
-          ))}
-        </select>
-      </div>
+      {(filtersMeta.species || []).length > 1 && (
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Species</label>
+          <select
+            value={species}
+            onChange={(e) => {
+              setSpecies(e.target.value);
+              setBreedId("");
+            }}
+            className="w-full rounded-xl border bg-white px-3 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          >
+            <option value="">All Species</option>
+            {(filtersMeta.species || []).map((s: any) => (
+              <option key={s.id} value={s.slug}>{s.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div>
         <label className="mb-1 block font-bold opacity-75">Breed (Master List)</label>
@@ -779,7 +782,7 @@ export default function PetsDiscoveryPage() {
         </div>
 
         {/* Quick Species Pills */}
-        <div className="mb-5 flex flex-wrap items-center gap-2">
+        {(filtersMeta.species || []).length > 1 && <div className="mb-5 flex flex-wrap items-center gap-2">
           <ActionButton
             onClick={() => {
               setSpecies("");
@@ -807,7 +810,7 @@ export default function PetsDiscoveryPage() {
               {s.name}
             </ActionButton>
           ))}
-        </div>
+        </div>}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Desktop Filter Sidebar */}
@@ -838,7 +841,9 @@ export default function PetsDiscoveryPage() {
                     {mode === "favorites"
                       ? "Tap the heart on any pet in the feed or grid to save it here for comparison."
                       : hasActiveFilters
-                        ? "Try clearing some filters or exploring another species."
+                        ? (filtersMeta.species || []).length > 1
+                          ? "Try clearing some filters or exploring another species."
+                          : "Try clearing some filters."
                         : "Please check back later for new pet listings."}
                   </p>
                 </div>
@@ -1035,6 +1040,7 @@ export default function PetsDiscoveryPage() {
               {enquiryPet.shop_phone && (
                 <a
                   href={`tel:${enquiryPet.shop_phone}`}
+                  onClick={() => trackEvent("contact_click", window.location.pathname, { listing_id: enquiryPet.id, channel: "call" })}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold hover:bg-neutral-50"
                   style={{ borderColor: "var(--pb-border)" }}
                 >
@@ -1044,6 +1050,7 @@ export default function PetsDiscoveryPage() {
               {enquiryPet.whatsapp_number && (
                 <a
                   href={`https://wa.me/${enquiryPet.whatsapp_number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hi ${enquiryPet.shop_name}, I saw ${enquiryPet.pet_name || enquiryPet.breed_name} (${enquiryPet.breed_name}) on Uyimo Pet Discovery. Is it available?`)}`}
+                  onClick={() => trackEvent("contact_click", window.location.pathname, { listing_id: enquiryPet.id, channel: "whatsapp" })}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
