@@ -8,7 +8,7 @@ from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
 from app.config import AUTO_APPROVE_SHOP_REQUESTS, PET_TYPE_FOCUS
-from app.services.pet_focus import focus_pet_type
+from app.services.pet_focus import focus_pet_type, service_pet_types
 from app.services import delivery_config as dc
 from app.services import events
 from app.services import fcm
@@ -166,7 +166,12 @@ def catalog_filters(user: dict = Depends(require_role("shop_owner", "admin"))):
             categories = cur.fetchall()
             cur.execute("SELECT * FROM brands ORDER BY name")
             brands = cur.fetchall()
-            return {"pet_types": pet_types, "categories": categories, "brands": brands}
+            return {
+                "pet_types": pet_types,
+                "service_pet_types": service_pet_types(cur) or [],
+                "categories": categories,
+                "brands": brands,
+            }
 
 
 @router.get("/master-catalog")
@@ -1124,9 +1129,10 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
             shop = _get_owner_shop(cur, user)
             pkg_pet_types = body.pet_types or ["Dogs", "Cats"]
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused:
-                    pkg_pet_types = [focused["name"]]
+                allowed = service_pet_types(cur) or []
+                if allowed:
+                    labels = {t["name"] for t in allowed}
+                    pkg_pet_types = [p for p in pkg_pet_types if p in labels] or [allowed[0]["name"]]
             cur.execute(
                 """
                 INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, duration_label, is_active)
@@ -1158,9 +1164,10 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
 
             pkg_pet_types = body.pet_types if body.pet_types is not None else existing["pet_types"]
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused:
-                    pkg_pet_types = [focused["name"]]
+                allowed = service_pet_types(cur) or []
+                if allowed:
+                    labels = {t["name"] for t in allowed}
+                    pkg_pet_types = [p for p in pkg_pet_types if p in labels] or [allowed[0]["name"]]
 
             cur.execute(
                 """

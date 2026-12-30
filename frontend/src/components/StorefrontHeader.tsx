@@ -55,8 +55,6 @@ export function StorefrontHeader() {
     { href: "/", label: "Home" },
     { href: "/products", label: "Shop All" },
     { href: "/pets", label: "Pet World", icon: PlayCircle },
-    { href: "/products?pet=dogs", label: "Dogs" },
-    { href: "/products?pet=cats", label: "Cats" },
     { href: "/services", label: "Services", icon: Sparkles },
     { href: "/my-pets", label: "My Pets", icon: Heart },
     { href: "/orders", label: "Orders", icon: Package },

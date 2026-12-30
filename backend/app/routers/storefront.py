@@ -18,7 +18,7 @@ from app.services.product_facets import (
     pack_size_predicate,
 )
 from app.services.tables import ensure_location_tables
-from app.services.pet_focus import focus_pet_type
+from app.services.pet_focus import focus_pet_type, service_pet_slugs, service_pet_types
 from app.config import PET_TYPE_FOCUS
 from app.cache import cache
 from app.auth import get_current_user
@@ -663,9 +663,11 @@ def list_services(
 
     with get_db() as conn:
         with conn.cursor() as cur:
+            allowed_service_pets = service_pet_types(cur) or []
+            allowed_labels = [t["name"] for t in allowed_service_pets]
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                pet_label = focused["name"] if focused else pet_label
+                match = next((t for t in allowed_service_pets if t["slug"] == pet), None)
+                pet_label = match["name"] if match else None
             where = [
                 "s.status = 'approved'",
                 "(s.offers_grooming = TRUE OR s.offers_hostel = TRUE OR s.offers_vet = TRUE OR s.offers_training = TRUE OR s.offers_mating = TRUE)",
@@ -694,6 +696,9 @@ def list_services(
                 if pet_label:
                     pkg_where.append("%s = ANY(pet_types)")
                     pkg_params.append(pet_label)
+                elif allowed_labels:
+                    pkg_where.append("pet_types && %s::text[]")
+                    pkg_params.append(allowed_labels)
 
                 cur.execute(
                     f"SELECT * FROM shop_service_packages WHERE {' AND '.join(pkg_where)} ORDER BY service_type, price_inr ASC",
@@ -761,9 +766,10 @@ def list_services(
 
             results.sort(key=lambda x: x["distance_km"])
 
+            svc_slugs = service_pet_slugs()
             cur.execute(
-                f"SELECT * FROM pet_types {'WHERE slug = %s' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
-                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                f"SELECT * FROM pet_types {'WHERE slug = ANY(%s)' if svc_slugs else ''} ORDER BY display_order",
+                [svc_slugs] if svc_slugs else [],
             )
             pet_types = cur.fetchall()
             payload = {"services": results, "pet_types": pet_types}

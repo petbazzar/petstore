@@ -414,7 +414,7 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
     setUploading(true);
     try {
       const newMedia = await uploadMedia(uploadListing.id, uploadFile, mediaCategory, mediaCategory === "MAIN_VIDEO");
-      onToast("Uploaded to Supabase Storage successfully!");
+      onToast("Media uploaded successfully!");
       if (newMedia) {
         setUploadListing((prev: any) => (prev ? { ...prev, media: [...(prev.media || []), newMedia] } : prev));
       }
@@ -471,7 +471,7 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
         <div>
           <h2 className="text-xl font-extrabold">My Pets — Pet Discovery Listings</h2>
           <p className="text-xs opacity-70">
-            Publish individual pets with videos stored in Supabase Storage, manage availability (Available / Reserved / Sold), and respond to enquiries.
+            Publish individual pets with photos &amp; videos, manage availability (Available / Reserved / Sold), and respond to enquiries.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -785,7 +785,7 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
               <X className="h-4 w-4" />
             </ActionButton>
             <h3 className="text-lg font-extrabold">Add New Pet Listing</h3>
-            <p className="text-xs opacity-70">Select a breed from the centralized Breed Master. After saving, upload your showcase video &amp; photos to Supabase Storage.</p>
+            <p className="text-xs opacity-70">Select a breed from the centralized Breed Master. After saving, upload your showcase video &amp; photos.</p>
 
             <div className="mt-4 space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1042,14 +1042,14 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
         </div>
       )}
 
-      {/* Upload Media to Supabase Storage Modal — video required, photo & parents optional */}
+      {/* Upload Media Modal — video required, photo & parents optional */}
       {uploadListing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="pb-card relative w-full max-w-md p-6 shadow-2xl">
             <ActionButton onClick={tryCloseUpload} className="absolute right-4 top-4 rounded-lg p-1.5 hover:bg-neutral-100">
               <X className="h-4 w-4" />
             </ActionButton>
-            <h3 className="text-base font-extrabold">Upload Media to Supabase Storage</h3>
+            <h3 className="text-base font-extrabold">Upload Media</h3>
             <p className="mt-0.5 text-xs opacity-70">
               Listing: <strong>{uploadListing.pet_name || uploadListing.breed_name || `#${uploadListing.id}`}</strong>
             </p>
@@ -1120,7 +1120,7 @@ export function ShopPetDiscoveryTab({ onToast, refreshSignal = 0 }: { onToast: (
                 disabled={uploading || !uploadFile}
                 className="pb-btn-primary w-full rounded-xl py-2.5 font-extrabold disabled:opacity-60"
               >
-                {uploading ? "Uploading to Supabase Storage..." : "Upload Media"}
+                {uploading ? "Uploading..." : "Upload Media"}
               </ActionButton>
             </ActionForm>
 

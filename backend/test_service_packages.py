@@ -143,7 +143,7 @@ class ServicePackageHandlerTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 400)
 
     def test_create_commits_and_invalidates_cache(self):
-        db, conn, cur = mock_db(fetchone=[SHOP_ROW, FOCUSED, package_row()])
+        db, conn, cur = mock_db(fetchone=[SHOP_ROW, package_row()])
         with patch.object(shop, "get_db", db):
             result = shop.create_service_package(
                 ServicePackageIn(service_type="grooming", variant_name="Basic Bath", price_inr=499), OWNER
@@ -166,7 +166,7 @@ class ServicePackageHandlerTests(unittest.TestCase):
 
     def test_update_commits_and_invalidates_cache(self):
         updated = package_row(service_type="training", price_inr=2500)
-        db, conn, cur = mock_db(fetchone=[SHOP_ROW, package_row(), FOCUSED, updated])
+        db, conn, cur = mock_db(fetchone=[SHOP_ROW, package_row(), updated])
         with patch.object(shop, "get_db", db):
             result = shop.update_service_package(
                 7, ServicePackageUpdate(service_type="training", price_inr=2500), OWNER

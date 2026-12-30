@@ -18,6 +18,7 @@ from app.services import pet_focus
 OWNER = {"id": 1, "role": "shop_owner", "full_name": "Test Owner"}
 SHOP_ROW = {"id": 42, "owner_user_id": 1, "name": "Test Pets", "phone": "919842100001"}
 FOCUSED = {"id": 1, "slug": "dogs", "name": "Dogs"}
+CAT_TYPE = {"id": 2, "slug": "cats", "name": "Cats"}
 
 
 def mock_db(fetchone=None, fetchall=None, fetchone_value=None):
@@ -243,36 +244,37 @@ class ShopRouterFocusTests(unittest.TestCase):
         _, params = sql_and_params(cur, "mp.pet_type_id = %s")
         self.assertIn(1, params)  # focused id wins over requested cats id=2
 
-    def test_service_package_create_coerces_pet_types(self):
+    def test_service_package_create_keeps_allowed_species(self):
+        # Services serve Dogs + Cats — submitted species intersect the allowed set.
         body = ServicePackageIn(
             service_type="grooming", variant_name="Full Groom",
-            pet_types=["Cats", "Dogs"], price_inr=500,
+            pet_types=["Cats", "Dogs", "Birds"], price_inr=500,
         )
-        pkg = {"id": 3, "pet_types": ["Dogs"]}
-        ctx, conn, cur = mock_db(fetchone=[SHOP_ROW, FOCUSED, pkg])
+        pkg = {"id": 3, "pet_types": ["Cats", "Dogs"]}
+        ctx, conn, cur = mock_db(fetchone=[SHOP_ROW, pkg], fetchall=[[FOCUSED, CAT_TYPE]])
         patches = focus_on(shop_router)
         with patch.object(shop_router, "get_db", ctx), \
              patch.object(shop_router.cache, "invalidate_prefix"), \
              patches[0], patches[1]:
             shop_router.create_service_package(body, OWNER)
         _, params = sql_and_params(cur, "INSERT INTO shop_service_packages")
-        self.assertEqual(params[3], ["Dogs"])
+        self.assertEqual(params[3], ["Cats", "Dogs"])
 
-    def test_service_package_update_coerces_pet_types(self):
+    def test_service_package_update_keeps_allowed_species(self):
         existing = {
             "id": 3, "service_type": "grooming", "variant_name": "Full Groom",
-            "pet_types": ["Dogs", "Cats"], "description": "", "price_inr": 500,
+            "pet_types": ["Dogs"], "description": "", "price_inr": 500,
             "price_on_request": False, "duration_label": "", "is_active": True,
         }
-        updated = dict(existing, pet_types=["Dogs"])
-        ctx, conn, cur = mock_db(fetchone=[SHOP_ROW, existing, FOCUSED, updated])
+        updated = dict(existing, pet_types=["Cats"])
+        ctx, conn, cur = mock_db(fetchone=[SHOP_ROW, existing, updated], fetchall=[[FOCUSED, CAT_TYPE]])
         patches = focus_on(shop_router)
         with patch.object(shop_router, "get_db", ctx), \
              patch.object(shop_router.cache, "invalidate_prefix"), \
              patches[0], patches[1]:
             shop_router.update_service_package(3, ServicePackageUpdate(pet_types=["Cats"]), OWNER)
         _, params = sql_and_params(cur, "UPDATE shop_service_packages")
-        self.assertEqual(params[2], ["Dogs"])
+        self.assertEqual(params[2], ["Cats"])
 
 
 class StorefrontFocusTests(unittest.TestCase):
@@ -310,17 +312,38 @@ class StorefrontFocusTests(unittest.TestCase):
         self.assertIn("dogs", params)
         self.assertNotIn("cats", params)
 
-    def test_services_scopes_pet_label_and_pet_types(self):
-        ctx, conn, cur = mock_db(fetchone=[FOCUSED], fetchall=[])
+    def test_services_allow_dogs_and_cats(self):
+        shop_row = {
+            "id": 42, "name": "Pet Care", "locality": "Anna Nagar", "status": "approved",
+            "offers_grooming": True, "offers_hostel": False, "offers_vet": False,
+            "offers_training": False, "offers_mating": False, "latitude": 9.93, "longitude": 78.15,
+            "rating": 4.5, "review_count": 10, "phone": "919842100001", "image_url": "",
+            "address": "addr", "slug": "pet-care", "pincode": "625020",
+            "grooming_pickup_drop": False, "hostel_pickup_drop": False,
+            "pickup_drop_per_km_inr": 0, "vet_specialization": "",
+            "max_delivery_km": 12.0, "free_delivery_above_inr": 1500.0,
+        }
+        pkg_row = {
+            "id": 8, "shop_id": 42, "service_type": "grooming", "variant_name": "Cat Groom",
+            "pet_types": ["Cats"], "price_inr": 800, "price_on_request": False,
+            "duration_label": "", "description": "", "is_active": True,
+        }
+        # service_pet_types lookup -> shops -> packages -> payload pet_types
+        ctx, conn, cur = mock_db(
+            fetchall=[[FOCUSED, CAT_TYPE], [shop_row], [pkg_row], [FOCUSED, CAT_TYPE]],
+        )
         patches = focus_on(storefront)
         with patch.object(storefront, "get_db", ctx), \
              patch.object(storefront.cache, "get", return_value=None), \
              patch.object(storefront.cache, "set"), \
              patches[0], patches[1]:
-            storefront.list_services(pet="cats", service_type=None, q=None, lat=9.9, lng=78.1)
-        pt_sql, pt_params = sql_and_params(cur, "FROM pet_types")
-        self.assertIn("WHERE slug = %s", pt_sql)
-        self.assertEqual(pt_params[0], "dogs")
+            result = storefront.list_services(pet="cats", service_type=None, q=None, lat=9.9, lng=78.1)
+        svc_sql, svc_params = sql_and_params(cur, "WHERE slug = ANY(%s)")
+        self.assertEqual(svc_params[0], ["dogs", "cats"])
+        _, pkg_params = sql_and_params(cur, "ANY(pet_types)")
+        self.assertIn("Cats", pkg_params)
+        self.assertEqual(len(result["pet_types"]), 2)
+        self.assertEqual(result["services"][0]["packages"][0]["variant_name"], "Cat Groom")
 
 
 class MyPetsFocusTests(unittest.TestCase):

@@ -18,16 +18,6 @@ export function StorefrontFooter() {
         </div>
 
         <div>
-          <h3 className="text-sm font-bold">Shop by Pet</h3>
-          <ul className="mt-3 space-y-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-            <li><Link href="/products?pet=dogs" className="hover:underline">Dogs</Link></li>
-            <li><Link href="/products?pet=cats" className="hover:underline">Cats</Link></li>
-            <li><Link href="/products?pet=birds" className="hover:underline">Birds</Link></li>
-            <li><Link href="/products?pet=fish" className="hover:underline">Fish &amp; Aquatics</Link></li>
-          </ul>
-        </div>
-
-        <div>
           <h3 className="text-sm font-bold">Pet Care Platform</h3>
           <ul className="mt-3 space-y-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
             <li><Link href="/services" className="hover:underline">Grooming &amp; Vet Services</Link></li>
