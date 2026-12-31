@@ -2,9 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProducts, type ProductsResponse, type ProductSummary, type StorefrontFilters } from "./api";
+import { peekCache, readCache, writeCache } from "@/lib/requestCache";
 import type { Locality } from "@/context/AppContext";
 
 export const PRODUCTS_PAGE_SIZE = 24;
+
+interface ProductsCacheEntry {
+  items: ProductSummary[];
+  filters: StorefrontFilters | null;
+  page: number;
+  hasMore: boolean;
+}
 
 export interface ProductQuery {
   q?: string;
@@ -27,7 +35,7 @@ export interface ProductQuery {
   deliverableOnly?: boolean;
 }
 
-export function buildProductsQs(query: ProductQuery, page: number, locality: Locality | null) {
+export function buildProductsQs(query: ProductQuery, page: number, locality: Locality | null, pageSize = PRODUCTS_PAGE_SIZE) {
   const qs = new URLSearchParams();
   if (query.q) qs.set("q", query.q);
   if (query.pet) qs.set("pet", query.pet);
@@ -57,45 +65,73 @@ export function buildProductsQs(query: ProductQuery, page: number, locality: Loc
   }
   qs.set("sort", query.sort || "featured");
   qs.set("page", String(page));
-  qs.set("page_size", String(PRODUCTS_PAGE_SIZE));
+  qs.set("page_size", String(pageSize));
   return qs.toString();
 }
 
 export function useProducts(query: ProductQuery, locality: Locality | null) {
-  const [items, setItems] = useState<ProductSummary[]>([]);
-  const [filters, setFilters] = useState<StorefrontFilters | null>(null);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const qs = useMemo(() => buildProductsQs(query, 1, locality), [query, locality]);
+  const cacheKey = `products:${qs}`;
+  const [items, setItems] = useState<ProductSummary[]>(() => peekCache<ProductsCacheEntry>(cacheKey)?.items ?? []);
+  const [filters, setFilters] = useState<StorefrontFilters | null>(() => peekCache<ProductsCacheEntry>(cacheKey)?.filters ?? null);
+  const [page, setPage] = useState(() => peekCache<ProductsCacheEntry>(cacheKey)?.page ?? 1);
+  const [hasMore, setHasMore] = useState(() => peekCache<ProductsCacheEntry>(cacheKey)?.hasMore ?? false);
+  const [loading, setLoading] = useState(() => peekCache<ProductsCacheEntry>(cacheKey) === undefined);
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const seq = useRef(0);
-
-  const qs = useMemo(() => buildProductsQs(query, 1, locality), [query, locality]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   useEffect(() => {
     if (!locality) return;
     const mySeq = ++seq.current;
+    const hit = peekCache<ProductsCacheEntry>(cacheKey);
+    if (hit) {
+      setItems(hit.items);
+      setFilters(hit.filters);
+      setPage(hit.page);
+      setHasMore(hit.hasMore);
+      setFailed(false);
+      setLoading(false);
+    } else {
+      setItems([]);
+      setFilters(null);
+      setPage(1);
+      setHasMore(false);
+      setLoading(true);
+      setFailed(false);
+    }
+    // Fresh cache → nothing to fetch. Stale → revalidate silently,
+    // refetching every page the user already loaded in one request.
+    if (attempt === 0 && readCache(cacheKey) !== undefined) return;
+    const want = Math.max(hit?.page ?? 1, 1) * PRODUCTS_PAGE_SIZE;
     const controller = new AbortController();
-    setLoading(true);
-    setFailed(false);
-    getProducts(qs, controller.signal)
+    getProducts(buildProductsQs(query, 1, locality, want), controller.signal)
       .then((res: ProductsResponse) => {
         if (seq.current !== mySeq) return;
-        setItems(res.products || []);
-        setFilters(res.filters || null);
-        setHasMore((res.products || []).length >= PRODUCTS_PAGE_SIZE);
-        setPage(1);
+        const products = res.products || [];
+        const entry: ProductsCacheEntry = {
+          items: products,
+          filters: res.filters || null,
+          page: hit?.page ?? 1,
+          hasMore: products.length >= want,
+        };
+        writeCache(cacheKey, entry);
+        setItems(entry.items);
+        setFilters(entry.filters);
+        setHasMore(entry.hasMore);
+        setPage(entry.page);
       })
       .catch(() => {
-        if (seq.current === mySeq) setFailed(true);
+        if (seq.current === mySeq && !peekCache(cacheKey)) setFailed(true);
       })
       .finally(() => {
         if (seq.current === mySeq) setLoading(false);
       });
     return () => controller.abort();
-  }, [qs, locality, attempt]);
+  }, [cacheKey, query, locality, attempt]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore) return;
@@ -104,15 +140,18 @@ export function useProducts(query: ProductQuery, locality: Locality | null) {
       const nextPage = page + 1;
       const res = await getProducts(buildProductsQs(query, nextPage, locality));
       const next = res.products || [];
-      setItems((prev) => [...prev, ...next]);
-      setHasMore(next.length >= PRODUCTS_PAGE_SIZE);
+      const merged = [...itemsRef.current, ...next];
+      const more = next.length >= PRODUCTS_PAGE_SIZE;
+      setItems(merged);
+      setHasMore(more);
       setPage(nextPage);
+      writeCache(cacheKey, { items: merged, filters, page: nextPage, hasMore: more });
     } catch {
       // keep existing list
     } finally {
       setLoadingMore(false);
     }
-  }, [hasMore, loadingMore, page, query, locality]);
+  }, [hasMore, loadingMore, page, query, locality, cacheKey, filters]);
 
   return { items, filters, loading, loadingMore, failed, hasMore, loadMore, retry: () => setAttempt((v) => v + 1) };
 }

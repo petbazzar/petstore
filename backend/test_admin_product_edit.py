@@ -127,6 +127,61 @@ class UpdateProductValidationTests(unittest.TestCase):
         self.assertIn("master_product_updated", audit.args[1])
 
 
+class CreateBrandTests(unittest.TestCase):
+    def test_blank_name_400(self):
+        with self.assertRaises(HTTPException) as ctx:
+            admin.create_brand(admin.CreateBrandRequest(name="   "), ADMIN)
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_unslugifiable_name_400(self):
+        with self.assertRaises(HTTPException) as ctx:
+            admin.create_brand(admin.CreateBrandRequest(name="!!!"), ADMIN)
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_existing_name_returns_brand_without_insert(self):
+        row = {"id": 7, "name": "Acme", "slug": "acme"}
+        db, conn, cur = mock_db(fetchone=[row])
+        with patch.object(admin, "get_db", db):
+            result = admin.create_brand(admin.CreateBrandRequest(name="acme"), ADMIN)
+        self.assertFalse(result["created"])
+        self.assertEqual(result["brand"]["id"], 7)
+        self.assertFalse(
+            any("INSERT INTO brands" in c.args[0] for c in cur.execute.call_args_list)
+        )
+        conn.commit.assert_not_called()
+
+    def test_new_brand_inserts_audits_commits(self):
+        brand = {"id": 9, "name": "Acme", "slug": "acme"}
+        db, conn, cur = mock_db(fetchone=[None, brand], fetchall=[])
+        with patch.object(admin, "get_db", db):
+            result = admin.create_brand(admin.CreateBrandRequest(name="Acme"), ADMIN)
+        self.assertTrue(result["created"])
+        self.assertEqual(result["brand"], brand)
+        insert = next(
+            c for c in cur.execute.call_args_list if "INSERT INTO brands" in c.args[0]
+        )
+        self.assertEqual(insert.args[1], ("Acme", "acme"))
+        audit = next(
+            c for c in cur.execute.call_args_list if "INSERT INTO audit_logs" in c.args[0]
+        )
+        self.assertIn("brand_created", audit.args[1])
+        conn.commit.assert_called_once()
+
+    def test_slug_collision_gets_suffix(self):
+        brand = {"id": 10, "name": "Acme!", "slug": "acme-3"}
+        db, _, cur = mock_db(
+            fetchone=[None, brand],
+            fetchall=[{"slug": "acme"}, {"slug": "acme-2"}],
+        )
+        with patch.object(admin, "get_db", db):
+            result = admin.create_brand(admin.CreateBrandRequest(name="Acme!"), ADMIN)
+        self.assertTrue(result["created"])
+        insert = next(
+            c for c in cur.execute.call_args_list if "INSERT INTO brands" in c.args[0]
+        )
+        self.assertEqual(insert.args[1], ("Acme!", "acme-3"))
+
+
 class UpdateVariantValidationTests(unittest.TestCase):
     def variant_row(self, **overrides):
         row = {
@@ -398,6 +453,21 @@ class AdminProductEditDbTests(unittest.TestCase):
         statuses = {s["value"]: s["count"] for s in options["statuses"]}
         self.assertEqual(statuses["active"], 0)
         self.assertEqual(statuses["inactive"], 1)
+
+    def test_create_brand_inserts_and_dedupes(self):
+        tag = uuid4().hex[:8]
+        result = admin.create_brand(admin.CreateBrandRequest(name=f"New Brand {tag}"), self.user)
+        self.assertTrue(result["created"])
+        self.assertEqual(result["brand"]["slug"], f"new-brand-{tag}")
+        again = admin.create_brand(admin.CreateBrandRequest(name=f"new brand {tag}"), self.user)
+        self.assertFalse(again["created"])
+        self.assertEqual(again["brand"]["id"], result["brand"]["id"])
+        with self.database() as conn:
+            audit = conn.execute(
+                "SELECT * FROM audit_logs WHERE entity_id = %s AND action = 'brand_created'",
+                (result["brand"]["id"],),
+            ).fetchone()
+            self.assertIsNotNone(audit)
 
     def test_image_primary_syncs_master_image(self):
         tag = uuid4().hex[:8]

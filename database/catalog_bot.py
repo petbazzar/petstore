@@ -62,7 +62,7 @@ SITE_ABBR = {"supertails.com": "ST", "zigly.com": "ZG", "goofytails.com": "GT",
              "amazon.in": "AZ", "flipkart.com": "FK"}
 MATCH_MIN = 0.78
 IMG_MIN = 0.80        # applied only after guards pass
-DISCOVER_CAP = 12     # max new products per empty category
+DISCOVER_CAP = 12     # max new products per category per run (env: DISCOVER_CAP)
 
 # remote product_type -> (pet_slug, category_slug, subcategory_slug or None)
 TYPE_MAP = {
@@ -562,13 +562,49 @@ counts = {(r[1], r[2]): r[3] for r in cur.fetchall()}
 
 # candidates per empty slot
 cand = {}   # (pet,cat,sub) -> [remote]
+ONLY_PETS = {x.strip() for x in (os.getenv("DISCOVER_ONLY_PETS") or env.get("DISCOVER_ONLY_PETS") or "").split(",") if x.strip()}
+ONLY_CATS = {x.strip() for x in (os.getenv("DISCOVER_ONLY_CATS") or env.get("DISCOVER_ONLY_CATS") or "").split(",") if x.strip()}
+SKIP_VENDOR = re.compile(r"pharmacy|veterinary|\bvet\b", re.I)
+_LIFESTAGE = ("puppy", "adult", "senior", "junior", "starter", "mother",
+              "kitten", "lactating", "weaning")
+_SIZE_TOKENS = re.compile(
+    r"\d+(?:\.\d+)?\s*(x\s*\d+(?:\.\d+)?\s*)?(kg|g|gm|gms|grams?|ml|l|ltr|litres?|liters?|pcs?|pieces?)\b"
+    r"|\bpack of \d+\b|\bcombo\b|\bbuy \d+ get \d+\b")
+
+def _size_key(t):
+    """Title minus weight/count/pack tokens -> identity for size-merge."""
+    return re.sub(r"\s+", " ", _SIZE_TOKENS.sub(" ", t)).strip()
+
+def _same_food(a, b):
+    """Same product differing only in pack size? Same lifestage + flavor +
+    >=0.9 on the size-stripped title (Drools Puppy 3kg vs 10kg -> True)."""
+    ta, tb = _size_key(a), _size_key(b)
+    if {w for w in _LIFESTAGE if w in ta} != {w for w in _LIFESTAGE if w in tb}:
+        return False
+    if {w for w in FLAVOR_WORDS if w in ta} != {w for w in FLAVOR_WORDS if w in tb}:
+        return False
+    return difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.9
 for p in remote:
     pt = p.get("product_type") or ""
     target = TYPE_MAP.get(pt) or p.get("_target")
     if not target and pt == "Fish":
         t = norm(p["title"])
         target = ("fish", "fish-food", None) if any(w in t for w in FISH_FOOD_WORDS) else ("fish", "aquarium-care", None)
+    # Shopify types not in TYPE_MAP (esp. food) — fall back to the
+    # marketplace title/category classifier so e.g. "Dogs-Food" maps to
+    # dog-food/dry-dog-food instead of being dropped.
+    if not target and mkt:
+        target = mkt.classify_marketplace(f"{p.get('vendor') or ''} {p.get('title') or ''}", pt)
     if not target:
+        continue
+    # DISCOVER_ONLY_PETS=dogs skips every other species (single-species focus).
+    if ONLY_PETS and target[0] not in ONLY_PETS:
+        continue
+    # DISCOVER_ONLY_CATS=dog-food restricts to one category (+ its subs).
+    if ONLY_CATS and target[1] not in ONLY_CATS:
+        continue
+    # Rx/OTC medicine vendors don't belong in the retail catalog.
+    if SKIP_VENDOR.search(p.get("vendor") or ""):
         continue
     if not p.get("images") or not p.get("variants"):
         continue
@@ -581,6 +617,17 @@ for p in remote:
     if dup:
         continue
     bucket = cand.setdefault(target, [])
+    # same brand + same product in another pack size -> merge its variants
+    # into the first candidate (one product, size variants w/ own images)
+    merged = False
+    for q in bucket:
+        if norm(q.get("vendor") or "") == norm(p.get("vendor") or "") \
+                and _same_food(t, norm(q["title"])):
+            q["variants"] = (q.get("variants") or []) + (p.get("variants") or [])
+            merged = True
+            break
+    if merged:
+        continue
     if any(difflib.SequenceMatcher(None, t, norm(q["title"])).ratio() >= 0.85 for q in bucket):
         continue
     bucket.append(p)
@@ -601,16 +648,17 @@ if args.apply:
 conn.close()
 conn = psycopg.connect(db, prepare_threshold=None)
 cur = conn.cursor()
+cur.execute("""SELECT 1 FROM information_schema.columns
+               WHERE table_name='product_variants' AND column_name='image_url'""")
+HAS_VIMG = cur.fetchone() is not None
 
 new_count = 0
+cap = int(os.getenv("DISCOVER_CAP") or env.get("DISCOVER_CAP") or DISCOVER_CAP)
 for (pet, cat, sub), items in sorted(
         cand.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or "")):
     have = counts.get((pet, cat), 0)
-    need = max(0, DISCOVER_CAP - have)
-    if not need:
-        continue
-    say(f"\n  {pet}/{cat}/{sub or '-'}: have {have}, adding up to {need}")
-    for p in items[:need]:
+    say(f"\n  {pet}/{cat}/{sub or '-'}: have {have}, adding up to {cap}")
+    for p in items[:cap]:
         site = p["_site"]
         slug = slugify(p["title"])
         base, i = slug, 2
@@ -619,10 +667,15 @@ for (pet, cat, sub), items in sorted(
         title = p["title"].strip()[:220]
         desc = strip_html(p.get("body_html"))[:600] or title
         vendor = (p.get("vendor") or "").strip() or "Unbranded"
-        vts = [v for v in p["variants"][:4]
+        vts = [v for v in p["variants"][:6]
                if (v.get("compare_at_price") or v.get("price")) and float(v.get("compare_at_price") or v["price"]) >= 20]
         if not vts:
             say(f"    SKIP no-price {title}")
+            continue
+        # food must carry a parseable pack size on >=1 variant — a "food"
+        # product with no weight is usually a misclassified accessory
+        if cat == "dog-food" and not any(grams_from_title(v.get("title")) for v in vts):
+            say(f"    SKIP no-weight {title}")
             continue
         img_src = p["images"][0]["src"].split("?")[0]
 
@@ -662,6 +715,10 @@ for (pet, cat, sub), items in sorted(
                 (title, slug, brand_id, pt_id, cat_id, sub_id, desc, Jsonb(specs),
                  url, (p.get("tags") or [])[:5]))
             mpid = cur.fetchone()[0]
+            img_by_variant = {}
+            for im in p.get("images") or []:
+                for vid in im.get("variant_ids") or []:
+                    img_by_variant.setdefault(vid, im.get("src"))
             for n, v in enumerate(vts):
                 sku = f"BOT-{SITE_ABBR.get(site, 'XX')}-{p.get('id', 'x')}-{n}"
                 while sku in existing_skus:
@@ -669,9 +726,25 @@ for (pet, cat, sub), items in sorted(
                 existing_skus.add(sku)
                 lbl = (v.get("title") or "Standard")[:100]
                 mrp = float(v.get("compare_at_price") or v["price"])
-                cur.execute("""INSERT INTO product_variants (master_product_id,sku,label,weight_grams,mrp_inr)
-                               VALUES (%s,%s,%s,%s,%s)""",
-                            (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp))
+                fimg = v.get("featured_image")
+                vsrc = ((fimg.get("src") if isinstance(fimg, dict) else fimg)
+                        or img_by_variant.get(v.get("id")))
+                vurl = None
+                if HAS_VIMG and vsrc and vsrc.split("?")[0] != img_src:
+                    try:
+                        vurl = upload_image(f"products/{slug}-v{n}.jpg", vsrc.split("?")[0])
+                    except Exception:
+                        vurl = None
+                if HAS_VIMG:
+                    cur.execute("""INSERT INTO product_variants
+                                   (master_product_id,sku,label,weight_grams,mrp_inr,image_url)
+                                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                                (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp, vurl))
+                else:
+                    cur.execute("""INSERT INTO product_variants
+                                   (master_product_id,sku,label,weight_grams,mrp_inr)
+                                   VALUES (%s,%s,%s,%s,%s)""",
+                                (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp))
             cur.execute("""INSERT INTO product_images (master_product_id,image_url,alt_text,is_primary,sort_order)
                            VALUES (%s,%s,%s,TRUE,0)""", (mpid, url, title[:200]))
             existing_slugs.add(slug)

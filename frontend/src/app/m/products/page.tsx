@@ -324,9 +324,9 @@ function ProductsInner() {
           <div>
             {sectionTitle("Price (₹)")}
             <div className="flex items-center gap-2">
-              <input value={minPrice} onChange={(e) => setMinPrice(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder={priceRange ? `Min ₹${priceRange.min}` : "Min"} className="w-full rounded-xl border px-3 py-3 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={minPrice} onChange={(e) => setMinPrice(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder={priceRange?.min != null ? `Min ₹${priceRange.min}` : "Min"} className="w-full rounded-xl border px-3 py-3 text-sm" style={{ borderColor: "var(--pb-border)" }} />
               <span className="font-bold">–</span>
-              <input value={maxPrice} onChange={(e) => setMaxPrice(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder={priceRange ? `Max ₹${priceRange.max.toLocaleString("en-IN")}` : "Max"} className="w-full rounded-xl border px-3 py-3 text-sm" style={{ borderColor: "var(--pb-border)" }} />
+              <input value={maxPrice} onChange={(e) => setMaxPrice(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder={priceRange?.max != null ? `Max ₹${priceRange.max.toLocaleString("en-IN")}` : "Max"} className="w-full rounded-xl border px-3 py-3 text-sm" style={{ borderColor: "var(--pb-border)" }} />
             </div>
           </div>
 

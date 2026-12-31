@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getServiceability, type Serviceability } from "@/features/storefront/api";
 import { placeOrder, type Order } from "@/features/orders/api";
 import { trackEvent } from "@/lib/analytics";
+import { peekCache, readCache, writeCache } from "@/lib/requestCache";
 import type { CartItem, Locality } from "@/context/AppContext";
 
 export interface ShopGroup {
@@ -21,7 +22,7 @@ export interface ShopGroup {
 
 export function useCheckout(cart: CartItem[], locality: Locality | null) {
   const [serviceability, setServiceability] = useState<Record<number, Serviceability>>({});
-  const [svcChecking, setSvcChecking] = useState(false);
+  const [svcChecking, setSvcChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [confirmedOrders, setConfirmedOrders] = useState<Order[] | null>(null);
@@ -59,20 +60,38 @@ export function useCheckout(cart: CartItem[], locality: Locality | null) {
   useEffect(() => {
     if (!locality || groupedByShop.length === 0) {
       setServiceability({});
+      setSvcChecking(false);
+      return;
+    }
+    const keyOf = (g: ShopGroup) => `svc:${g.shop_id}:${g.subtotal}:${locality.lat},${locality.lng}`;
+    const cached: Record<number, Serviceability> = {};
+    for (const g of groupedByShop) {
+      const hit = peekCache<Serviceability>(keyOf(g));
+      if (hit) cached[g.shop_id] = hit;
+    }
+    if (Object.keys(cached).length) {
+      setServiceability((prev) => ({ ...cached, ...prev }));
+    }
+    // Every shop has a fresh cached answer → show it instantly, no fetch.
+    if (groupedByShop.every((g) => readCache(keyOf(g)) !== undefined)) {
+      setSvcChecking(false);
       return;
     }
     let cancelled = false;
-    setSvcChecking(true);
+    setSvcChecking(groupedByShop.some((g) => !cached[g.shop_id]));
     Promise.all(
       groupedByShop.map((g) =>
         getServiceability(g.shop_id, g.subtotal, locality)
-          .then((res) => [g.shop_id, res] as const)
+          .then((res) => [g.shop_id, res, keyOf(g)] as const)
           .catch(() => null)
       )
     ).then((entries) => {
       if (cancelled) return;
       const map: Record<number, Serviceability> = {};
-      for (const e of entries) if (e) map[e[0]] = e[1];
+      for (const e of entries) if (e) {
+        map[e[0]] = e[1];
+        writeCache(e[2], e[1]);
+      }
       setServiceability(map);
       setSvcChecking(false);
     });

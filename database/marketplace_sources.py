@@ -90,10 +90,24 @@ _SPECIES = [
     ("fish", _FISH_WORDS),
 ]
 
+# two-pass species detection: real animal words beat brand-name hints, so
+# "Drools Ocean Fish Cat Food" -> cats, not dogs via the "drools" keyword.
+_SPECIES_ANIMAL = [
+    ("dogs", r"(dog|dogs|puppy|puppies|pup|canine)"),
+    ("cats", r"(cat|cats|kitten|kittens|feline|catnip)"),
+    ("birds", _BIRD_WORDS),
+    ("small-pets", _SMALL_WORDS),
+    ("fish", _FISH_WORDS),
+]
+_SPECIES_BRAND = [
+    ("dogs", r"(pedigree|dentastix|drools|chappi)"),
+    ("cats", r"(whiskas|sheba|me-?o|kitekat)"),
+]
+
 # (pet) -> ordered [(regex, category_slug, sub_slug|None)]
 _CATEGORY_RULES = {
     "dogs": [
-        (r"dental|dentastix|ora-?care|oral", "dog-treats", "dental-chews"),
+        (r"dental|dentastix|ora-?care|\boral\b", "dog-treats", "dental-chews"),
         (r"treat|jerky|chew|biscuit|stick|bone\b|snack|reward", "dog-treats", None),
         (r"harness|leash|collar|belt|muzzle|walk", "walk-gear", "harnesses-leashes"),
         (r"shampoo|conditioner|soap|groom|tick|flea|bath|coat", "grooming-bath", "shampoos"),
@@ -133,7 +147,9 @@ def classify_marketplace(title, cat_path=""):
     if not t:
         return None
     c = norm(cat_path)
-    pet = next((p for p, rx in _SPECIES if re.search(rf"\b{rx}", t)), None)
+    pet = next((p for p, rx in _SPECIES_ANIMAL if re.search(rf"\b{rx}", t)), None)
+    if pet is None:
+        pet = next((p for p, rx in _SPECIES_BRAND if re.search(rf"\b{rx}", t)), None)
     if pet is None:
         pet = next((p for p, rx in _SPECIES if re.search(rf"\b{rx}", c)), None)
     if pet is None:

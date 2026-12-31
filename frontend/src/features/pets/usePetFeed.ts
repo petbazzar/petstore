@@ -9,9 +9,16 @@ import {
   togglePetFavorite,
   type PetListing,
 } from "./api";
+import { markCacheStale, peekCache, readCache, writeCache } from "@/lib/requestCache";
 import type { Locality } from "@/context/AppContext";
 
 const PAGE_SIZE = 6;
+
+interface FeedCacheEntry {
+  pets: PetListing[];
+  favIds: number[];
+  hasMore: boolean;
+}
 
 export function usePetFeed(opts: {
   locality: Locality | null;
@@ -19,38 +26,65 @@ export function usePetFeed(opts: {
   deepLink?: { petId: string; slug: string } | null;
 }) {
   const { locality, savedOnly, deepLink } = opts;
-  const [pets, setPets] = useState<PetListing[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [species, setSpecies] = useState("");
-  const [speciesList, setSpeciesList] = useState<{ slug: string; name: string }[]>([]);
-  const [favIds, setFavIds] = useState<Set<number>>(new Set());
+  const feedKey = `petfeed:${locality?.lat ?? ""},${locality?.lng ?? ""}|${species}|${savedOnly}|${deepLink?.petId ?? ""}`;
+  const [pets, setPets] = useState<PetListing[]>(() => peekCache<FeedCacheEntry>(feedKey)?.pets ?? []);
+  const [loading, setLoading] = useState(() => peekCache<FeedCacheEntry>(feedKey) === undefined);
+  const [failed, setFailed] = useState(false);
+  const [hasMore, setHasMore] = useState(() => peekCache<FeedCacheEntry>(feedKey)?.hasMore ?? false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [speciesList, setSpeciesList] = useState<{ slug: string; name: string }[]>(
+    () => peekCache<{ slug: string; name: string }[]>("petfilters") ?? []
+  );
+  const [favIds, setFavIds] = useState<Set<number>>(() => new Set(peekCache<FeedCacheEntry>(feedKey)?.favIds ?? []));
   const [favPending, setFavPending] = useState<Set<number>>(new Set());
   const [attempt, setAttempt] = useState(0);
   const seq = useRef(0);
-  const petsRef = useRef<PetListing[]>([]);
+  const petsRef = useRef<PetListing[]>(pets);
   petsRef.current = pets;
+  const favIdsRef = useRef(favIds);
+  favIdsRef.current = favIds;
+  const hasMoreRef = useRef(hasMore);
+  hasMoreRef.current = hasMore;
 
   useEffect(() => {
     getPetFilters()
-      .then((r) => setSpeciesList(r.species || []))
+      .then((r) => {
+        const list = r.species || [];
+        setSpeciesList(list);
+        writeCache("petfilters", list);
+      })
       .catch(() => {});
   }, []);
 
   const loadNext = useCallback(async () => {
     const res = await getPetsFeed({ species, limit: PAGE_SIZE, offset: petsRef.current.length });
     const next = (res.pets || []).filter((p) => !petsRef.current.some((x) => x.id === p.id));
-    setPets((prev) => [...prev, ...next]);
-    setHasMore(Boolean(res.has_more) && next.length > 0);
-  }, [species]);
+    const merged = [...petsRef.current, ...next];
+    const more = Boolean(res.has_more) && next.length > 0;
+    setPets(merged);
+    setHasMore(more);
+    writeCache(feedKey, { pets: merged, favIds: [...favIdsRef.current], hasMore: more });
+  }, [species, feedKey]);
 
   useEffect(() => {
     if (!locality) return;
     const mySeq = ++seq.current;
-    setLoading(true);
-    setFailed(false);
+    const hit = peekCache<FeedCacheEntry>(feedKey);
+    if (hit) {
+      setPets(hit.pets);
+      setHasMore(hit.hasMore);
+      setFavIds(new Set(hit.favIds));
+      setFailed(false);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setFailed(false);
+    }
+    // Fresh cache → no fetch. Stale → revalidate silently, refetching as many
+    // cards as are currently shown so the restored list keeps its length.
+    if (attempt === 0 && readCache(feedKey) !== undefined) return;
+    const limit = Math.max(PAGE_SIZE, hit?.pets.length ?? 0);
     (async () => {
       try {
         let first: PetListing[] = [];
@@ -67,21 +101,23 @@ export function usePetFeed(opts: {
               // deep link target missing — continue with normal feed
             }
           }
-          const res = await getPetsFeed({ species, limit: PAGE_SIZE, offset: 0 });
+          const res = await getPetsFeed({ species, limit, offset: 0 });
           first = [...first, ...(res.pets || []).filter((p) => !first.some((f) => f.id === p.id))];
           more = Boolean(res.has_more);
         }
         if (seq.current !== mySeq) return;
+        const favs = first.filter((p) => p.is_favorited).map((p) => p.id);
         setPets(first);
         setHasMore(more);
-        setFavIds(new Set(first.filter((p) => p.is_favorited).map((p) => p.id)));
+        setFavIds(new Set(favs));
+        writeCache(feedKey, { pets: first, favIds: favs, hasMore: more });
       } catch {
-        if (seq.current === mySeq) setFailed(true);
+        if (seq.current === mySeq && !peekCache(feedKey)) setFailed(true);
       } finally {
         if (seq.current === mySeq) setLoading(false);
       }
     })();
-  }, [locality, species, savedOnly, attempt, deepLink?.petId, deepLink?.slug]);
+  }, [locality, species, savedOnly, attempt, deepLink?.petId, deepLink?.slug, feedKey]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore || loading || savedOnly) return;
@@ -102,27 +138,26 @@ export function usePetFeed(opts: {
       const wasFav = favIds.has(pet.id);
       const prevCount = pet.favorites_count || 0;
       setFavPending((s) => new Set(s).add(pet.id));
-      setFavIds((s) => {
-        const n = new Set(s);
-        if (wasFav) n.delete(pet.id); else n.add(pet.id);
-        return n;
-      });
-      setPets((prev) => prev.map((p) => (p.id === pet.id ? { ...p, favorites_count: Math.max(0, prevCount + (wasFav ? -1 : 1)) } : p)));
+      const commit = (favorited: boolean, count: number) => {
+        const nextFavs = new Set(favIdsRef.current);
+        if (favorited) nextFavs.add(pet.id); else nextFavs.delete(pet.id);
+        const nextPets = petsRef.current.map((p) => (p.id === pet.id ? { ...p, favorites_count: count } : p));
+        petsRef.current = nextPets;
+        favIdsRef.current = nextFavs;
+        setPets(nextPets);
+        setFavIds(nextFavs);
+        writeCache(feedKey, { pets: nextPets, favIds: [...nextFavs], hasMore: hasMoreRef.current });
+      };
+      // Other feed variants (saved view, other species) and pet-detail pages
+      // hold stale favorite state — keep them renderable but force revalidation.
+      markCacheStale("petfeed:");
+      markCacheStale("/api/pets");
+      commit(!wasFav, Math.max(0, prevCount + (wasFav ? -1 : 1)));
       try {
         const res = await togglePetFavorite(pet.id);
-        setFavIds((s) => {
-          const n = new Set(s);
-          if (res.favorited) n.add(pet.id); else n.delete(pet.id);
-          return n;
-        });
-        setPets((prev) => prev.map((p) => (p.id === pet.id ? { ...p, favorites_count: res.favorites_count } : p)));
+        commit(res.favorited, res.favorites_count);
       } catch {
-        setFavIds((s) => {
-          const n = new Set(s);
-          if (wasFav) n.add(pet.id); else n.delete(pet.id);
-          return n;
-        });
-        setPets((prev) => prev.map((p) => (p.id === pet.id ? { ...p, favorites_count: prevCount } : p)));
+        commit(wasFav, prevCount);
       } finally {
         setFavPending((s) => {
           const n = new Set(s);
@@ -132,7 +167,7 @@ export function usePetFeed(opts: {
       }
       return "ok";
     },
-    [favIds, favPending]
+    [favIds, favPending, feedKey]
   );
 
   return {
