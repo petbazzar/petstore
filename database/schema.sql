@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS product_variants (
     weight_grams INT DEFAULT 0,
     mrp_inr NUMERIC(10, 2) NOT NULL,
     attributes_json JSONB DEFAULT '{}'::jsonb,
+    image_url TEXT,
     is_active BOOLEAN DEFAULT TRUE
 );
 

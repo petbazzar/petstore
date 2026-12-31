@@ -13,6 +13,7 @@ from app.services import delivery_config as dc
 from app.services import events
 from app.services.custom_requests import create_master_product_for_request
 from app.services.product_facets import derive_facets, ensure_product_facet_schema
+from app.services.variant_images import ensure_variant_image_schema
 from app.storage import PRODUCTS_BUCKET, delete_from_supabase_storage, upload_to_supabase_storage
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -205,6 +206,44 @@ def admin_taxonomy(user: dict = Depends(require_role("admin"))):
                 "brands": brands,
                 "tags": tags,
             }
+
+
+class CreateBrandRequest(BaseModel):
+    name: str
+
+
+@router.post("/brands")
+def create_brand(body: CreateBrandRequest, user: dict = Depends(require_role("admin"))):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Brand name cannot be empty")
+    base_slug = _slugify(name)
+    if not base_slug:
+        raise HTTPException(status_code=400, detail="Brand name cannot be empty")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM brands WHERE LOWER(name) = LOWER(%s)", (name,))
+            existing = cur.fetchone()
+            if existing:
+                return {"brand": existing, "created": False}
+            cur.execute(
+                "SELECT slug FROM brands WHERE slug = %s OR slug LIKE %s",
+                (base_slug, f"{base_slug}-%"),
+            )
+            taken = {r["slug"] for r in cur.fetchall()}
+            slug, n = base_slug, 2
+            while slug in taken:
+                slug = f"{base_slug}-{n}"
+                n += 1
+            cur.execute(
+                "INSERT INTO brands (name, slug) VALUES (%s, %s) RETURNING *",
+                (name, slug),
+            )
+            brand = cur.fetchone()
+            _audit(cur, user, "brand_created", "brand", brand["id"], {"name": name, "slug": slug})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            return {"brand": brand, "created": True}
 
 
 def _product_where(
@@ -623,6 +662,7 @@ class UpdateVariantRequest(BaseModel):
     label: Optional[str] = None
     weight_grams: Optional[int] = None
     mrp_inr: Optional[float] = None
+    image_url: Optional[str] = None
     is_active: Optional[bool] = None
 
 
@@ -636,6 +676,7 @@ def update_product_variant(
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
     with get_db() as conn:
+        ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM product_variants WHERE id = %s FOR UPDATE", (variant_id,))
             existing = cur.fetchone()
@@ -656,6 +697,8 @@ def update_product_variant(
                 raise HTTPException(status_code=400, detail="Weight cannot be negative")
             if "mrp_inr" in updates and (updates["mrp_inr"] is None or updates["mrp_inr"] <= 0):
                 raise HTTPException(status_code=400, detail="MRP must be greater than 0")
+            if "image_url" in updates:
+                updates["image_url"] = (updates["image_url"] or "").strip() or None
 
             cur.execute(
                 "SELECT COUNT(*) AS cnt FROM shop_listings WHERE variant_id = %s AND is_active = TRUE",
@@ -666,13 +709,18 @@ def update_product_variant(
             set_parts: list = []
             params: list = []
             changed: dict = {}
-            for field in ("sku", "label", "weight_grams", "mrp_inr", "is_active"):
+            for field in ("sku", "label", "weight_grams", "mrp_inr", "is_active", "image_url"):
                 if field not in updates:
                     continue
                 value = updates[field].strip() if field == "label" else updates[field]
-                same = float(existing[field]) == float(value) if field == "mrp_inr" else existing[field] == value
+                if field == "mrp_inr":
+                    same = float(existing[field]) == float(value)
+                elif field == "image_url":
+                    same = (existing.get(field) or None) == value
+                else:
+                    same = existing[field] == value
                 if not same:
-                    changed[field] = {"from": existing[field], "to": value}
+                    changed[field] = {"from": existing.get(field), "to": value}
                 set_parts.append(f"{field} = %s")
                 params.append(value)
             params.append(variant_id)
@@ -686,6 +734,61 @@ def update_product_variant(
             conn.commit()
             cache.invalidate_prefix("storefront:")
             return {"variant": updated, "active_listings": active_listings}
+
+
+@router.post("/variants/{variant_id}/image-upload")
+async def upload_variant_image(
+    variant_id: int,
+    file: UploadFile = File(...),
+    user: dict = Depends(require_role("admin")),
+):
+    """Direct file upload for a single variant (e.g. a "with container" pack
+    shot): pushes bytes to Supabase Storage and sets product_variants.image_url.
+    The previous file is deleted after commit when it lives in our bucket."""
+    file_bytes = await file.read()
+    if not file_bytes or len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image must be between 1 byte and 10 MB")
+    content_type = file.content_type or ""
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Only image files are allowed")
+    with get_db() as conn:
+        ensure_variant_image_schema(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT pv.id, pv.image_url, pv.master_product_id, mp.name
+                FROM product_variants pv
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                WHERE pv.id = %s
+                """,
+                (variant_id,),
+            )
+            variant = cur.fetchone()
+            if not variant:
+                raise HTTPException(status_code=404, detail="Variant not found")
+            try:
+                uploaded = upload_to_supabase_storage(
+                    file_bytes=file_bytes,
+                    filename=file.filename or f"variant-{variant_id}",
+                    content_type=content_type,
+                    folder=f"products/{variant['master_product_id']}",
+                    bucket=PRODUCTS_BUCKET,
+                )
+            except RuntimeError as e:
+                raise HTTPException(status_code=502, detail=str(e))
+            old_url = variant["image_url"]
+            cur.execute(
+                "UPDATE product_variants SET image_url = %s WHERE id = %s RETURNING *",
+                (uploaded["url"], variant_id),
+            )
+            updated = cur.fetchone()
+            _audit(cur, user, "variant_image_uploaded", "master_product", variant["master_product_id"],
+                   {"variant_id": variant_id, "name": variant["name"], "replaced_url": old_url})
+            conn.commit()
+            cache.invalidate_prefix("storefront:")
+            if old_url and old_url != uploaded["url"]:
+                delete_from_supabase_storage(old_url)
+            return {"variant": updated, "url": uploaded["url"]}
 
 
 class AddProductImageRequest(BaseModel):

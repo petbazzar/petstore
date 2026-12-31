@@ -14,6 +14,7 @@ from app.services import events
 from app.services import fcm
 from app.services.custom_requests import create_master_product_for_request
 from app.services.orders import ORDER_ITEMS_JOIN
+from app.services.variant_images import ensure_variant_image_schema
 from app.routers.pet_discovery import ensure_pet_notification_schema
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
@@ -186,6 +187,7 @@ def search_master_catalog(
     user: dict = Depends(require_role("shop_owner", "admin")),
 ):
     with get_db() as conn:
+        ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             if PET_TYPE_FOCUS:
@@ -233,7 +235,7 @@ def search_master_catalog(
             cur.execute(
                 f"""
                 SELECT pv.id AS variant_id, pv.sku, pv.label AS variant_label, pv.mrp_inr,
-                       mp.id AS product_id, mp.name AS product_name, mp.image_url,
+                       mp.id AS product_id, mp.name AS product_name, COALESCE(pv.image_url, mp.image_url) AS image_url,
                        b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name,
                        sl.id AS existing_listing_id, sl.price_inr AS shop_price_inr, sl.stock_qty,
                        sl.low_stock_threshold, sl.is_active
@@ -252,6 +254,62 @@ def search_master_catalog(
             return {"variants": cur.fetchall(), "total": total, "page": page, "page_size": page_size}
 
 
+@router.get("/master-products/{product_id}")
+def shop_master_product_detail(
+    product_id: int,
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
+    """One master product with all its variants + this shop's listing state —
+    powers the product detail modal so owners can compare pack options and
+    list them individually."""
+    with get_db() as conn:
+        ensure_variant_image_schema(conn)
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                f"""
+                SELECT mp.id, mp.name, mp.slug, mp.description, mp.image_url, mp.tags,
+                       mp.specifications_json,
+                       b.name AS brand_name, pt.name AS pet_type_name,
+                       c.name AS category_name, sc.name AS subcategory_name
+                FROM master_products mp
+                LEFT JOIN brands b ON b.id = mp.brand_id
+                LEFT JOIN pet_types pt ON pt.id = mp.pet_type_id
+                LEFT JOIN categories c ON c.id = mp.category_id
+                LEFT JOIN subcategories sc ON sc.id = mp.subcategory_id
+                WHERE mp.id = %s AND mp.is_active = TRUE AND {APPROVED_FILTER}
+                """,
+                (product_id,),
+            )
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Product not found")
+            cur.execute(
+                """
+                SELECT pv.id AS variant_id, pv.sku, pv.label AS variant_label, pv.mrp_inr,
+                       pv.weight_grams, COALESCE(pv.image_url, mp.image_url) AS image_url,
+                       sl.id AS existing_listing_id, sl.price_inr AS shop_price_inr,
+                       sl.stock_qty, sl.low_stock_threshold, sl.is_active
+                FROM product_variants pv
+                JOIN master_products mp ON mp.id = pv.master_product_id
+                LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.shop_id = %s
+                WHERE pv.master_product_id = %s AND pv.is_active = TRUE
+                ORDER BY pv.weight_grams ASC
+                """,
+                (shop["id"], product_id),
+            )
+            variants = cur.fetchall()
+            cur.execute(
+                """
+                SELECT image_url, alt_text, is_primary, sort_order
+                FROM product_images WHERE master_product_id = %s
+                ORDER BY is_primary DESC, sort_order, id
+                """,
+                (product_id,),
+            )
+            return {"product": product, "variants": variants, "images": cur.fetchall()}
+
+
 @router.get("/listings")
 def get_shop_listings(
     q: Optional[str] = None,
@@ -266,6 +324,7 @@ def get_shop_listings(
     user: dict = Depends(require_role("shop_owner", "admin")),
 ):
     with get_db() as conn:
+        ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             where = ["sl.shop_id = %s"]
@@ -317,7 +376,8 @@ def get_shop_listings(
             cur.execute(
                 f"""
                 SELECT sl.*, pv.sku, pv.label AS variant_label, pv.mrp_inr,
-                       mp.name AS product_name, mp.slug AS product_slug, mp.image_url,
+                       mp.id AS product_id,
+                       mp.name AS product_name, mp.slug AS product_slug, COALESCE(pv.image_url, mp.image_url) AS image_url,
                        b.name AS brand_name, pt.name AS pet_type_name, c.name AS category_name
                 FROM shop_listings sl
                 JOIN product_variants pv ON pv.id = sl.variant_id

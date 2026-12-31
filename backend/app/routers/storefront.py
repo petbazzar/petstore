@@ -18,6 +18,7 @@ from app.services.product_facets import (
     pack_size_predicate,
 )
 from app.services.tables import ensure_location_tables
+from app.services.variant_images import ensure_variant_image_schema
 from app.services.pet_focus import focus_pet_type, service_pet_slugs, service_pet_types
 from app.config import PET_TYPE_FOCUS
 from app.cache import cache
@@ -533,6 +534,7 @@ def product_detail(
     if cached is not None:
         return cached
     with get_db() as conn:
+        ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -556,6 +558,17 @@ def product_detail(
                 (product["id"],),
             )
             variants = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT image_url, alt_text, is_primary, sort_order
+                FROM product_images
+                WHERE master_product_id = %s
+                ORDER BY is_primary DESC, sort_order, id
+                """,
+                (product["id"],),
+            )
+            gallery = cur.fetchall()
 
             enriched_variants = []
             for v in variants:
@@ -613,7 +626,7 @@ def product_detail(
                 v_copy["offers"] = offers
                 enriched_variants.append(v_copy)
 
-            payload = {"product": product, "variants": enriched_variants}
+            payload = {"product": product, "variants": enriched_variants, "images": gallery}
             cache.set(cache_key, payload, ttl=90)
             return payload
 
@@ -912,6 +925,7 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
 
     with get_db() as conn:
         ensure_location_tables(conn)
+        ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
             # Group items by shop
             by_shop: dict[int, list[dict]] = {}
@@ -919,7 +933,7 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
                 cur.execute(
                     """
                     SELECT sl.*, pv.label AS variant_label, pv.id AS variant_id,
-                           mp.name AS product_name, mp.image_url,
+                           mp.name AS product_name, COALESCE(pv.image_url, mp.image_url) AS image_url,
                            s.name AS shop_name, s.latitude, s.longitude, s.max_delivery_km, s.free_delivery_above_inr
                     FROM shop_listings sl
                     JOIN product_variants pv ON pv.id = sl.variant_id

@@ -28,6 +28,7 @@ interface Variant {
   label: string;
   weight_grams: number;
   mrp_inr: number | string;
+  image_url: string | null;
   is_active: boolean;
   total_listings: number;
   active_shops: number;
@@ -77,6 +78,41 @@ interface Taxonomy {
 const inputCls = "rounded-xl border bg-white px-3 py-2 text-sm";
 const borderStyle = { borderColor: "var(--pb-border)" };
 const labelCls = "text-[11px] font-bold uppercase tracking-wide";
+
+function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" onClick={onClose}>
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/25"
+      >
+        <X className="h-5 w-5" />
+      </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
+    </div>
+  );
+}
+
+function ZoomableImg({ src, alt, className, buttonClassName }: { src: string; alt: string; className?: string; buttonClassName?: string }) {
+  const [zoomed, setZoomed] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setZoomed(true)} className={buttonClassName || "shrink-0 cursor-zoom-in"} aria-label={`View ${alt} full size`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} className={className} />
+      </button>
+      {zoomed && <ImageLightbox src={src} alt={alt} onClose={() => setZoomed(false)} />}
+    </>
+  );
+}
 const labelStyle = { color: "var(--pb-on-surface-muted)" };
 
 function Section({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
@@ -170,6 +206,26 @@ export default function ProductDetailPage() {
     await load();
   };
 
+  const uploadVariantImage = async (variantId: number, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const token = typeof window !== "undefined" ? localStorage.getItem("pb_token") : null;
+    const res = await fetch(`${API_BASE}/api/admin/variants/${variantId}/image-upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      let detail = `Upload failed (${res.status})`;
+      try {
+        detail = (await res.json()).detail || detail;
+      } catch {}
+      throw new Error(detail);
+    }
+    showToast("Variant image updated");
+    await load();
+  };
+
   if (!isAdmin) {
     if (authLoading) {
       return (
@@ -241,7 +297,7 @@ export default function ProductDetailPage() {
           <>
             <div className="pb-card flex flex-wrap items-center gap-4 p-5">
               {product.image_url.trim() ? (
-                <img src={product.image_url} alt={product.name} className="h-20 w-20 rounded-xl object-cover" />
+                <ZoomableImg src={product.image_url} alt={product.name} className="h-20 w-20 rounded-xl border bg-white object-contain" />
               ) : (
                 <div
                   className="flex h-20 w-20 items-center justify-center rounded-xl border text-center text-[10px] font-semibold"
@@ -353,11 +409,27 @@ export default function ProductDetailPage() {
 
             <BasicInfoSection product={product} onSave={patchProduct} />
             <MainImageSection product={product} onUpload={uploadImageFile} />
-            <ClassificationSection product={product} taxonomy={taxonomy} onSave={patchProduct} />
+            <ClassificationSection
+              product={product}
+              taxonomy={taxonomy}
+              onSave={patchProduct}
+              onBrandCreated={(b) =>
+                setTaxonomy((t) =>
+                  t
+                    ? {
+                        ...t,
+                        brands: [...t.brands.filter((x) => x.id !== b.id), b].sort((x, y) =>
+                          x.name.localeCompare(y.name)
+                        ),
+                      }
+                    : t
+                )
+              }
+            />
             <TagsSection product={product} taxonomy={taxonomy} onSave={patchProduct} />
             <SpecsSection product={product} onSave={patchProduct} />
             <FacetsSection facets={product.facets} />
-            <VariantsSection product={product} onPatchVariant={patchVariant} onChanged={load} />
+            <VariantsSection product={product} onPatchVariant={patchVariant} onUploadImage={uploadVariantImage} onChanged={load} />
             <ImagesSection product={product} onChanged={load} onUpload={uploadImageFile} />
           </>
         )}
@@ -492,11 +564,10 @@ function MainImageSection({
     >
       <div className="flex flex-wrap items-start gap-4">
         {hasImage ? (
-          <img
+          <ZoomableImg
             src={product.image_url}
             alt={product.name}
-            className="h-32 w-32 rounded-xl border object-cover"
-            style={borderStyle}
+            className="h-32 w-32 rounded-xl border bg-white object-contain"
           />
         ) : (
           <div
@@ -521,15 +592,20 @@ function ClassificationSection({
   product,
   taxonomy,
   onSave,
+  onBrandCreated,
 }: {
   product: Product;
   taxonomy: Taxonomy | null;
   onSave: (fields: Record<string, any>) => Promise<void>;
+  onBrandCreated: (brand: { id: number; name: string }) => void;
 }) {
+  const { showToast } = useApp();
   const [brandId, setBrandId] = useState<number | null>(product.brand_id);
   const [petId, setPetId] = useState<number | null>(product.pet_type_id);
   const [catId, setCatId] = useState<number | null>(product.category_id);
   const [subId, setSubId] = useState<number | null>(product.subcategory_id);
+  const [addingBrand, setAddingBrand] = useState(false);
+  const [newBrandName, setNewBrandName] = useState("");
   useEffect(() => {
     setBrandId(product.brand_id);
     setPetId(product.pet_type_id);
@@ -557,6 +633,20 @@ function ClassificationSection({
     }
   };
 
+  const addBrand = async () => {
+    const name = newBrandName.trim();
+    if (!name) return;
+    const res = await apiFetch<{ brand: { id: number; name: string }; created: boolean }>("/api/admin/brands", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+    onBrandCreated(res.brand);
+    setBrandId(res.brand.id);
+    setNewBrandName("");
+    setAddingBrand(false);
+    showToast(res.created ? `Brand "${res.brand.name}" created — save classification to apply` : `Brand "${res.brand.name}" already exists — selected`);
+  };
+
   const selectCls = `${inputCls} w-full`;
   return (
     <Section title="Classification" desc="Brand and taxonomy placement — storefront facets re-derive on save.">
@@ -566,10 +656,57 @@ function ClassificationSection({
       >
         <div>
           <div className={labelCls} style={labelStyle}>Brand</div>
-          <select value={brandId ?? ""} onChange={(e) => setBrandId(e.target.value ? Number(e.target.value) : null)} className={`${selectCls} mt-1`} style={borderStyle}>
-            <option value="">— None —</option>
-            {(taxonomy?.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          {addingBrand ? (
+            <div className="mt-1 flex items-center gap-1.5">
+              <input
+                autoFocus
+                value={newBrandName}
+                onChange={(e) => setNewBrandName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void addBrand();
+                  }
+                }}
+                placeholder="New brand name"
+                className={`${inputCls} min-w-0 flex-1`}
+                style={borderStyle}
+              />
+              <ActionButton
+                type="button"
+                onClick={addBrand}
+                disabled={!newBrandName.trim()}
+                className="pb-btn-primary shrink-0 rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-40"
+              >
+                Add
+              </ActionButton>
+              <button
+                type="button"
+                onClick={() => { setAddingBrand(false); setNewBrandName(""); }}
+                className="shrink-0 text-neutral-400 hover:text-red-500"
+                aria-label="Cancel new brand"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <select
+              value={brandId ?? ""}
+              onChange={(e) => {
+                if (e.target.value === "__new__") {
+                  setAddingBrand(true);
+                  return;
+                }
+                setBrandId(e.target.value ? Number(e.target.value) : null);
+              }}
+              className={`${selectCls} mt-1`}
+              style={borderStyle}
+            >
+              <option value="">— None —</option>
+              {(taxonomy?.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              <option value="__new__">+ Add new brand…</option>
+            </select>
+          )}
         </div>
         <div>
           <div className={labelCls} style={labelStyle}>Pet Type</div>
@@ -789,12 +926,84 @@ function FacetsSection({ facets }: { facets: Record<string, string[]> }) {
   );
 }
 
-function VariantRow({
+function VariantImageCell({
   variant,
   onPatch,
+  onUpload,
 }: {
   variant: Variant;
   onPatch: (id: number, fields: Record<string, any>) => Promise<void>;
+  onUpload: (variantId: number, file: File) => Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const { showToast } = useApp();
+
+  const handleFile = (f: File) => {
+    if (uploading) return;
+    setUploading(true);
+    void onUpload(variant.id, f)
+      .catch((e) => showToast(e instanceof Error ? e.message : "Upload failed. Please try again."))
+      .finally(() => setUploading(false));
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      {variant.image_url ? (
+        <ZoomableImg src={variant.image_url} alt={variant.label} className="h-11 w-11 rounded-lg border bg-white object-contain" />
+      ) : (
+        <div
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-dashed text-center text-[9px] font-semibold"
+          style={{ ...borderStyle, color: "var(--pb-on-surface-muted)" }}
+        >
+          None
+        </div>
+      )}
+      <div className="flex flex-col gap-1">
+        <ActionButton
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold"
+          style={borderStyle}
+        >
+          {uploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+          {variant.image_url ? "Replace" : "Upload"}
+        </ActionButton>
+        {variant.image_url && (
+          <ActionButton
+            onClick={async () => {
+              if (!window.confirm("Remove this variant image? The main product image will be shown instead.")) return;
+              await onPatch(variant.id, { image_url: null });
+            }}
+            className="rounded-lg border px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50"
+            style={borderStyle}
+          >
+            Remove
+          </ActionButton>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFile(f);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+function VariantRow({
+  variant,
+  onPatch,
+  onUpload,
+}: {
+  variant: Variant;
+  onPatch: (id: number, fields: Record<string, any>) => Promise<void>;
+  onUpload: (variantId: number, file: File) => Promise<void>;
 }) {
   const [sku, setSku] = useState(variant.sku);
   const [label, setLabel] = useState(variant.label);
@@ -813,6 +1022,9 @@ function VariantRow({
 
   return (
     <tr className={variant.is_active ? "" : "opacity-50"}>
+      <td className="px-3 py-2.5">
+        <VariantImageCell variant={variant} onPatch={onPatch} onUpload={onUpload} />
+      </td>
       <td className="px-3 py-2.5">
         <input value={sku} onChange={(e) => setSku(e.target.value)} className={`${inputCls} w-36 px-2 py-1.5 text-xs`} style={borderStyle} />
       </td>
@@ -868,10 +1080,12 @@ function VariantRow({
 function VariantsSection({
   product,
   onPatchVariant,
+  onUploadImage,
   onChanged,
 }: {
   product: Product;
   onPatchVariant: (id: number, fields: Record<string, any>) => Promise<void>;
+  onUploadImage: (variantId: number, file: File) => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
   const { showToast } = useApp();
@@ -881,11 +1095,12 @@ function VariantsSection({
   const [mrp, setMrp] = useState("");
 
   return (
-    <Section title="Variants" desc="Pack sizes and SKUs. Shops set their own selling prices on these.">
+    <Section title="Variants" desc="Pack sizes and SKUs. Shops set their own selling prices on these. A variant image (e.g. with/without container) is shown to customers when that variant is selected; otherwise the main product image is used.">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="text-[11px] uppercase" style={{ color: "var(--pb-on-surface-muted)" }}>
             <tr>
+              <th className="px-3 py-2">Image</th>
               <th className="px-3 py-2">SKU</th>
               <th className="px-3 py-2">Label</th>
               <th className="px-3 py-2">Weight (g)</th>
@@ -897,7 +1112,7 @@ function VariantsSection({
           </thead>
           <tbody className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
             {product.variants.map((v) => (
-              <VariantRow key={v.id} variant={v} onPatch={onPatchVariant} />
+              <VariantRow key={v.id} variant={v} onPatch={onPatchVariant} onUpload={onUploadImage} />
             ))}
           </tbody>
         </table>
@@ -958,7 +1173,7 @@ function ImagesSection({
   };
 
   return (
-    <Section title="Image Gallery" desc="Extra shots kept with the product. Customers currently see only the main image — use 'Set as main image' to promote one.">
+    <Section title="Image Gallery" desc="Extra shots shown alongside the main image on the customer product page. Use 'Set as main image' to promote one; variant-level images are set in the Variants table above.">
       {product.images.length === 0 ? (
         <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
           No gallery images — the main image above is used everywhere.
@@ -967,7 +1182,7 @@ function ImagesSection({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {product.images.map((img) => (
             <div key={img.id} className="rounded-xl border p-2.5" style={borderStyle}>
-              <img src={img.image_url} alt={img.alt_text || product.name} className="h-24 w-full rounded-lg object-cover" />
+              <ZoomableImg src={img.image_url} alt={img.alt_text || product.name} className="h-24 w-full rounded-lg bg-white object-contain" buttonClassName="block w-full cursor-zoom-in" />
               <div className="mt-2 truncate text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
                 {img.alt_text || img.image_url}
               </div>

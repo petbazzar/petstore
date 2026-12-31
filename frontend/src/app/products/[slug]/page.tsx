@@ -18,6 +18,7 @@ import {
   Check,
   Plus,
   Minus,
+  X,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -33,15 +34,30 @@ export default function ProductDetailPage() {
   const { locality, cart, addToCart, updateCartQty } = useApp();
 
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [pinnedImage, setPinnedImage] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState(false);
   const { data, loading, failed, error, retry } = useStorefrontRequest(locality
     ? `/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`
     : null);
-  useEffect(() => setSelectedVariantIdx(0), [data]);
+  useEffect(() => { setSelectedVariantIdx(0); setPinnedImage(null); }, [data]);
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoomed(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoomed]);
 
   const product = data?.product;
   const variants = data?.variants || [];
   const activeVariant = variants[selectedVariantIdx];
   const offers = activeVariant?.offers || [];
+  const heroImage = pinnedImage || activeVariant?.image_url || product?.image_url;
+  const gallery: string[] = product
+    ? Array.from(new Set(
+        [product.image_url, ...(data?.images || []).map((i: any) => i.image_url || i.url),
+         ...variants.map((v: any) => v.image_url)].filter(Boolean) as string[]
+      ))
+    : [];
 
   if (!locality) {
     return (
@@ -90,14 +106,79 @@ export default function ProductDetailPage() {
               {/* Left: Product Visual & Specs */}
               <div className="lg:col-span-5 space-y-6">
                 <div className="pb-card overflow-hidden p-4">
-                  <div className="aspect-square overflow-hidden rounded-2xl bg-[var(--pb-surface-low)]">
+                  <button
+                    type="button"
+                    onClick={() => heroImage && setZoomed(true)}
+                    aria-label="Zoom product image"
+                    className="aspect-square w-full cursor-zoom-in overflow-hidden rounded-2xl bg-white"
+                  >
                     <img
-                      src={product.image_url}
+                      src={heroImage}
                       alt={product.name}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain"
                     />
-                  </div>
+                  </button>
+                  {gallery.length > 1 && (
+                    <div className="mt-3 flex gap-2 overflow-x-auto">
+                      {gallery.map((url) => (
+                        <button
+                          key={url}
+                          type="button"
+                          onClick={() => setPinnedImage(url)}
+                          aria-label="View image"
+                          className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition ${heroImage === url ? "" : "opacity-60 hover:opacity-100"}`}
+                          style={{ borderColor: heroImage === url ? "var(--pb-primary)" : "var(--pb-border)" }}
+                        >
+                          <img src={url} alt="" className="h-full w-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
+                {zoomed && (
+                  <div
+                    className="fixed inset-0 z-50 flex flex-col bg-black/85 p-4 sm:p-8"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Product images"
+                    onClick={() => setZoomed(false)}
+                  >
+                    <button
+                      type="button"
+                      aria-label="Close"
+                      onClick={() => setZoomed(false)}
+                      className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/25"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                    <div
+                      className="flex flex-1 items-center justify-center overflow-hidden"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <img src={heroImage} alt={product.name} className="max-h-full max-w-full object-contain" />
+                    </div>
+                    {gallery.length > 1 && (
+                      <div
+                        className="mt-4 flex justify-center gap-2 overflow-x-auto"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {gallery.map((url) => (
+                          <button
+                            key={url}
+                            type="button"
+                            onClick={() => setPinnedImage(url)}
+                            aria-label="View image"
+                            className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-white transition ${heroImage === url ? "" : "opacity-60 hover:opacity-100"}`}
+                            style={{ borderColor: heroImage === url ? "var(--pb-primary)" : "transparent" }}
+                          >
+                            <img src={url} alt="" className="h-full w-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="pb-card p-5">
                   <h2 className="text-base font-bold">Product Specifications</h2>
@@ -149,7 +230,7 @@ export default function ProductDetailPage() {
                       {variants.map((v: any, idx: number) => (
                         <ActionButton
                           key={v.id}
-                          onClick={() => setSelectedVariantIdx(idx)}
+                          onClick={() => { setSelectedVariantIdx(idx); setPinnedImage(null); }}
                           className={`rounded-xl border px-4 py-2.5 text-left transition ${
                             idx === selectedVariantIdx
                               ? "border-2 font-bold shadow-sm"
@@ -165,8 +246,15 @@ export default function ProductDetailPage() {
                               : { borderColor: "var(--pb-border)" }
                           }
                         >
-                          <div className="text-sm font-bold">{v.label}</div>
-                          <div className="text-[11px] opacity-80">SKU {v.sku}</div>
+                          <div className="flex items-center gap-2.5">
+                            {v.image_url && (
+                              <img src={v.image_url} alt={v.label} className="h-9 w-9 rounded-lg object-cover" />
+                            )}
+                            <div>
+                              <div className="text-sm font-bold">{v.label}</div>
+                              <div className="text-[11px] opacity-80">SKU {v.sku}</div>
+                            </div>
+                          </div>
                         </ActionButton>
                       ))}
                     </div>
@@ -347,7 +435,7 @@ export default function ProductDetailPage() {
                                         product_name: product.name,
                                         product_slug: product.slug,
                                         variant_label: activeVariant.label,
-                                        image_url: product.image_url,
+                                        image_url: activeVariant.image_url || product.image_url,
                                         shop_id: offer.shop_id,
                                         shop_name: offer.shop_name,
                                         shop_locality: offer.locality,

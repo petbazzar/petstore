@@ -96,6 +96,180 @@ function Pager({
   );
 }
 
+function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" onClick={onClose}>
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/25"
+      >
+        <X className="h-5 w-5" />
+      </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
+    </div>
+  );
+}
+
+function ZoomableImg({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [zoomed, setZoomed] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setZoomed(true)} className="shrink-0 cursor-zoom-in" aria-label={`View ${alt} full size`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} className={className} />
+      </button>
+      {zoomed && <ImageLightbox src={src} alt={alt} onClose={() => setZoomed(false)} />}
+    </>
+  );
+}
+
+function ProductDetailModal({
+  detail,
+  loading,
+  onClose,
+  onPickVariant,
+}: {
+  detail: any | null;
+  loading: boolean;
+  onClose: () => void;
+  onPickVariant: (variant: any) => void;
+}) {
+  const product = detail?.product;
+  const variants: any[] = detail?.variants || [];
+  const gallery: any[] = detail?.images || [];
+  const specs = (product?.specifications_json && typeof product.specifications_json === "object" ? product.specifications_json : {}) as Record<string, any>;
+  const visibleSpecs = Object.entries(specs).filter(([k, v]) => !k.startsWith("_") && v !== null && v !== "" && typeof v !== "object");
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="pb-card flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--pb-border)" }}>
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--pb-secondary)" }}>
+              Master Catalog Product
+            </span>
+            <h2 className="mt-0.5 truncate text-lg font-extrabold leading-snug">{product?.name || "Loading..."}</h2>
+            {product && (
+              <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                {[product.brand_name, product.pet_type_name, product.category_name, product.subcategory_name].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </div>
+          <ActionButton onClick={onClose} className="shrink-0 rounded-lg p-1 hover:bg-neutral-100" aria-label="Close product details">
+            <X className="h-5 w-5" />
+          </ActionButton>
+        </div>
+
+        <div className="overflow-y-auto p-5">
+          {loading && <p className="py-10 text-center text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>Loading product details...</p>}
+          {!loading && !product && <p className="py-10 text-center text-sm text-red-600">Product details unavailable.</p>}
+          {product && (
+            <div className="space-y-5">
+              <div className="flex items-start gap-4">
+                {product.image_url ? (
+                  <ZoomableImg src={product.image_url} alt={product.name} className="h-24 w-24 rounded-xl border bg-white object-contain" />
+                ) : (
+                  <div className="flex h-24 w-24 items-center justify-center rounded-xl border bg-neutral-50 text-neutral-300" style={{ borderColor: "var(--pb-border)" }}>
+                    <Package className="h-8 w-8" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  {product.description && <p className="text-xs leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>{product.description}</p>}
+                  {visibleSpecs.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {visibleSpecs.slice(0, 8).map(([k, v]) => (
+                        <span key={k} className="rounded-full border px-2 py-0.5 text-[10px] font-semibold" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
+                          {k.replace(/_/g, " ")}: {String(v)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {gallery.length > 0 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {gallery.map((img: any, i: number) => (
+                    <ZoomableImg key={i} src={img.image_url} alt={img.alt_text || product.name} className="h-14 w-14 rounded-lg border bg-white object-contain" />
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Variants ({variants.length}) — pick one to list in your shop
+                </h3>
+                <div className="divide-y overflow-hidden rounded-xl border" style={{ borderColor: "var(--pb-border)" }}>
+                  {variants.map((v: any) => (
+                    <div key={v.variant_id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5">
+                      {v.image_url ? (
+                        <ZoomableImg src={v.image_url} alt={`${product.name} ${v.variant_label}`} className="h-12 w-12 rounded-lg border bg-white object-contain" />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border bg-neutral-50 text-neutral-300" style={{ borderColor: "var(--pb-border)" }}>
+                          <Package className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold">{v.variant_label}</div>
+                        <div className="text-[11px] font-mono" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {v.sku}
+                          {v.mrp_inr ? ` · MRP ${formatINR(v.mrp_inr)}` : ""}
+                        </div>
+                      </div>
+                      {v.existing_listing_id ? (
+                        <span
+                          className="rounded-full px-2.5 py-0.5 text-xs font-bold"
+                          style={
+                            v.is_active === false
+                              ? { backgroundColor: "#F3F4F6", color: "#4B5563" }
+                              : { backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }
+                          }
+                        >
+                          {v.is_active === false ? "Paused · " : ""}
+                          {formatINR(v.shop_price_inr)} ({v.stock_qty} qty)
+                        </span>
+                      ) : (
+                        <span className="text-xs opacity-60">Not listed</span>
+                      )}
+                      <ActionButton
+                        onClick={() => onPickVariant(v)}
+                        className={
+                          v.existing_listing_id
+                            ? "inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1.5 text-xs font-bold hover:bg-neutral-50"
+                            : "pb-btn-primary rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                        }
+                        style={v.existing_listing_id ? { borderColor: "var(--pb-primary)", color: "var(--pb-primary)" } : undefined}
+                      >
+                        {v.existing_listing_id ? (
+                          <>
+                            <Pencil className="h-3 w-3" /> Update
+                          </>
+                        ) : (
+                          "+ Add"
+                        )}
+                      </ActionButton>
+                    </div>
+                  ))}
+                  {variants.length === 0 && (
+                    <p className="px-4 py-6 text-center text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>No active variants for this product.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface ListingModalTarget {
   mode: "create" | "edit";
   listingId?: number;
@@ -219,6 +393,12 @@ export default function ShopPortalPage() {
   const [modalTarget, setModalTarget] = useState<ListingModalTarget | null>(null);
   const [savingListing, setSavingListing] = useState(false);
   const [modalError, setModalError] = useState("");
+
+  // Image zoom + product detail modal
+  const [zoomSrc, setZoomSrc] = useState<string | null>(null);
+  const [detailProductId, setDetailProductId] = useState<number | null>(null);
+  const [productDetail, setProductDetail] = useState<any | null>(null);
+  const [productDetailLoading, setProductDetailLoading] = useState(false);
 
   // Delivery slab editor state
   const [maxKm, setMaxKm] = useState(12);
@@ -652,6 +832,21 @@ export default function ShopPortalPage() {
       setOrdersPage(1);
       fetchOrders(1, orderFilter, q);
     }, 300);
+  };
+
+  const openProductDetail = async (productId: number) => {
+    setDetailProductId(productId);
+    setProductDetail(null);
+    setProductDetailLoading(true);
+    try {
+      const res = await apiFetch(`/api/shop/master-products/${productId}`);
+      setProductDetail(res);
+    } catch (err: any) {
+      showToast(err.message || "Failed to load product details");
+      setDetailProductId(null);
+    } finally {
+      setProductDetailLoading(false);
+    }
   };
 
   const openModalFromMaster = (v: any) => {
@@ -1362,15 +1557,26 @@ export default function ShopPortalPage() {
                       {masterVariants.map((v) => (
                         <tr key={v.variant_id}>
                           <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-3">
-                              <img src={v.image_url} alt={v.product_name} className="h-10 w-10 rounded-lg object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => openProductDetail(v.product_id)}
+                              className="flex items-center gap-3 text-left"
+                              title="View product details & all variants"
+                            >
+                              {v.image_url ? (
+                                <img src={v.image_url} alt={v.product_name} className="h-10 w-10 rounded-lg border bg-white object-contain" style={{ borderColor: "var(--pb-border)" }} />
+                              ) : (
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-neutral-50 text-neutral-300" style={{ borderColor: "var(--pb-border)" }}>
+                                  <Package className="h-4 w-4" />
+                                </div>
+                              )}
                               <div>
-                                <div className="font-bold">{v.product_name}</div>
+                                <div className="font-bold underline-offset-2 hover:underline">{v.product_name}</div>
                                 <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                                   {v.brand_name} &middot; {v.pet_type_name} &middot; {v.variant_label}
                                 </div>
                               </div>
-                            </div>
+                            </button>
                           </td>
                           <td className="px-5 py-3.5 text-xs font-mono">{v.sku}</td>
                           <td className="px-5 py-3.5 text-xs opacity-70">{v.mrp_inr ? formatINR(v.mrp_inr) : "—"}</td>
@@ -1545,17 +1751,33 @@ export default function ShopPortalPage() {
                         {listings.map((l) => (
                           <tr key={l.id}>
                             <td className="px-5 py-3.5">
-                              <div className="font-bold">
-                                {l.product_name}
-                                {l.is_active === false && (
-                                  <span className="ml-2 rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-600">
-                                    Paused
-                                  </span>
+                              <button
+                                type="button"
+                                onClick={() => openProductDetail(l.product_id)}
+                                className="flex items-center gap-3 text-left"
+                                title="View product details & all variants"
+                              >
+                                {l.image_url ? (
+                                  <img src={l.image_url} alt={l.product_name} className="h-10 w-10 rounded-lg border bg-white object-contain" style={{ borderColor: "var(--pb-border)" }} />
+                                ) : (
+                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-neutral-50 text-neutral-300" style={{ borderColor: "var(--pb-border)" }}>
+                                    <Package className="h-4 w-4" />
+                                  </div>
                                 )}
-                              </div>
-                              <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                                {l.brand_name} &middot; {l.category_name} &middot; {l.variant_label} &middot; {l.sku}
-                              </div>
+                                <div>
+                                  <div className="font-bold underline-offset-2 hover:underline">
+                                    {l.product_name}
+                                    {l.is_active === false && (
+                                      <span className="ml-2 rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-600">
+                                        Paused
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                    {l.brand_name} &middot; {l.category_name} &middot; {l.variant_label} &middot; {l.sku}
+                                  </div>
+                                </div>
+                              </button>
                             </td>
                             <td className="px-5 py-3.5 font-extrabold" style={{ color: "var(--pb-primary)" }}>
                               {formatINR(l.price_inr)}
@@ -2517,6 +2739,22 @@ export default function ShopPortalPage() {
           </>
         )}
       </main>
+
+      {/* PRODUCT DETAIL MODAL — ALL VARIANTS OF A MASTER PRODUCT */}
+      {detailProductId !== null && (
+        <ProductDetailModal
+          detail={productDetail}
+          loading={productDetailLoading}
+          onClose={() => setDetailProductId(null)}
+          onPickVariant={(v) => {
+            setDetailProductId(null);
+            openModalFromMaster({ ...v, product_name: productDetail?.product?.name });
+          }}
+        />
+      )}
+
+      {/* FULLSCREEN IMAGE ZOOM */}
+      {zoomSrc && <ImageLightbox src={zoomSrc} alt="Product image" onClose={() => setZoomSrc(null)} />}
 
       {/* ADD / UPDATE LISTING MODAL — STORE-ONLY PRICING */}
       {modalTarget && (

@@ -47,6 +47,7 @@ export interface ProductVariant {
   name?: string;
   sku?: string;
   mrp_inr?: number;
+  image_url?: string | null;
   offers: ProductOffer[];
 }
 
@@ -81,7 +82,7 @@ export interface StorefrontFilters {
   brands?: { slug: string; name: string; product_count?: number }[];
   tags?: { tag_name: string; product_count?: number }[];
   pack_sizes?: { band: string; label: string; product_count?: number }[];
-  price_range?: { min: number; max: number };
+  price_range?: { min: number | null; max: number | null };
   facet_groups?: Record<string, FacetOption[]>;
 }
 

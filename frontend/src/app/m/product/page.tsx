@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   ShoppingBag,
   Store,
   Truck,
+  X,
 } from "lucide-react";
 import { LocationGate } from "@/components/LocationModal";
 import { ActionButton } from "@/components/ActionControls";
@@ -31,6 +32,9 @@ function ProductInner() {
   const { data, loading, failed } = useProductDetail(slug, locality);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [selectedListingId, setSelectedListingId] = useState<number | null>(null);
+  const [pinnedImage, setPinnedImage] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => { setSelectedVariantId(null); setSelectedListingId(null); setPinnedImage(null); }, [data]);
 
   if (!locality) {
     return (
@@ -56,7 +60,11 @@ function ProductInner() {
   const offers: ProductOffer[] = activeVariant?.offers || [];
   const activeOffer = offers.find((o) => o.listing_id === selectedListingId) || offers[0];
   const inCart = activeOffer ? cart.find((c: any) => c.listing_id === activeOffer.listing_id) : undefined;
-  const images = [product.image_url, ...(data?.images || []).map((i: any) => i.url || i.image_url)].filter(Boolean);
+  const images = Array.from(new Set(
+    [product.image_url, ...(data?.images || []).map((i: any) => i.image_url || i.url),
+     ...variants.map((v: any) => v.image_url)].filter(Boolean) as string[]
+  ));
+  const heroImage = pinnedImage || activeVariant?.image_url || images[0];
   const activeMrp = Number(activeVariant?.mrp_inr || 0);
   const hasDiscount = activeOffer ? activeMrp > Number(activeOffer.price_inr) : false;
 
@@ -72,7 +80,7 @@ function ProductInner() {
       product_name: product.name,
       variant_label: activeVariant.label || activeVariant.name || "Standard",
       price_inr: Number(activeOffer.price_inr),
-      image_url: product.image_url || "",
+      image_url: activeVariant?.image_url || product.image_url || "",
       delivery_charge_inr: Number(activeOffer.delivery?.delivery_charge_inr ?? 0),
       free_delivery_above_inr: Number(activeOffer.free_delivery_above_inr ?? 0),
       distance_km: Number(activeOffer.distance_km ?? 0),
@@ -92,14 +100,84 @@ function ProductInner() {
         <ArrowLeft className="h-5 w-5" />
       </button>
 
-      <div className="relative aspect-square w-full overflow-hidden bg-neutral-100">
-        {images[0] && <img src={images[0]} alt={product.name} className="h-full w-full object-cover" />}
+      <div className="relative aspect-square w-full overflow-hidden bg-white">
+        {heroImage && (
+          <button
+            type="button"
+            onClick={() => setZoomed(true)}
+            aria-label="Zoom product image"
+            className="h-full w-full cursor-zoom-in"
+          >
+            <img src={heroImage} alt={product.name} className="h-full w-full object-contain" />
+          </button>
+        )}
         {hasDiscount && (
           <span className="absolute left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white">
             {Math.round((1 - Number(activeOffer!.price_inr) / activeMrp) * 100)}% OFF
           </span>
         )}
       </div>
+
+      {images.length > 1 && (
+        <div className="mt-3 flex gap-2 overflow-x-auto px-4">
+          {images.map((url) => (
+            <button
+              key={url}
+              type="button"
+              onClick={() => setPinnedImage(url)}
+              aria-label="View image"
+              className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition ${heroImage === url ? "" : "opacity-60"}`}
+              style={{ borderColor: heroImage === url ? "var(--pb-primary)" : "var(--pb-border)" }}
+            >
+              <img src={url} alt="" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {zoomed && (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col bg-black/90 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Product images"
+          onClick={() => setZoomed(false)}
+        >
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setZoomed(false)}
+            className="absolute right-4 top-[calc(env(safe-area-inset-top)+1rem)] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <div
+            className="flex flex-1 items-center justify-center overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img src={heroImage} alt={product.name} className="max-h-full max-w-full object-contain" />
+          </div>
+          {images.length > 1 && (
+            <div
+              className="mt-3 flex justify-center gap-2 overflow-x-auto pb-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {images.map((url) => (
+                <button
+                  key={url}
+                  type="button"
+                  onClick={() => setPinnedImage(url)}
+                  aria-label="View image"
+                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-white transition ${heroImage === url ? "" : "opacity-60"}`}
+                  style={{ borderColor: heroImage === url ? "var(--pb-primary)" : "transparent" }}
+                >
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="px-4 pt-4">
         <div className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>
@@ -123,10 +201,11 @@ function ProductInner() {
                 <button
                   key={v.id}
                   type="button"
-                  onClick={() => { setSelectedVariantId(v.id); setSelectedListingId(null); }}
-                  className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${active ? "border-transparent text-white" : ""}`}
+                  onClick={() => { setSelectedVariantId(v.id); setSelectedListingId(null); setPinnedImage(null); }}
+                  className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${active ? "border-transparent text-white" : ""}`}
                   style={active ? { backgroundColor: "var(--pb-primary)" } : { borderColor: "var(--pb-border)" }}
                 >
+                  {v.image_url && <img src={v.image_url} alt="" className="h-7 w-7 rounded-md object-cover" />}
                   {v.label || v.name}
                 </button>
               );
