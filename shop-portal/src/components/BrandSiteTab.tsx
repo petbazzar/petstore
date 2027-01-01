@@ -318,25 +318,28 @@ export function BrandSiteTab() {
   if (wizard) {
     return (
       <div className="pb-card space-y-6 p-6 lg:max-w-5xl">
-        <div>
-          <h2 className="text-base font-extrabold">Create your shop site</h2>
-          <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-            Your own address with your logo — customers see only your products, pets and services. Free, and we review every site before it goes live.
+        <div className="relative overflow-hidden rounded-2xl p-5 text-white" style={{ background: `linear-gradient(120deg, ${brand.primary}, ${brand.accent})` }}>
+          <div className="flex items-center gap-2 text-base font-extrabold">
+            <Sparkles size={16} /> Your shop. Your site.
+          </div>
+          <p className="mt-1 max-w-md text-xs leading-5 text-white/85">
+            Claim <span className="font-extrabold">{domain}</span> with your logo and colors — customers see only your products, pets &amp; services. Free, and we review every site before it goes live.
           </p>
         </div>
 
         {/* why it helps — sell the idea before the form */}
         <div className="grid gap-2 sm:grid-cols-3">
           {[
-            { icon: Link2, title: "Your own link", text: "happypaws.uyimo.in — easy to say, on your board, bills & bags" },
-            { icon: Store, title: "Only your shop", text: "Visitors see your products, pets & services — no other sellers" },
-            { icon: QrCode, title: "Free promo kit", text: "QR code + printable poster — orders arrive in your Orders tab as usual" },
-          ].map(({ icon: Icon, title, text }) => (
-            <div key={title} className="rounded-2xl border p-3" style={{ borderColor: "var(--pb-border)" }}>
-              <div className="flex items-center gap-1.5 text-xs font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                <Icon size={13} /> {title}
+            { icon: Link2, hue: "#2563eb", tint: "#eff6ff", title: "Your own link", text: "happypaws.uyimo.in — easy to say, on your board, bills & bags" },
+            { icon: Store, hue: "#0d9488", tint: "#f0fdfa", title: "Only your shop", text: "Visitors see your products, pets & services — no other sellers" },
+            { icon: QrCode, hue: "#d97706", tint: "#fffbeb", title: "Free promo kit", text: "QR code + printable poster — orders arrive in your Orders tab as usual" },
+          ].map(({ icon: Icon, hue, tint, title, text }) => (
+            <div key={title} className="rounded-2xl border p-3" style={{ borderColor: `${hue}33`, background: tint }}>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ background: hue }}>
+                <Icon size={14} className="text-white" />
               </div>
-              <p className="mt-1 text-[11px] leading-4" style={{ color: "var(--pb-on-surface-muted)" }}>{text}</p>
+              <div className="mt-2 text-xs font-extrabold" style={{ color: hue }}>{title}</div>
+              <p className="mt-0.5 text-[11px] leading-4 text-neutral-600">{text}</p>
             </div>
           ))}
         </div>
@@ -344,33 +347,49 @@ export function BrandSiteTab() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-6">
         <div className="flex items-center gap-2 text-[11px] font-bold">
-          {["Address", "Branding", "Preview"].map((s, i) => (
-            <span key={s} className={`flex items-center gap-1.5 rounded-full px-3 py-1 ${i === step ? "text-white" : "border"}`}
-              style={i === step ? { background: "var(--pb-primary)" } : { borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
-              {i + 1}. {s}
-            </span>
-          ))}
+          {["Address", "Branding", "Preview"].map((s, i) => {
+            const done = i < step;
+            const active = i === step;
+            return (
+              <span key={s} className="flex items-center gap-1.5 rounded-full px-3 py-1"
+                style={active
+                  ? { background: "var(--pb-primary)", color: "#fff" }
+                  : done
+                    ? { background: "#ecfdf5", color: "#059669" }
+                    : { border: "1px solid var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
+                {done ? <CheckCircle2 size={12} /> : `${i + 1}.`} {s}
+              </span>
+            );
+          })}
         </div>
 
         {step === 0 && (
           <div className="space-y-3">
             <label className="text-xs font-bold">Pick your site address</label>
-            <div className="flex items-center gap-2">
+            <div className="flex items-stretch overflow-hidden rounded-xl border" style={{ borderColor: "var(--pb-border)" }}>
               <input
                 value={sub}
                 onChange={(e) => setSub(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 30))}
                 placeholder="happypaws"
-                className="flex-1 rounded-xl border px-3 py-2 text-xs lowercase outline-none" style={{ borderColor: "var(--pb-border)" }}
+                className="min-w-0 flex-1 px-3 py-2 text-xs lowercase outline-none"
               />
-              <span className="text-sm font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>.uyimo.in</span>
+              <span className="flex items-center px-3 text-sm font-extrabold text-white" style={{ background: "var(--pb-primary)" }}>.uyimo.in</span>
             </div>
             <div className="min-h-5 text-xs font-semibold">
               {checking && <span style={{ color: "var(--pb-on-surface-muted)" }}>Checking…</span>}
               {!checking && check?.available && (
-                <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 size={14} /> {domain} is available</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700"><CheckCircle2 size={13} /> {domain} is yours</span>
               )}
-              {!checking && check && !check.available && <span className="text-red-600">{check.reason}</span>}
+              {!checking && check && !check.available && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-red-600"><X size={13} /> {check.reason}</span>
+              )}
             </div>
+            {storefront?.status === "approved" && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold leading-4 text-amber-800">
+                <Clock size={13} className="mt-0.5 shrink-0" />
+                Changing your address pauses your site until the new name is approved. Logo, color &amp; tagline edits apply instantly.
+              </div>
+            )}
           </div>
         )}
 
@@ -486,7 +505,10 @@ export function BrandSiteTab() {
       {status === "pending" && (
         <div className="pb-card space-y-3 p-6">
           <div className="flex items-center gap-2 text-base font-extrabold">
-            <Clock size={18} style={{ color: "var(--pb-secondary)" }} /> Your shop site is under review
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100">
+              <Clock size={16} className="text-amber-600" />
+            </span>
+            Your shop site is under review
           </div>
           <div className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--pb-primary)" }}>
             <Globe size={14} /> {storefront?.subdomain}.uyimo.in
@@ -495,13 +517,11 @@ export function BrandSiteTab() {
             Submitted {storefront?.requested_at ? new Date(storefront.requested_at).toLocaleString() : "recently"}. UYIMO reviews every site before it goes live.
           </p>
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border p-3 text-[11px] font-bold" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
-            <span className="flex items-center gap-1" style={{ color: "var(--pb-primary)" }}>
-              <CheckCircle2 size={12} /> Request sent
-            </span>
+            <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 size={12} /> Request sent</span>
             <ArrowRight size={12} />
-            <span>UYIMO reviews it</span>
+            <span className="flex items-center gap-1 text-amber-600"><Clock size={12} /> UYIMO is reviewing</span>
             <ArrowRight size={12} />
-            <span>Your site goes live — share away</span>
+            <span>Site goes live — share away</span>
           </div>
           <div className="flex gap-2">
             <ActionButton type="button" onClick={() => { setWizard(true); setStep(0); }}
@@ -532,17 +552,21 @@ export function BrandSiteTab() {
       )}
 
       {status === "approved" && (
-        <div className="pb-card space-y-5 p-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-base font-extrabold">
-              <Sparkles size={18} style={{ color: "var(--pb-primary)" }} /> Your shop site
+        <div className="pb-card overflow-hidden">
+          <div className="p-5 text-white" style={{ background: `linear-gradient(120deg, ${brand.primary}, ${brand.accent})` }}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-extrabold">
+                <Sparkles size={15} /> Your shop site
+              </div>
+              <span className="flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] font-extrabold tracking-wide">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" /> LIVE
+              </span>
             </div>
-            <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-700">● Live</span>
+            <div className="mt-1.5 flex items-center gap-1.5 text-lg font-extrabold">
+              <Globe size={16} /> {storefront?.url}
+            </div>
           </div>
-
-          <div className="flex items-center gap-1.5 text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
-            <Globe size={16} /> {storefront?.url}
-          </div>
+          <div className="space-y-5 p-6">
 
           <div className="flex flex-wrap gap-2">
             <ActionButton type="button" onClick={copyLink} className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
@@ -578,13 +602,13 @@ export function BrandSiteTab() {
             <div className="text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>Ways to spread the word</div>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               {[
-                { icon: MessageCircle, text: "Post the link on your WhatsApp status & customer groups" },
-                { icon: QrCode, text: "Keep the QR at your billing counter — one scan opens your shop" },
-                { icon: ShoppingBag, text: "Print the poster on bags & bills so every order advertises" },
-              ].map(({ icon: Icon, text }) => (
-                <div key={text} className="flex items-start gap-2 rounded-2xl border p-3" style={{ borderColor: "var(--pb-border)" }}>
-                  <Icon size={14} className="mt-0.5 shrink-0" style={{ color: "var(--pb-primary)" }} />
-                  <span className="text-[11px] font-semibold leading-4" style={{ color: "var(--pb-on-surface-muted)" }}>{text}</span>
+                { icon: MessageCircle, hue: "#16a34a", text: "Post the link on your WhatsApp status & customer groups" },
+                { icon: QrCode, hue: "#7c3aed", text: "Keep the QR at your billing counter — one scan opens your shop" },
+                { icon: ShoppingBag, hue: "#d97706", text: "Print the poster on bags & bills so every order advertises" },
+              ].map(({ icon: Icon, hue, text }) => (
+                <div key={text} className="flex items-start gap-2 rounded-2xl border p-3" style={{ borderColor: `${hue}33`, background: `${hue}0d` }}>
+                  <Icon size={14} className="mt-0.5 shrink-0" style={{ color: hue }} />
+                  <span className="text-[11px] font-semibold leading-4 text-neutral-600">{text}</span>
                 </div>
               ))}
             </div>
@@ -596,6 +620,9 @@ export function BrandSiteTab() {
             </button>
             {editingBrand && (
               <div className="mt-3 space-y-4">
+                <p className="rounded-xl bg-neutral-50 px-3 py-2 text-[11px] font-semibold leading-4" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  Logo, color &amp; tagline update on your live site instantly. Changing the address needs a fresh review and pauses the site meanwhile.
+                </p>
                 <div className="flex items-center gap-3">
                   {logoPreview ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -626,6 +653,7 @@ export function BrandSiteTab() {
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       )}
