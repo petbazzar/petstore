@@ -23,12 +23,22 @@ Env (process env or backend/.env):
     PAAPI_MAX_FILL_SEARCHES  per-product fill searches cap (default 60)
     PAAPI_EXTRA_RESOURCES    CSV of extra PA-API resources to request
 
+    RAINFOREST_API_KEY       rainforestapi.com key (paid Amazon data, no
+                             affiliate requirement)
+    RAINFOREST_DOMAIN        default amazon.in
+    RAINFOREST_POSTCODE      optional delivery pincode (price/availability)
+    RAINFOREST_SEARCH_KEYWORDS   CSV discovery keywords
+    RAINFOREST_PAGES_PER_SEARCH  search pages per keyword (default 2)
+    RAINFOREST_MAX_PRODUCT_FETCHES   product-detail credit cap/run (default 200)
+
 PA-API has no "list everything" endpoint: fill-mode runs one SearchItems per
 product needing fields; discovery runs SearchItems per keyword (<= 100 items
 per search). Rate limit ~1 req/s for new associates; we sleep between calls
 and back off on 429.
 """
 
+import csv
+import glob
 import gzip
 import hashlib
 import hmac
@@ -363,6 +373,345 @@ def amazon_item_to_record(item):
         "_url": item.get("DetailPageURL") or (f"https://www.amazon.in/dp/{asin}" if asin else ""),
         "_target": classify_marketplace(title, cat_path or binding),
     }
+
+
+# ------------------------------------------------------------ Rainforest ----
+
+def rainforest_enabled(env):
+    return bool(_env(env, "RAINFOREST_API_KEY"))
+
+
+def _rf_request(key, env, params, say=print):
+    q = {"api_key": key,
+         "amazon_domain": _env(env, "RAINFOREST_DOMAIN", "amazon.in")}
+    postcode = _env(env, "RAINFOREST_POSTCODE")
+    if postcode:
+        q["customer_postcode"] = postcode
+    q.update(params)
+    url = "https://api.rainforestapi.com/request?" + urllib.parse.urlencode(q)
+    try:
+        return json.loads(_http(url, timeout=60))
+    except Exception as e:
+        say(f"  rainforest {params.get('type')} {params.get('search_term') or params.get('asin') or ''}: {e}")
+        return None
+
+
+def rainforest_search_asins(query, key, env, max_pages=2, say=print):
+    """type=search -> ordered unique ASINs (sponsored dupes removed)."""
+    asins, seen = [], set()
+    for page in range(1, max_pages + 1):
+        data = _rf_request(key, env, {"type": "search", "search_term": query,
+                                      "page": page}, say)
+        if not data:
+            break
+        found = data.get("search_results") or []
+        for r in found:
+            a = r.get("asin")
+            if a and a not in seen:
+                seen.add(a); asins.append(a)
+        if not found or not (data.get("pagination") or {}).get("total_pages", 1) > page:
+            break
+        time.sleep(1.0)
+    time.sleep(1.0)
+    return asins
+
+
+def rainforest_product(asin, key, env, say=print):
+    data = _rf_request(key, env, {"type": "product", "asin": asin}, say)
+    time.sleep(1.0)
+    return (data or {}).get("product")
+
+
+def _rf_price(node):
+    return ((node or {}).get("price") or {}).get("value")
+
+
+# Amazon browse-node path (after the species segment) -> our (category, subcategory).
+# Longest-prefix match: deep leaves fall back to their parent's bucket.
+_AMZ_TAXONOMY = {
+    "cats": {
+        ("Food", "Wet"): ("cat-food", "wet-cat-food"),
+        ("Food", "Dry"): ("cat-food", "dry-cat-food"),
+        ("Food", "Food Toppers"): ("cat-food", "food-toppers"),
+        ("Food",): ("cat-food", None),
+        ("Treats", "Snacks", "Crunchy Treats"): ("cat-treats", "crunchy-treats"),
+        ("Treats", "Snacks", "Soft Treats"): ("cat-treats", "soft-treats"),
+        ("Treats", "Pastes"): ("cat-treats", "pastes"),
+        ("Treats", "Catnip"): ("cat-treats", "catnip-treats"),
+        ("Treats",): ("cat-treats", None),
+        ("Litter & Housebreaking", "Litter Boxes"): ("cat-litter", "litter-boxes"),
+        ("Litter & Housebreaking", "Litter Scoops"): ("cat-litter", "litter-accessories"),
+        ("Litter & Housebreaking", "Odor & Stain Removers"): ("cat-litter", "odor-removers"),
+        ("Litter & Housebreaking", "Litter"): ("cat-litter", "litter"),
+        ("Litter & Housebreaking",): ("cat-litter", None),
+        ("Toys", "Catnip Toys"): ("cat-toys", "catnip-toys"),
+        ("Toys", "Interactive Toys"): ("cat-toys", "interactive-toys"),
+        ("Toys", "Feather Toys"): ("cat-toys", "feather-toys"),
+        ("Toys", "Balls"): ("cat-toys", "balls"),
+        ("Toys", "Mice & Animal Toys"): ("cat-toys", "mice-toys"),
+        ("Toys", "Plush Toys"): ("cat-toys", "plush-toys"),
+        ("Toys",): ("cat-toys", None),
+        ("Beds & Furniture", "Scratching Pads"): ("cat-toys", "scratching-pads"),
+        ("Beds & Furniture", "Scratching Posts"): ("cat-toys", "scratching-posts"),
+        ("Beds & Furniture", "Trees"): ("cat-toys", "cat-trees"),
+        ("Beds & Furniture", "Cat Houses & Condos"): ("cat-toys", "cat-houses"),
+        ("Beds & Furniture",): ("cat-toys", None),
+        ("Grooming", "Brushes"): ("cat-grooming", "brushes"),
+        ("Grooming",): ("cat-grooming", "shampoos"),
+        ("Health Supplies", "Digestive Remedies"): ("cat-health", "digestive-care"),
+        ("Health Supplies", "Dental Care"): ("cat-health", "dental-care"),
+        ("Health Supplies", "Relaxants"): ("cat-health", "relaxants"),
+        ("Health Supplies", "Bone & Joint Health Supplements"): ("cat-health", "bone-joint"),
+        ("Health Supplies",): ("cat-health", "supplements"),
+        ("Feeding & Watering Supplies",): ("cat-feeding", "bowls"),
+    },
+    "dogs": {
+        ("Food", "Semi-Moist"): ("dog-food", "wet-dog-food"),
+        ("Food", "Wet"): ("dog-food", "wet-dog-food"),
+        ("Food", "Dry"): ("dog-food", "dry-dog-food"),
+        ("Food", "Food Toppers"): ("dog-food", "food-toppers"),
+        ("Food",): ("dog-food", None),
+        ("Treats", "Cookies, Biscuits & Snacks"): ("dog-treats", "biscuits-snacks"),
+        ("Treats", "Jerky"): ("dog-treats", "natural-jerky"),
+        ("Treats", "Bones"): ("dog-treats", "bones"),
+        ("Treats", "Rawhide"): ("dog-treats", "rawhide"),
+        ("Treats",): ("dog-treats", None),
+        ("Health Supplies", "Dental Care"): ("dog-treats", "dental-chews"),
+        ("Health Supplies", "Supplements & Vitamins", "Multivitamins"): ("health-supplements", "multivitamins"),
+        ("Health Supplies", "Supplements & Vitamins", "Probiotics"): ("health-supplements", "probiotics"),
+        ("Health Supplies", "Supplements & Vitamins", "Herbal Supplements"): ("health-supplements", "herbal"),
+        ("Health Supplies", "Supplements & Vitamins", "Fish Oil Supplements"): ("health-supplements", "fish-oil"),
+        ("Health Supplies", "Supplements & Vitamins"): ("health-supplements", "supplements"),
+        ("Health Supplies", "Bone & Joint Health Supplements"): ("health-supplements", "bone-joint"),
+        ("Health Supplies", "Digestive Remedies"): ("health-supplements", "digestive-care"),
+        ("Health Supplies", "Relaxants"): ("health-supplements", "relaxants"),
+        ("Health Supplies",): ("health-supplements", None),
+        ("Grooming",): ("grooming-bath", "shampoos"),
+        ("Toys", "Chew Toys"): ("beds-toys", "chew-toys"),
+        ("Toys", "Squeak Toys"): ("beds-toys", "squeak-toys"),
+        ("Toys", "Interactive Toys"): ("beds-toys", "interactive-toys"),
+        ("Toys", "Balls"): ("beds-toys", "balls"),
+        ("Toys",): ("beds-toys", None),
+        ("Beds & Furniture", "Beds"): ("beds-toys", "beds"),
+        ("Beds & Furniture",): ("beds-toys", None),
+        ("Feeding & Watering Supplies", "Basic Bowls"): ("dog-feeding", "bowls"),
+        ("Feeding & Watering Supplies", "Food Storage"): ("dog-feeding", "food-storage"),
+        ("Feeding & Watering Supplies",): ("dog-feeding", None),
+        ("Litter & Housebreaking",): ("grooming-bath", "waste-management"),
+        ("Collars, Harnesses & Leashes",): ("walk-gear", "harnesses-leashes"),
+    },
+}
+
+
+def _amz_target(categories, text=""):
+    """Map an Amazon browse-node path to (pet, category, subcategory) or None.
+    categories = rainforest product['categories'] list."""
+    names = [c.get("name") for c in (categories or []) if isinstance(c, dict) and c.get("name")]
+    pet = rest = None
+    for i, n in enumerate(names):
+        if n in ("Dogs", "Cats"):
+            pet, rest = n.lower(), names[i + 1:]
+            break
+    if pet is None:
+        return None
+    table = _AMZ_TAXONOMY.get(pet, {})
+    cat = sub = None
+    hit = False
+    for k in range(len(rest), -1, -1):
+        got = table.get(tuple(rest[:k]))
+        if got:
+            cat, sub = got
+            hit = True
+            break
+    if not hit:
+        return None
+    low = (text or "").lower()
+    if cat == "cat-litter" and sub == "litter" and ("clumping" in low or "bentonite" in low):
+        sub = "clumping-litter"
+    if cat == "dog-food":
+        if re.search(r"\bpuppy\b|puppies|\bstarter\b|weaning", low):
+            sub = "puppy-food"
+        elif "vet" in low or "prescription" in low or "veterinary" in low:
+            sub = "vet-diet"
+    return (pet, cat, sub)
+
+
+def rf_product_to_record(p):
+    """Rainforest product dict -> Shopify-shaped record w/ variant families."""
+    if not p:
+        return {"title": ""}
+    asin = p.get("asin") or ""
+    brand = (p.get("brand") or p.get("manufacturer") or "").strip()
+    title = (p.get("title") or "").strip()
+    cat_path = " > ".join(c.get("name") or "" for c in (p.get("categories") or []))
+
+    variants = []
+    for v in p.get("variants") or []:
+        price = _rf_price(v)
+        if not price:
+            continue
+        variants.append({
+            "id": v.get("asin"),
+            "title": (v.get("title") or "Standard")[:100],
+            "price": price,
+            "compare_at_price": ((v.get("price") or {}).get("rrp") or {}).get("value") or price,
+            "featured_image": (v.get("main_image") or {}).get("link"),
+        })
+    if not variants:
+        price = _rf_price(p) or _rf_price(p.get("buybox_winner")) or _rf_price((p.get("buybox_winner") or {}).get("rrp") and p.get("buybox_winner"))
+        if price:
+            variants.append({"id": asin, "title": title[:100] or "Standard",
+                             "price": price, "compare_at_price": price,
+                             "featured_image": (p.get("main_image") or {}).get("link")})
+
+    imgs = [{"src": im.get("link")} for im in (p.get("images") or []) if im.get("link")]
+    if not imgs and (p.get("main_image") or {}).get("link"):
+        imgs = [{"src": p["main_image"]["link"]}]
+
+    desc = (p.get("description") or "").strip() or \
+        ". ".join(b.strip() for b in (p.get("feature_bullets") or []) if b.strip())
+    # Rainforest exposes the attribute table under "specifications" (older
+    # docs/mock payloads sometimes use "attributes") — accept both.
+    attrs = {}
+    for a in (p.get("attributes") or p.get("specifications") or []):
+        if isinstance(a, dict) and a.get("name") and a.get("value"):
+            attrs[a["name"]] = a["value"]
+
+    return {
+        "id": asin or re.sub(r"[^A-Za-z0-9]", "", title)[:24],
+        "asin": asin,
+        "title": title,
+        "vendor": brand,
+        "product_type": cat_path,
+        "body_html": desc,
+        "handle": asin,
+        "tags": [],
+        "images": imgs,
+        "variants": variants,
+        "_site": "amazon.in",
+        "_url": p.get("link") or (f"https://www.amazon.in/dp/{asin}" if asin else ""),
+        # prefer Amazon's own browse-node path; regex classifier is fallback
+        "_target": _amz_target(p.get("categories"), f"{brand} {title}")
+                   or classify_marketplace(f"{brand} {title}", cat_path),
+        "_attrs": attrs,
+        "_rating": p.get("rating"), "_ratings_total": p.get("ratings_total"),
+    }
+
+
+def collect_rainforest(env, say, fill_queries=None, discover=True):
+    """Paid Amazon.in data via rainforestapi.com — no affiliate needed.
+    search -> ASIN list -> product fetch (1 credit each, capped)."""
+    if not rainforest_enabled(env):
+        say("  amazon.in/rainforest skipped (RAINFOREST_API_KEY not set)")
+        return []
+    key = _env(env, "RAINFOREST_API_KEY")
+    pages = int(_env(env, "RAINFOREST_PAGES_PER_SEARCH", "2") or 2)
+    max_fetch = int(_env(env, "RAINFOREST_MAX_PRODUCT_FETCHES", "200") or 200)
+
+    asins, seen = [], set()
+    def _add(a):
+        if a not in seen:
+            seen.add(a); asins.append(a)
+
+    for q in (fill_queries or [])[:60]:
+        say(f"  rainforest fill-search: {q!r}")
+        for a in rainforest_search_asins(q, key, env, max_pages=1, say=say)[:3]:
+            _add(a)
+    if discover:
+        kws = [k.strip() for k in _env(env, "RAINFOREST_SEARCH_KEYWORDS").split(",") if k.strip()] \
+            or DEFAULT_PAAPI_KEYWORDS
+        for kw in kws:
+            say(f"  rainforest discover-search: {kw!r}")
+            for a in rainforest_search_asins(kw, key, env, max_pages=pages, say=say):
+                _add(a)
+
+    out = []
+    stamp = time.strftime("%Y%m%d")
+    for asin in asins[:max_fetch]:
+        p = rainforest_product(asin, key, env, say)
+        if p:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(os.path.join(DATA_DIR, f"rainforest_{stamp}.jsonl"),
+                      "a", encoding="utf-8") as f:
+                f.write(json.dumps({"fetched": stamp, "product": p},
+                                   ensure_ascii=False) + "\n")
+        rec = rf_product_to_record(p)
+        if rec["title"]:
+            out.append(rec)
+    say(f"  amazon.in/rainforest: {len(out)} products ({len(asins)} asins, cap {max_fetch})")
+    if out:
+        rainforest_write_csv(out, say)
+    return out
+
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+def rainforest_write_csv(records, say=print):
+    """Flatten fetched products to database/data/rainforest_products.csv —
+    one row per variant; opens in Excel for manual review/fill-ins."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    path = os.path.join(DATA_DIR, "rainforest_products.csv")
+    cols = ["asin", "variant_asin", "brand", "title", "variant_label",
+            "price_inr", "mrp_inr", "weight_grams", "image", "variant_image",
+            "url", "category", "pet", "cat", "sub", "rating", "ratings_total",
+            "description"]
+    def _g(t):
+        t2 = (t or "").lower().replace(",", "")
+        m = re.search(r"(\d+(?:\.\d+)?)\s*kg", t2)
+        if m: return int(float(m[1]) * 1000)
+        m = re.search(r"(\d+)\s*g(?:m|ms|rams)?\b", t2)
+        return int(m[1]) if m else ""
+    n = 0
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=cols)
+        w.writeheader()
+        for r in records:
+            pet, cat, sub = (r.get("_target") or (None, None, None))
+            for v in (r.get("variants") or [{}]):
+                w.writerow({
+                    "asin": r.get("asin"), "variant_asin": v.get("id"),
+                    "brand": r.get("vendor"), "title": r.get("title"),
+                    "variant_label": v.get("title"),
+                    "price_inr": v.get("price"),
+                    "mrp_inr": v.get("compare_at_price"),
+                    "weight_grams": _g(v.get("title") or r.get("title")),
+                    "image": (r.get("images") or [{}])[0].get("src"),
+                    "variant_image": (v.get("featured_image") or {}).get("src")
+                                     if isinstance(v.get("featured_image"), dict)
+                                     else v.get("featured_image"),
+                    "url": r.get("_url"), "category": r.get("product_type"),
+                    "pet": pet, "cat": cat, "sub": sub,
+                    "rating": r.get("_rating"),
+                    "ratings_total": r.get("_ratings_total"),
+                    "description": (r.get("body_html") or "")[:500],
+                })
+                n += 1
+    say(f"  rainforest csv -> {path} ({n} rows)")
+
+
+def collect_rainforest_dump(env, say):
+    """Replay saved data/rainforest_*.jsonl dumps as records — free re-import
+    after the subscription ends (no API key needed)."""
+    files = sorted(glob.glob(os.path.join(DATA_DIR, "rainforest_*.jsonl")))
+    if not files:
+        return []
+    out, seen = [], set()
+    for fp in files:
+        for line in open(fp, encoding="utf-8"):
+            try:
+                p = json.loads(line).get("product") or {}
+            except Exception:
+                continue
+            a = p.get("asin")
+            if not a or a in seen:
+                continue
+            seen.add(a)
+            rec = rf_product_to_record(p)
+            if rec["title"]:
+                out.append(rec)
+    say(f"  rainforest dump: {len(out)} products from {len(files)} file(s)")
+    return out
 
 
 def collect_amazon(env, say, fill_queries=None, discover=True):

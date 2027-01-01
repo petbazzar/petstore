@@ -19,3 +19,6 @@ database/research/
 
 # Firebase service-account keys (private — google-services.json is fine)
 firebase-service-account*.json
+
+# Catalog-bot harvest output (large scraped datasets)
+database/data/

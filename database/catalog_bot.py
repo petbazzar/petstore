@@ -37,6 +37,10 @@ every inserted/updated value has a source reference.
 """
 
 import os, re, sys, json, time, unicodedata, difflib, urllib.request, argparse
+
+# Marketplace titles carry zero-width/control unicode (\u200b etc.) that
+# crashes cp1252 console printing — reconfigure before any output.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import psycopg
 from psycopg.types.json import Jsonb
 
@@ -175,6 +179,10 @@ say(f"=== catalog bot v2 — target {args.target}, apply={args.apply} ===")
 
 # ---------- 1. fetch all sources ----------
 remote = []
+# SKIP_SHOPIFY=1 skips all Shopify products.json pulls (e.g. Rainforest-only runs).
+if os.getenv("SKIP_SHOPIFY") or env.get("SKIP_SHOPIFY"):
+    SOURCES = []
+    say("shopify sources skipped (SKIP_SHOPIFY)")
 for site in SOURCES:
     say(f"fetching {site} ...")
     page, got = 1, 0
@@ -228,9 +236,22 @@ if mkt:
               if not (img or "").strip() or len((dsc or "").strip()) < 60]
     conn.close()
     # public sources (no creds): OPFF + Flipkart/Amazon search pages
-    remote += mkt.collect_public(env, say, fill_queries=fill_q)
+    # SKIP_PUBLIC=1 skips the throttled HTML scrapes (Rainforest-only runs).
+    if os.getenv("SKIP_PUBLIC") or env.get("SKIP_PUBLIC"):
+        say("  public scrapes skipped (SKIP_PUBLIC)")
+    else:
+        remote += mkt.collect_public(env, say, fill_queries=fill_q)
     # credentialed sources (skip themselves when unconfigured)
     remote += mkt.collect_amazon(env, say, fill_queries=fill_q)
+    # RAINFOREST_DUMP_ONLY=1 replays stored data/*.jsonl instead of fetching —
+    # after rainforest_harvest.py has run, processing costs zero credits.
+    if os.getenv("RAINFOREST_DUMP_ONLY") or env.get("RAINFOREST_DUMP_ONLY"):
+        remote += mkt.collect_rainforest_dump(env, say)
+    else:
+        remote += mkt.collect_rainforest(env, say, fill_queries=fill_q)
+        # replay saved dumps when there's no live key (post-subscription fills)
+        if not mkt.rainforest_enabled(env):
+            remote += mkt.collect_rainforest_dump(env, say)
     conn = psycopg.connect(db, prepare_threshold=None)
     cur = conn.cursor()
 
@@ -553,6 +574,8 @@ for pid, name, slug, image_url, specs, desc, brand, pet_slug in products:
         cur.execute("UPDATE master_products SET specifications_json=%s WHERE id=%s", (Jsonb(specs), pid))
 
 # ---------- PHASE 2: discover — fill empty taxonomy ----------
+if args.apply:
+    conn.commit()  # phase-1 fixes durable; per-product rollback below can't undo them
 say("\n-- phase 2: discover empty categories --")
 cur.execute("""SELECT c.id, pt.slug, c.slug, count(mp.id)
                FROM categories c JOIN pet_types pt ON pt.id=c.pet_type_id
@@ -664,7 +687,7 @@ for (pet, cat, sub), items in sorted(
         base, i = slug, 2
         while slug in existing_slugs:
             slug = f"{base}-{i}"; i += 1
-        title = p["title"].strip()[:220]
+        title = re.sub(r"[​-‏‪-‮﻿]", "", p["title"]).strip()[:220]
         desc = strip_html(p.get("body_html"))[:600] or title
         vendor = (p.get("vendor") or "").strip() or "Unbranded"
         vts = [v for v in p["variants"][:6]
@@ -694,7 +717,13 @@ for (pet, cat, sub), items in sorted(
                 cur.execute("INSERT INTO brands (name, slug) VALUES (%s,%s) RETURNING id", (vendor[:100], vslug))
                 brand_id = cur.fetchone()[0]
             cur.execute("SELECT id FROM pet_types WHERE slug=%s", (pet,)); pt_id = cur.fetchone()[0]
-            cur.execute("SELECT id FROM categories WHERE slug=%s", (cat,)); cat_id = cur.fetchone()[0]
+            cur.execute("SELECT id FROM categories WHERE slug=%s", (cat,))
+            row = cur.fetchone()
+            if not row:
+                cur.execute("INSERT INTO categories (pet_type_id,name,slug,display_order) VALUES (%s,%s,%s,99) RETURNING id",
+                            (pt_id, cat.replace("-", " ").title(), cat))
+                row = cur.fetchone()
+            cat_id = row[0]
             sub_id = None
             if sub:
                 cur.execute("SELECT id FROM subcategories WHERE slug=%s", (sub,))
@@ -708,6 +737,17 @@ for (pet, cat, sub), items in sorted(
                      "_reference": {"site": site, "matched_title": title,
                                     "url": p.get("_url") or f"https://{site}/products/{p.get('handle', '')}",
                                     "product_type": pt}}
+            # BOT_AUTO_APPROVE=1: data source already vetted (e.g. Rainforest
+            # dump) — skip the storefront review gate entirely.
+            if os.getenv("BOT_AUTO_APPROVE") or env.get("BOT_AUTO_APPROVE"):
+                specs.pop("_low_confidence")
+            # Amazon/Rainforest: keep ASIN + real attribute table + rating
+            if p.get("asin"):
+                specs["_reference"]["asin"] = p["asin"]
+            for k, v in (p.get("_attrs") or {}).items():
+                specs[k] = v
+            if p.get("_rating"):
+                specs["rating"], specs["ratings_total"] = p["_rating"], p.get("_ratings_total")
             cur.execute("""INSERT INTO master_products
                 (name,slug,brand_id,pet_type_id,category_id,subcategory_id,description,
                  specifications_json,image_url,tags,is_featured,is_active)
@@ -747,8 +787,23 @@ for (pet, cat, sub), items in sorted(
                                 (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp))
             cur.execute("""INSERT INTO product_images (master_product_id,image_url,alt_text,is_primary,sort_order)
                            VALUES (%s,%s,%s,TRUE,0)""", (mpid, url, title[:200]))
+            # gallery: keep the rest of the source images (front/back/nutrition)
+            # as additional product_images rows, capped at 5 total.
+            for gi, im in enumerate((p.get("images") or [])[1:5], start=1):
+                gsrc = (im.get("src") or "").split("?")[0]
+                if not gsrc:
+                    continue
+                try:
+                    gurl = upload_image(f"products/{slug}-g{gi}.jpg", gsrc)
+                except Exception:
+                    continue
+                cur.execute("""INSERT INTO product_images (master_product_id,image_url,alt_text,is_primary,sort_order)
+                               VALUES (%s,%s,%s,FALSE,%s)""", (mpid, gurl, title[:200], gi))
             existing_slugs.add(slug)
             new_count += 1
+            # commit in batches so a mid-run crash can't lose hours of inserts
+            if new_count % 40 == 0:
+                conn.commit()
             say(f"    NEW [{site}] {title} | {vendor} | {len(vts)} variants")
         except Exception as e:
             try:
