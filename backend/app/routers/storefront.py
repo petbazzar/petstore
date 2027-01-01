@@ -43,6 +43,63 @@ def list_localities():
     return {"localities": MADURAI_LOCALITIES}
 
 
+@router.get("/storefront/resolve-site")
+def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
+    """Map a request host to an approved shop site. The customer frontend's
+    middleware calls this for `<sub>.<STOREFRONT_BASE_DOMAIN>` hosts; the
+    shop-mode layer then scopes + brands every page to that shop."""
+    from app.services.shop_storefront import extract_subdomain, ensure_shop_storefront_schema
+    ensure_shop_storefront_schema()
+    sub = extract_subdomain(host)
+    if not sub:
+        raise HTTPException(status_code=404, detail="Not a shop site")
+    cache_key = f"storefront:resolve:{sub}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, name, slug, subdomain, brand_logo_url, brand_color, brand_tagline,
+                       image_url, description, locality, address, phone, rating,
+                       offers_products, offers_grooming, offers_hostel, offers_vet,
+                       offers_training, offers_mating
+                FROM shops
+                WHERE subdomain = %s AND subdomain_status = 'approved' AND status = 'approved'
+                """,
+                (sub,),
+            )
+            shop = cur.fetchone()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop site not found")
+    payload = {
+        "shop_id": shop["id"],
+        "slug": shop["slug"],
+        "name": shop["name"],
+        "subdomain": shop["subdomain"],
+        "brand_logo_url": shop["brand_logo_url"],
+        "brand_color": shop["brand_color"],
+        "brand_tagline": shop["brand_tagline"],
+        "image_url": shop["image_url"],
+        "description": shop["description"],
+        "locality": shop["locality"],
+        "address": shop["address"],
+        "phone": shop["phone"],
+        "rating": float(shop["rating"]) if shop["rating"] is not None else None,
+        "offers": {
+            "products": bool(shop["offers_products"]),
+            "grooming": bool(shop["offers_grooming"]),
+            "hostel": bool(shop["offers_hostel"]),
+            "vet": bool(shop["offers_vet"]),
+            "training": bool(shop["offers_training"]),
+            "mating": bool(shop["offers_mating"]),
+        },
+    }
+    cache.set(cache_key, payload)
+    return payload
+
+
 @router.get("/storefront/home")
 def storefront_home(
     lat: float = Query(9.9252),
@@ -219,14 +276,16 @@ def list_products(
                 row = cur.fetchone()
                 if row:
                     effective_pet = row["slug"]
+            # "all" is an explicit request for every species (within the focus
+            # set); without it, array order in PET_TYPE_FOCUS = priority and
+            # slugs[0] is the primary species applied when nothing is picked.
+            show_all_species = effective_pet == "all"
+            if show_all_species:
+                effective_pet = None
             if PET_TYPE_FOCUS:
                 slugs = focus_slugs()
-                # multi-species focus: honor a picked species inside the set,
-                # else scope to the whole set (None = no extra pet filter)
-                if len(slugs) == 1:
-                    effective_pet = slugs[0]
-                elif effective_pet not in slugs:
-                    effective_pet = None
+                if not show_all_species and effective_pet not in slugs:
+                    effective_pet = slugs[0] if slugs else None
 
             brand_list = _csv_list(brand)
             tag_list = _csv_list(tags)

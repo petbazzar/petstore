@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { headers } from "next/headers";
 import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
 import { AuthModal } from "@/components/AuthModal";
@@ -13,14 +14,51 @@ export const metadata: Metadata = {
     "Compare genuine pet food, treats, grooming & local vet services across verified Madurai pet shops with distance-based COD delivery.",
 };
 
-export default function RootLayout({
+interface ShopSite {
+  shop_id: number;
+  name: string;
+  subdomain: string;
+  brand_logo_url: string | null;
+  brand_color: string | null;
+  brand_tagline: string | null;
+}
+
+// Shop branding storefronts: middleware tags <sub>.<base-domain> hosts with
+// x-shop-subdomain; here we resolve it to the approved shop and emit
+// uyimo-shop* meta tags — the seam the shop-mode rendering will consume.
+async function resolveShopSite(sub: string): Promise<ShopSite | null> {
+  const backend = process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000";
+  const base = (process.env.STOREFRONT_BASE_DOMAIN || "uyimo.in").toLowerCase();
+  try {
+    const res = await fetch(
+      `${backend}/api/storefront/resolve-site?host=${encodeURIComponent(`${sub}.${base}`)}`,
+      { next: { revalidate: 60 } },
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as ShopSite;
+  } catch {
+    return null;
+  }
+}
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const sub = (await headers()).get("x-shop-subdomain");
+  const shopSite = sub ? await resolveShopSite(sub) : null;
   return (
     <html lang="en">
       <head>
+        {shopSite && (
+          <>
+            <meta name="uyimo-shop" content={shopSite.subdomain} />
+            <meta name="uyimo-shop-id" content={String(shopSite.shop_id)} />
+            <meta name="uyimo-shop-name" content={shopSite.name} />
+            {shopSite.brand_color && <meta name="uyimo-shop-color" content={shopSite.brand_color} />}
+          </>
+        )}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

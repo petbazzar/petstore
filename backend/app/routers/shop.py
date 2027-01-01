@@ -1,7 +1,7 @@
 import asyncio
 import re
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from app.db import get_db
@@ -15,6 +15,11 @@ from app.services import fcm
 from app.services.custom_requests import create_master_product_for_request
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.services.variant_images import ensure_variant_image_schema
+from app.services.shop_storefront import (
+    BRAND_COLORS, ensure_shop_storefront_schema, normalize_subdomain,
+    storefront_payload, validate_subdomain,
+)
+from app.storage import SHOPS_BUCKET, upload_to_supabase_storage
 from app.routers.pet_discovery import ensure_pet_notification_schema
 
 router = APIRouter(prefix="/api/shop", tags=["shop"])
@@ -1289,3 +1294,163 @@ def delete_service_package(pkg_id: int, user: dict = Depends(require_role("shop_
             conn.commit()
             cache.invalidate_prefix("storefront:")
             return {"message": "Service variant removed"}
+
+
+# ---------------------------------------------------------------------------
+# Shop branding storefront — <subdomain>.<STOREFRONT_BASE_DOMAIN> shop sites.
+# Shops pick an address + branding; admins approve; the customer frontend
+# resolves hosts via GET /api/storefront/resolve-site.
+# ---------------------------------------------------------------------------
+
+def _require_storefront_shop(cur, user: dict) -> dict:
+    shop = _get_owner_shop(cur, user)
+    if shop.get("status") != "approved":
+        raise HTTPException(status_code=403, detail="Only approved shops can have a shop site")
+    return shop
+
+
+def _subdomain_taken(cur, name: str, exclude_shop_id: Optional[int] = None) -> bool:
+    cur.execute(
+        "SELECT 1 FROM shops WHERE subdomain = %s AND subdomain_status IN ('pending','approved')"
+        + (" AND id <> %s" if exclude_shop_id else ""),
+        (name, exclude_shop_id) if exclude_shop_id else (name,),
+    )
+    return cur.fetchone() is not None
+
+
+@router.get("/storefront")
+def get_my_storefront(user: dict = Depends(require_role("shop_owner", "admin"))):
+    ensure_shop_storefront_schema()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            return {
+                "shop_name": shop["name"],
+                "shop_status": shop.get("status"),
+                "storefront": storefront_payload(shop),
+                "brand_colors": BRAND_COLORS,
+            }
+
+
+@router.get("/storefront/availability")
+def storefront_availability(
+    name: str = Query("", min_length=0, max_length=40),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
+    ensure_shop_storefront_schema()
+    sub = normalize_subdomain(name)
+    err = validate_subdomain(sub)
+    if err:
+        return {"name": sub, "available": False, "reason": err}
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            taken = _subdomain_taken(cur, sub, exclude_shop_id=shop["id"])
+    return {
+        "name": sub,
+        "available": not taken,
+        "reason": "This name is already taken — try another" if taken else None,
+    }
+
+
+class StorefrontUpdate(BaseModel):
+    subdomain: Optional[str] = None
+    brand_color: Optional[str] = None
+    brand_tagline: Optional[str] = None
+    action: Optional[str] = None  # "cancel" withdraws a pending request
+
+
+@router.patch("/storefront")
+def update_my_storefront(body: StorefrontUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
+    ensure_shop_storefront_schema()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _require_storefront_shop(cur, user)
+
+            if body.action == "cancel":
+                if shop.get("subdomain_status") != "pending":
+                    raise HTTPException(status_code=409, detail="Nothing pending to cancel")
+                cur.execute(
+                    "UPDATE shops SET subdomain = NULL, subdomain_status = NULL, "
+                    "subdomain_requested_at = NULL, subdomain_admin_notes = NULL WHERE id = %s",
+                    (shop["id"],),
+                )
+                conn.commit()
+                return {"message": "Shop site request cancelled"}
+
+            # Branding fields apply immediately — no re-review needed.
+            if body.brand_color is not None and body.brand_color not in BRAND_COLORS:
+                raise HTTPException(status_code=400, detail="Unknown brand color")
+            if body.brand_color is not None:
+                cur.execute("UPDATE shops SET brand_color = %s WHERE id = %s", (body.brand_color, shop["id"]))
+            if body.brand_tagline is not None:
+                cur.execute(
+                    "UPDATE shops SET brand_tagline = %s WHERE id = %s",
+                    (body.brand_tagline.strip()[:120], shop["id"]),
+                )
+
+            # Subdomain claims route through the admin queue.
+            if body.subdomain is not None:
+                sub = normalize_subdomain(body.subdomain)
+                err = validate_subdomain(sub)
+                if err:
+                    raise HTTPException(status_code=400, detail=err)
+                if sub != (shop.get("subdomain") or ""):
+                    if _subdomain_taken(cur, sub, exclude_shop_id=shop["id"]):
+                        raise HTTPException(status_code=409, detail="This name is already taken — try another")
+                    cur.execute(
+                        """
+                        UPDATE shops
+                        SET subdomain = %s, subdomain_status = 'pending',
+                            subdomain_requested_at = NOW(), subdomain_reviewed_at = NULL,
+                            subdomain_admin_notes = NULL
+                        WHERE id = %s
+                        """,
+                        (sub, shop["id"]),
+                    )
+                    events.notify(cur, events.ADMIN_TOPIC)
+
+            conn.commit()
+            cur.execute("SELECT * FROM shops WHERE id = %s", (shop["id"],))
+            updated = cur.fetchone()
+    cache.invalidate_prefix("storefront:")
+    # An approved shop changing address releases its old Vercel domain —
+    # the new one is registered when the pending request is approved.
+    if (
+        shop.get("subdomain_status") == "approved"
+        and shop.get("subdomain")
+        and updated.get("subdomain") != shop.get("subdomain")
+    ):
+        from app.services.shop_storefront import STOREFRONT_BASE_DOMAIN
+        from app.services import vercel_domains
+        vercel_domains.remove_project_domain(f"{shop['subdomain']}.{STOREFRONT_BASE_DOMAIN}")
+    return {"storefront": storefront_payload(updated), "message": "Shop site saved"}
+
+
+@router.post("/storefront/logo")
+async def upload_storefront_logo(
+    file: UploadFile = File(...),
+    user: dict = Depends(require_role("shop_owner", "admin")),
+):
+    ensure_shop_storefront_schema()
+    ct = file.content_type or ""
+    if not ct.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Logo must be an image")
+    file_bytes = await file.read()
+    if not file_bytes or len(file_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Logo must be an image under 5 MB")
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            shop = _require_storefront_shop(cur, user)
+            uploaded = upload_to_supabase_storage(
+                file_bytes=file_bytes,
+                filename=file.filename or f"logo-{shop['id']}",
+                content_type=ct,
+                folder=f"branding/shop-{shop['id']}",
+                bucket=SHOPS_BUCKET,
+            )
+            cur.execute("UPDATE shops SET brand_logo_url = %s WHERE id = %s", (uploaded["url"], shop["id"]))
+            conn.commit()
+    cache.invalidate_prefix("storefront:")
+    return {"brand_logo_url": uploaded["url"], "message": "Logo uploaded"}

@@ -9,6 +9,7 @@ from app.config import SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "pet-discovery-media")
 PRODUCTS_BUCKET = os.getenv("SUPABASE_PRODUCTS_BUCKET", "product-media")
+SHOPS_BUCKET = os.getenv("SUPABASE_SHOPS_BUCKET", "shop-media")
 
 
 def _safe_filename(name: str) -> str:

@@ -102,6 +102,11 @@ def _admin_metrics(cur) -> dict:
     shops_cnt = cur.fetchone()["cnt"]
     cur.execute("SELECT COUNT(*) AS cnt FROM custom_product_requests WHERE status = 'pending'")
     pending_cpr = cur.fetchone()["cnt"]
+    try:
+        cur.execute("SELECT COUNT(*) AS cnt FROM shops WHERE subdomain_status = 'pending'")
+        pending_storefront = cur.fetchone()["cnt"]
+    except Exception:
+        pending_storefront = 0  # column may not exist until migration/ensure runs
     cur.execute("SELECT COUNT(*) AS cnt, COALESCE(SUM(total_inr), 0) AS gmv FROM orders WHERE status != 'cancelled'")
     order_stats = cur.fetchone()
     cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE role = 'customer'")
@@ -110,7 +115,8 @@ def _admin_metrics(cur) -> dict:
         "master_products": products_cnt,
         "product_variants": variants_cnt,
         "approved_shops": shops_cnt,
-        "pending_approvals": pending_cpr,
+        "pending_approvals": pending_cpr + pending_storefront,
+        "pending_storefront_requests": pending_storefront,
         "total_orders": order_stats["cnt"],
         "platform_gmv_inr": float(order_stats["gmv"]),
         "total_customers": customers_cnt,
@@ -1457,7 +1463,90 @@ def reject_custom_request(req_id: int, body: RejectRequest, user: dict = Depends
             return {"request": updated}
 
 
-@router.get("/orders")
+# ---------------------------------------------------------------------------
+# Shop branding storefront requests (subdomain approvals)
+# ---------------------------------------------------------------------------
+
+@router.get("/storefront-requests")
+def admin_storefront_requests(user: dict = Depends(require_role("admin"))):
+    from app.services.shop_storefront import BRAND_COLORS, ensure_shop_storefront_schema
+    ensure_shop_storefront_schema()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, name, slug, phone, locality, subdomain, subdomain_status,
+                       subdomain_requested_at, subdomain_reviewed_at, subdomain_admin_notes,
+                       brand_logo_url, brand_color, brand_tagline
+                FROM shops
+                WHERE subdomain_status IN ('pending','approved','rejected')
+                ORDER BY (subdomain_status = 'pending') DESC, subdomain_requested_at DESC
+                LIMIT 100
+                """,
+            )
+            return {"requests": cur.fetchall(), "brand_colors": BRAND_COLORS}
+
+
+@router.post("/storefront-requests/{shop_id}/approve")
+def approve_storefront_request(shop_id: int, user: dict = Depends(require_role("admin"))):
+    from app.services.shop_storefront import ensure_shop_storefront_schema
+    ensure_shop_storefront_schema()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM shops WHERE id = %s AND subdomain_status = 'pending'", (shop_id,))
+            shop = cur.fetchone()
+            if not shop:
+                raise HTTPException(status_code=404, detail="Pending storefront request not found")
+            cur.execute(
+                "SELECT 1 FROM shops WHERE subdomain = %s AND subdomain_status = 'approved' AND id <> %s",
+                (shop["subdomain"], shop_id),
+            )
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail="Another shop already owns this site name")
+            cur.execute(
+                "UPDATE shops SET subdomain_status = 'approved', subdomain_reviewed_at = NOW(), "
+                "subdomain_admin_notes = NULL WHERE id = %s",
+                (shop_id,),
+            )
+            _audit(cur, user, "storefront_approved", "shop", shop_id, {"subdomain": shop["subdomain"]})
+            events.notify(cur, events.shop_topic(shop_id))
+            events.notify(cur, events.ADMIN_TOPIC)
+            conn.commit()
+    cache.invalidate_prefix("storefront:")
+    # Post-commit side effect: register the FQDN on the customer Vercel
+    # project so Vercel verifies (wildcard CNAME) + issues TLS. Never
+    # blocks the approval — a failure is reported for manual follow-up.
+    from app.services.shop_storefront import STOREFRONT_BASE_DOMAIN
+    from app.services import vercel_domains
+    fqdn = f"{shop['subdomain']}.{STOREFRONT_BASE_DOMAIN}"
+    vercel = vercel_domains.add_project_domain(fqdn)
+    message = f"{shop['subdomain']} approved"
+    if not vercel.get("ok"):
+        message += " — but Vercel domain registration failed; add " + fqdn + " manually in the customer project's Domains page"
+    elif vercel.get("skipped"):
+        message += " — register " + fqdn + " in Vercel manually (UYIMO_CUSTOMER_PORTAL_TOKEN not configured)"
+    return {"message": message, "subdomain": shop["subdomain"], "vercel": vercel}
+
+
+@router.post("/storefront-requests/{shop_id}/reject")
+def reject_storefront_request(shop_id: int, body: RejectRequest, user: dict = Depends(require_role("admin"))):
+    from app.services.shop_storefront import ensure_shop_storefront_schema
+    ensure_shop_storefront_schema()
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE shops SET subdomain_status = 'rejected', subdomain_reviewed_at = NOW(), "
+                "subdomain_admin_notes = %s WHERE id = %s AND subdomain_status = 'pending' RETURNING id",
+                (body.admin_notes, shop_id),
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Pending storefront request not found")
+            _audit(cur, user, "storefront_rejected", "shop", shop_id, {"admin_notes": body.admin_notes})
+            events.notify(cur, events.shop_topic(shop_id))
+            events.notify(cur, events.ADMIN_TOPIC)
+            conn.commit()
+    cache.invalidate_prefix("storefront:")
+    return {"request": {"id": shop_id, "subdomain_status": "rejected", "admin_notes": body.admin_notes}}
 def admin_orders(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),

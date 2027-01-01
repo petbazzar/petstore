@@ -104,6 +104,8 @@ export default function AdminPortalPage() {
 
   const [dashboard, setDashboard] = useState<any>(null);
   const [cprData, setCprData] = useState<any>({ requests: [], all_variants: [] });
+  const [sfData, setSfData] = useState<any>({ requests: [] });
+  const [sfRejectNotes, setSfRejectNotes] = useState<Record<number, string>>({});
   const [products, setProducts] = useState<any[]>([]);
   const [taxonomy, setTaxonomy] = useState<any>(null);
   const [shops, setShops] = useState<any[]>([]);
@@ -206,6 +208,7 @@ export default function AdminPortalPage() {
       switch (t) {
         case "approvals":
           setCprData(await apiFetch("/api/admin/custom-requests"));
+          setSfData(await apiFetch("/api/admin/storefront-requests"));
           break;
         case "products":
           await Promise.all([fetchProducts(), fetchTaxonomy(), fetchRecent()]);
@@ -413,6 +416,21 @@ export default function AdminPortalPage() {
       body: JSON.stringify({ admin_notes: "Please verify brand packaging details" }),
     });
     showToast("Custom request rejected");
+    await refreshAll();
+  };
+
+  const handleStorefrontApprove = async (shopId: number) => {
+    const res = await apiFetch(`/api/admin/storefront-requests/${shopId}/approve`, { method: "POST" });
+    showToast(res.message || "Shop site approved");
+    await refreshAll();
+  };
+
+  const handleStorefrontReject = async (shopId: number) => {
+    await apiFetch(`/api/admin/storefront-requests/${shopId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ admin_notes: sfRejectNotes[shopId]?.trim() || "Site name could not be approved — pick another" }),
+    });
+    showToast("Shop site request rejected");
     await refreshAll();
   };
 
@@ -640,6 +658,90 @@ export default function AdminPortalPage() {
 
             {tab === "approvals" && (
               <div className="space-y-4">
+                {(sfData.requests || []).length > 0 && (
+                  <>
+                    <h2 className="text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Shop Site Requests
+                    </h2>
+                    {(sfData.requests || []).map((s: any) => (
+                      <div key={`sf-${s.id}`} className="pb-card p-6">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <span
+                              className="inline-block rounded-full px-3 py-0.5 text-xs font-bold capitalize"
+                              style={
+                                s.subdomain_status === "pending"
+                                  ? { backgroundColor: "var(--pb-warning-soft)", color: "var(--pb-warning)" }
+                                  : s.subdomain_status === "rejected"
+                                  ? { backgroundColor: "var(--pb-error-soft)", color: "var(--pb-error)" }
+                                  : { backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }
+                              }
+                            >
+                              {s.subdomain_status}
+                            </span>
+                            <h3 className="mt-2 text-lg font-extrabold">
+                              {s.subdomain}.uyimo.in
+                            </h3>
+                            <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                              Shop: <strong>{s.name}</strong> &middot; {s.locality} &middot; {s.phone} &middot; requested{" "}
+                              {s.subdomain_requested_at ? new Date(s.subdomain_requested_at).toLocaleString() : "—"}
+                            </p>
+                            {(s.brand_logo_url || s.brand_color || s.brand_tagline) && (
+                              <div className="mt-2 flex items-center gap-2 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                {s.brand_logo_url && (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={s.brand_logo_url} alt="logo" className="h-8 w-8 rounded-full border object-cover" />
+                                )}
+                                {s.brand_color && (
+                                  <span
+                                    className="inline-block h-4 w-4 rounded-full border"
+                                    title={s.brand_color}
+                                    style={{ backgroundColor: sfData.brand_colors?.[s.brand_color]?.primary || "transparent" }}
+                                  />
+                                )}
+                                {s.brand_tagline && <span className="italic">“{s.brand_tagline}”</span>}
+                              </div>
+                            )}
+                            {s.subdomain_admin_notes && s.subdomain_status === "rejected" && (
+                              <p className="mt-1 text-xs" style={{ color: "var(--pb-error)" }}>Reason: {s.subdomain_admin_notes}</p>
+                            )}
+                          </div>
+                          <span className="rounded-lg border px-2.5 py-1 text-xs font-mono" style={{ borderColor: "var(--pb-border)" }}>
+                            SHOP #{s.id}
+                          </span>
+                        </div>
+                        {s.subdomain_status === "pending" && (
+                          <div className="mt-4 flex flex-wrap items-center gap-2">
+                            <ActionButton
+                              type="button"
+                              onClick={() => handleStorefrontApprove(s.id)}
+                              className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+                            >
+                              Approve site
+                            </ActionButton>
+                            <input
+                              value={sfRejectNotes[s.id] || ""}
+                              onChange={(e) => setSfRejectNotes((m) => ({ ...m, [s.id]: e.target.value }))}
+                              placeholder="Rejection reason (shown to shop)"
+                              className="min-w-48 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                              style={{ borderColor: "var(--pb-border)" }}
+                            />
+                            <ActionButton
+                              type="button"
+                              onClick={() => handleStorefrontReject(s.id)}
+                              className="pb-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+                            >
+                              Reject
+                            </ActionButton>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    <h2 className="pt-2 text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      Custom Product Requests
+                    </h2>
+                  </>
+                )}
                 {(cprData.requests || []).map((r: any) => {
                   const topMatch = r.duplicate_matches?.[0];
                   return (

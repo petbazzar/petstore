@@ -50,6 +50,9 @@ AUTO_APPROVE_SHOP_REQUESTS = os.getenv("AUTO_APPROVE_SHOP_REQUESTS", "true").low
 # customer-facing species dimension to that one species; "" shows all
 # species in the catalog (dogs + cats now that both are stocked).
 PET_TYPE_FOCUS = os.getenv("PET_TYPE_FOCUS", "dogs,cats")
+
+# Base domain for shop branding storefronts — <subdomain>.<STOREFRONT_BASE_DOMAIN>.
+STOREFRONT_BASE_DOMAIN = os.getenv("STOREFRONT_BASE_DOMAIN", "uyimo.in")
 # Semantic product search: local ONNX embeddings via fastembed (no API key).
 # "false"/"0"/"off" disables; MIN_SIMILARITY is a cosine floor (higher = stricter).
 SEMANTIC_SEARCH_ENABLED = os.getenv("SEMANTIC_SEARCH", "true").lower() not in ("0", "false", "off")

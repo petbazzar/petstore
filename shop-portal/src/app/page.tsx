@@ -35,16 +35,19 @@ import {
   Navigation,
   Share2,
   Map,
+  Palette,
+  Globe,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { subscribeEvents } from "@/lib/events";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
+import { BrandSiteTab } from "@/components/BrandSiteTab";
 import { MobileLogin } from "@/components/MobileLogin";
 import { UnavailableItemDialog, type UnavailableItemTarget } from "@/components/UnavailableItemDialog";
 import { OrderMapPreview } from "@/components/OrderMapPreview";
 
-type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "delivery";
+type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "brand" | "delivery";
 
 const PAGE_SIZES = { listings: 15, master: 20, orders: 10 } as const;
 
@@ -1238,6 +1241,7 @@ export default function ShopPortalPage() {
     },
     { key: "services", label: "Services & Settings", icon: Sparkles, badge: svcPackages.filter((p) => p.is_active).length },
     { key: "custom", label: "Custom Requests", icon: FilePlus2, badge: dashboard?.metrics?.pending_custom_requests },
+    { key: "brand", label: "My Brand", icon: Palette },
     { key: "delivery", label: "Delivery Charges (km)", icon: Truck },
   ];
 
@@ -1339,6 +1343,27 @@ export default function ShopPortalPage() {
             {/* OVERVIEW TAB */}
             {tab === "overview" && (
               <div className="space-y-6">
+                {dashboard?.shop?.subdomain_status !== "approved" && (
+                  <div className="pb-card flex flex-wrap items-center justify-between gap-3 p-5" style={{ background: "linear-gradient(100deg, var(--pb-primary) 0%, var(--pb-secondary) 130%)", color: "#fff" }}>
+                    <div className="flex items-center gap-3">
+                      <Globe size={26} className="shrink-0" />
+                      <div>
+                        <div className="text-sm font-extrabold">Put your name on it — get your own shop site</div>
+                        <div className="mt-0.5 text-xs opacity-90">
+                          {dashboard?.shop?.subdomain_status === "pending"
+                            ? `${dashboard.shop.subdomain}.uyimo.in is under review`
+                            : dashboard?.shop?.subdomain_status === "rejected"
+                            ? "Your last site request wasn't approved — pick a new name"
+                            : "yourname.uyimo.in with your logo — customers see only your products"}
+                        </div>
+                      </div>
+                    </div>
+                    <ActionButton type="button" onClick={() => setTab("brand")}
+                      className="rounded-full bg-white px-4 py-2 text-xs font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                      {dashboard?.shop?.subdomain_status === "pending" ? "View request" : "Create my brand site"}
+                    </ActionButton>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                   <div className="pb-card p-5">
                     <div className="text-xs font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>Shop Revenue (COD)</div>
@@ -2230,6 +2255,8 @@ export default function ShopPortalPage() {
             })()}
 
             {/* CUSTOM PRODUCT REQUESTS */}
+            {tab === "brand" && <BrandSiteTab />}
+
             {tab === "custom" && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <ActionForm onSubmit={submitCustomProduct} className="pb-card space-y-3.5 p-6 lg:col-span-5">
