@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
@@ -17,9 +18,15 @@ from app.services.product_facets import (
     pack_size_case_sql,
     pack_size_predicate,
 )
+from app.services.product_search import (
+    embed_query,
+    ensure_product_embedding_schema,
+    semantic_candidates,
+    semantic_enabled,
+)
 from app.services.tables import ensure_location_tables
 from app.services.variant_images import ensure_variant_image_schema
-from app.services.pet_focus import focus_pet_type, service_pet_slugs, service_pet_types
+from app.services.pet_focus import focus_pet_type, focus_pet_types, focus_slugs, service_pet_slugs, service_pet_types
 from app.config import PET_TYPE_FOCUS
 from app.cache import cache
 from app.auth import get_current_user
@@ -48,8 +55,8 @@ def storefront_home(
         return cached
     with get_db() as conn:
         with conn.cursor() as cur:
-            pt_where = "WHERE slug = %s" if PET_TYPE_FOCUS else ""
-            cur.execute(f"SELECT * FROM pet_types {pt_where} ORDER BY display_order ASC", [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [])
+            pt_where = "WHERE slug = ANY(%s)" if PET_TYPE_FOCUS else ""
+            cur.execute(f"SELECT * FROM pet_types {pt_where} ORDER BY display_order ASC", [focus_slugs()] if PET_TYPE_FOCUS else [])
             pet_types = cur.fetchall()
 
             cur.execute(
@@ -57,17 +64,19 @@ def storefront_home(
                 SELECT c.*, pt.slug AS pet_slug, pt.name AS pet_name
                 FROM categories c
                 LEFT JOIN pet_types pt ON pt.id = c.pet_type_id
-                {"WHERE pt.slug = %s" if PET_TYPE_FOCUS else ""}
+                {"WHERE pt.slug = ANY(%s)" if PET_TYPE_FOCUS else ""}
                 ORDER BY c.display_order ASC
                 """,
-                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                [focus_slugs()] if PET_TYPE_FOCUS else [],
             )
             categories = cur.fetchall()
 
             cur.execute(
                 f"""
                 SELECT
-                    mp.id, mp.name, mp.slug, mp.image_url, mp.tags, mp.is_featured,
+                    mp.id, mp.name, mp.slug,
+                    COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, ''))) AS image_url,
+                    mp.tags, mp.is_featured,
                     b.name AS brand_name, pt.name AS pet_type_name, pt.slug AS pet_type_slug,
                     c.name AS category_name, c.slug AS category_slug,
                     MIN(sl.price_inr) AS min_price_inr,
@@ -82,13 +91,13 @@ def storefront_home(
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
                 WHERE mp.is_active = TRUE
                   AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
-                  {"AND pt.slug = %s" if PET_TYPE_FOCUS else ""}
+                  {"AND pt.slug = ANY(%s)" if PET_TYPE_FOCUS else ""}
                 GROUP BY mp.id, b.name, pt.name, pt.slug, c.name, c.slug
                 HAVING COUNT(DISTINCT sl.shop_id) > 0
                 ORDER BY mp.is_featured DESC, mp.id ASC
                 LIMIT 12
                 """,
-                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                [focus_slugs()] if PET_TYPE_FOCUS else [],
             )
             featured_products = cur.fetchall()
 
@@ -140,6 +149,19 @@ def storefront_home(
 
 def _csv_list(value: Optional[str]) -> list:
     return [s.strip() for s in (value or "").split(",") if s.strip()]
+
+
+def _search_term_patterns(q: str) -> list:
+    """Split a free-text query into AND-matched LIKE patterns (one per term).
+
+    "%"/"_" are escaped so user input can't act as wildcards; capped so a
+    pasted paragraph can't explode the WHERE clause."""
+    patterns = []
+    for term in re.split(r"\s+", (q or "").strip().lower()):
+        term = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        if term:
+            patterns.append(f"%{term}%")
+    return patterns[:8]
 
 
 @router.get("/storefront/products")
@@ -198,7 +220,13 @@ def list_products(
                 if row:
                     effective_pet = row["slug"]
             if PET_TYPE_FOCUS:
-                effective_pet = PET_TYPE_FOCUS
+                slugs = focus_slugs()
+                # multi-species focus: honor a picked species inside the set,
+                # else scope to the whole set (None = no extra pet filter)
+                if len(slugs) == 1:
+                    effective_pet = slugs[0]
+                elif effective_pet not in slugs:
+                    effective_pet = None
 
             brand_list = _csv_list(brand)
             tag_list = _csv_list(tags)
@@ -273,10 +301,22 @@ def list_products(
                         "EXISTS (SELECT 1 FROM product_variants pvb WHERE pvb.master_product_id = mp.id "
                         f"AND pvb.is_active = TRUE AND pvb.weight_grams > 0 AND ({pack_pred}))"
                     )
-                if q:
-                    where.append("(mp.name ILIKE %s OR b.name ILIKE %s OR mp.description ILIKE %s OR c.name ILIKE %s)")
-                    like = f"%{q}%"
-                    params.extend([like, like, like, like])
+                if q and exclude != "q":
+                    # Multi-term search: every term must match (AND) somewhere —
+                    # product/brand/category/subcategory/pet-type names, tags, or
+                    # a variant's label/SKU. Terms are compared space-insensitively
+                    # on the text fields so "10kg" matches variant label "10 kg".
+                    for like in _search_term_patterns(q):
+                        where.append(
+                            "(replace(lower(mp.name), ' ', '') LIKE %s"
+                            " OR replace(lower(b.name), ' ', '') LIKE %s"
+                            " OR replace(lower(COALESCE(mp.description, '')), ' ', '') LIKE %s"
+                            " OR c.name ILIKE %s OR COALESCE(sc.name, '') ILIKE %s OR pt.name ILIKE %s"
+                            " OR EXISTS (SELECT 1 FROM unnest(mp.tags) tg WHERE tg ILIKE %s)"
+                            " OR EXISTS (SELECT 1 FROM product_variants vs WHERE vs.master_product_id = mp.id"
+                            "            AND (replace(lower(vs.label), ' ', '') LIKE %s OR vs.sku ILIKE %s)))"
+                        )
+                        params.extend([like] * 9)
                 return where, params
 
             discount_expr = "(MIN(pv.mrp_inr) - MIN(sl.price_inr)) * 100.0 / NULLIF(MIN(pv.mrp_inr), 0)"
@@ -367,7 +407,9 @@ def list_products(
             cur.execute(
                 f"""
                 SELECT
-                    mp.id, mp.name, mp.slug, mp.description, mp.image_url, mp.tags, mp.is_featured,
+                    mp.id, mp.name, mp.slug, mp.description,
+                    COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, ''))) AS image_url,
+                    mp.tags, mp.is_featured,
                     b.name AS brand_name, b.slug AS brand_slug,
                     pt.name AS pet_type_name, pt.slug AS pet_type_slug,
                     c.name AS category_name, c.slug AS category_slug,
@@ -392,10 +434,91 @@ def list_products(
             )
             products = cur.fetchall()
 
+            # ---- semantic fill (hybrid search): free/open-source embeddings
+            # rank near-matches after the keyword hits. Only for the default
+            # "featured" sort so price/discount ordering stays strict; facet
+            # counts stay keyword-based. Degrades silently to keyword-only when
+            # the embedder or pgvector is unavailable.
+            kw_total = total
+            semantic_count = 0
+            if (
+                q
+                and sort == "featured"
+                and semantic_enabled()
+                and ensure_product_embedding_schema()
+            ):
+                qvec = embed_query(q)
+                if qvec:
+                    sem_ids = semantic_candidates(cur, qvec)
+                    if sem_ids:
+                        # Semantic candidates must satisfy every non-q filter
+                        # (pet, category, facets, price, stock).
+                        nw, np_ = build_where("q")
+                        cur.execute(
+                            f"""
+                            SELECT mp.id
+                            {base_from}
+                            WHERE {' AND '.join(nw)} AND mp.id = ANY(%s)
+                            GROUP BY mp.id
+                            {having_sql}
+                            """,
+                            join_params + np_ + [sem_ids] + having_params,
+                        )
+                        eligible = {r["id"] for r in cur.fetchall()}
+                        # Full keyword id set so semantic extras never duplicate
+                        # a keyword hit on another page.
+                        cur.execute(
+                            f"""
+                            SELECT mp.id
+                            {base_from}
+                            WHERE {' AND '.join(where)}
+                            GROUP BY mp.id
+                            {having_sql}
+                            """,
+                            join_params + params + having_params,
+                        )
+                        kw_ids = {r["id"] for r in cur.fetchall()}
+                        extras = [i for i in sem_ids if i in eligible and i not in kw_ids]
+                        semantic_count = len(extras)
+                        total = kw_total + semantic_count
+                        fill = extras[
+                            max(0, (page - 1) * page_size - kw_total) : max(0, page * page_size - kw_total)
+                        ]
+                        if fill:
+                            cur.execute(
+                                f"""
+                                SELECT
+                                    mp.id, mp.name, mp.slug, mp.description,
+                                    COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, ''))) AS image_url,
+                                    mp.tags, mp.is_featured,
+                                    b.name AS brand_name, b.slug AS brand_slug,
+                                    pt.name AS pet_type_name, pt.slug AS pet_type_slug,
+                                    c.name AS category_name, c.slug AS category_slug,
+                                    sc.name AS subcategory_name, sc.slug AS subcategory_slug,
+                                    MIN(sl.price_inr) AS min_price_inr,
+                                    MAX(sl.price_inr) AS max_price_inr,
+                                    MIN(pv.mrp_inr) AS min_mrp_inr,
+                                    CASE WHEN MIN(pv.mrp_inr) > 0 AND MIN(sl.price_inr) IS NOT NULL
+                                              AND MIN(sl.price_inr) < MIN(pv.mrp_inr)
+                                         THEN ROUND({discount_expr})::int ELSE 0 END AS discount_pct,
+                                    COUNT(DISTINCT sl.shop_id) AS shop_count,
+                                    COUNT(DISTINCT pv.id) AS variant_count
+                                {base_from}
+                                WHERE mp.id = ANY(%s)
+                                GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug
+                                {having_sql}
+                                ORDER BY array_position(%s::int[], mp.id)
+                                """,
+                                join_params + [fill] + having_params + [fill],
+                            )
+                            for r in cur.fetchall():
+                                r["semantic"] = True
+                                products.append(r)
+
             # ---- disjunctive facets: counts ignore their own dimension's selection ----
             pet_types = facet_query(
                 "pet_type_id", "pet_types pt", "pt.*", "pt", "pet",
-                "pt.slug = %s" if PET_TYPE_FOCUS else "", [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                "pt.slug = ANY(%s)" if PET_TYPE_FOCUS else "", [focus_slugs()] if PET_TYPE_FOCUS else [],
             )
             pet_types.sort(key=lambda r: r["display_order"])
 
@@ -501,6 +624,7 @@ def list_products(
             payload = {
                 "products": products,
                 "total": total,
+                "semantic_count": semantic_count,
                 "page": page,
                 "page_size": page_size,
                 "effective_pet": effective_pet,
@@ -550,7 +674,7 @@ def product_detail(
                 (slug,),
             )
             product = cur.fetchone()
-            if not product or (PET_TYPE_FOCUS and product["pet_type_slug"] != PET_TYPE_FOCUS):
+            if not product or (PET_TYPE_FOCUS and product["pet_type_slug"] not in focus_slugs()):
                 raise HTTPException(status_code=404, detail="Product not found")
 
             cur.execute(
@@ -625,6 +749,22 @@ def product_detail(
                 v_copy = dict(v)
                 v_copy["offers"] = offers
                 enriched_variants.append(v_copy)
+
+            if not product["image_url"]:
+                fallback_img = next(
+                    (
+                        u
+                        for u in [
+                            *(g["image_url"] for g in gallery),
+                            *(v["image_url"] for v in variants),
+                        ]
+                        if u
+                    ),
+                    None,
+                )
+                if fallback_img:
+                    product = dict(product)
+                    product["image_url"] = fallback_img
 
             payload = {"product": product, "variants": enriched_variants, "images": gallery}
             cache.set(cache_key, payload, ttl=90)
@@ -769,7 +909,7 @@ def list_services(
                     "distance_km": dist,
                     "latitude": float(s["latitude"]),
                     "longitude": float(s["longitude"]),
-                    "image_url": s.get("image_url") or "/images/service-grooming.jpg",
+                    "image_url": s.get("image_url") or "/images/services-grooming-banner.jpg",
                     "starting_price_inr": (
                         float(min(p["price_inr"] for p in packages if not p.get("price_on_request")))
                         if any(not p.get("price_on_request") for p in packages) else None
@@ -1449,8 +1589,8 @@ def get_my_pets(user: dict = Depends(get_current_user)):
 
             action_reminders.sort(key=lambda x: (x["days_until_due"] if x["days_until_due"] is not None else 9999))
             cur.execute(
-                f"SELECT * FROM pet_types {'WHERE slug = %s' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
-                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                f"SELECT * FROM pet_types {'WHERE slug = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
+                [focus_slugs()] if PET_TYPE_FOCUS else [],
             )
             pet_types = cur.fetchall()
             return {
@@ -1467,9 +1607,10 @@ def create_pet(body: PetCreate, user: dict = Depends(get_current_user)):
         with conn.cursor() as cur:
             pet_type_id = body.pet_type_id
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused:
-                    pet_type_id = focused["id"]
+                allowed = focus_pet_types(cur)
+                allowed_ids = {t["id"] for t in allowed}
+                if allowed_ids and pet_type_id not in allowed_ids:
+                    pet_type_id = allowed[0]["id"]
             cur.execute("SELECT slug, image_url FROM pet_types WHERE id = %s", (pet_type_id,))
             pt = cur.fetchone()
             img = pt["image_url"] if pt else "/images/pet-dog.jpg"

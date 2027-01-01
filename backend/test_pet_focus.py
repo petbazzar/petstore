@@ -104,10 +104,10 @@ class PetFiltersTests(unittest.TestCase):
     def test_focus_scopes_species_and_breeds(self):
         payload, cur = self.run_filters(pet_discovery, True)
         species_sql, species_params = sql_and_params(cur, "FROM pet_types")
-        self.assertIn("WHERE slug = %s", species_sql)
-        self.assertEqual(species_params[0], "dogs")
+        self.assertIn("WHERE slug = ANY(%s)", species_sql)
+        self.assertEqual(species_params[0], ["dogs"])
         breeds_sql, breeds_params = sql_and_params(cur, "FROM breeds b")
-        self.assertIn("AND pt.slug = %s", breeds_sql)
+        self.assertIn("AND pt.slug = ANY(%s)", breeds_sql)
         self.assertEqual(payload["species"], [FOCUSED])
 
     def test_unset_returns_all_species(self):
@@ -216,10 +216,10 @@ class ShopRouterFocusTests(unittest.TestCase):
         with patch.object(shop_router, "get_db", ctx), patches[0], patches[1]:
             shop_router.catalog_filters(OWNER)
         pt_sql, pt_params = sql_and_params(cur, "SELECT * FROM pet_types")
-        self.assertIn("WHERE id = %s", pt_sql)
-        self.assertEqual(pt_params[0], 1)
+        self.assertIn("WHERE id = ANY(%s)", pt_sql)
+        self.assertEqual(pt_params[0], [1])
         cat_sql, cat_params = sql_and_params(cur, "FROM categories")
-        self.assertIn("pet_type_id = %s OR pet_type_id IS NULL", cat_sql)
+        self.assertIn("pet_type_id = ANY(%s) OR pet_type_id IS NULL", cat_sql)
 
     def test_custom_request_rejects_non_focus_species(self):
         body = CustomProductSubmit(
@@ -287,10 +287,10 @@ class StorefrontFocusTests(unittest.TestCase):
              patches[0], patches[1]:
             storefront.storefront_home(lat=9.9, lng=78.1, pincode="")
         pt_sql, pt_params = sql_and_params(cur, "FROM pet_types")
-        self.assertIn("WHERE slug = %s", pt_sql)
-        self.assertEqual(pt_params[0], "dogs")
+        self.assertIn("WHERE slug = ANY(%s)", pt_sql)
+        self.assertEqual(pt_params[0], ["dogs"])
         feat_sql, _ = sql_and_params(cur, "FROM master_products mp")
-        self.assertIn("AND pt.slug = %s", feat_sql)
+        self.assertIn("AND pt.slug = ANY(%s)", feat_sql)
 
     def test_products_forces_effective_pet(self):
         ctx, conn, cur = mock_db(fetchone_value={"c": 1, "cnt": 0, "min_price": None, "max_price": None}, fetchall=[])
@@ -355,8 +355,8 @@ class MyPetsFocusTests(unittest.TestCase):
              patches[0], patches[1]:
             storefront.get_my_pets({"id": 7})
         pt_sql, pt_params = sql_and_params(cur, "FROM pet_types")
-        self.assertIn("WHERE slug = %s", pt_sql)
-        self.assertEqual(pt_params[0], "dogs")
+        self.assertIn("WHERE slug = ANY(%s)", pt_sql)
+        self.assertEqual(pt_params[0], ["dogs"])
 
 
 if __name__ == "__main__":

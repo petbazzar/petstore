@@ -8,7 +8,7 @@ from app.db import get_db
 from app.cache import cache
 from app.auth import require_role, create_access_token
 from app.config import AUTO_APPROVE_SHOP_REQUESTS, PET_TYPE_FOCUS
-from app.services.pet_focus import focus_pet_type, service_pet_types
+from app.services.pet_focus import focus_pet_type, focus_pet_types, service_pet_types
 from app.services import delivery_config as dc
 from app.services import events
 from app.services import fcm
@@ -154,15 +154,16 @@ def catalog_filters(user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
             _get_owner_shop(cur, user)
-            focused = focus_pet_type(cur)
+            focused = focus_pet_types(cur)
+            ids = [t["id"] for t in focused]
             cur.execute(
-                f"SELECT * FROM pet_types {'WHERE id = %s' if focused else ''} ORDER BY display_order",
-                [focused["id"]] if focused else [],
+                f"SELECT * FROM pet_types {'WHERE id = ANY(%s)' if focused else ''} ORDER BY display_order",
+                [ids] if focused else [],
             )
             pet_types = cur.fetchall()
             cur.execute(
-                f"SELECT * FROM categories {'WHERE pet_type_id = %s OR pet_type_id IS NULL' if focused else ''} ORDER BY display_order",
-                [focused["id"]] if focused else [],
+                f"SELECT * FROM categories {'WHERE pet_type_id = ANY(%s) OR pet_type_id IS NULL' if focused else ''} ORDER BY display_order",
+                [ids] if focused else [],
             )
             categories = cur.fetchall()
             cur.execute("SELECT * FROM brands ORDER BY name")
@@ -190,10 +191,12 @@ def search_master_catalog(
         ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
+            allowed_ids = set()
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused:
-                    pet_type_id = focused["id"]
+                allowed_ids = {t["id"] for t in focus_pet_types(cur)}
+                if allowed_ids:
+                    if pet_type_id not in allowed_ids:
+                        pet_type_id = next(iter(allowed_ids)) if len(allowed_ids) == 1 else None
             where = ["mp.is_active = TRUE", "pv.is_active = TRUE", APPROVED_FILTER]
             params: list = []
             if q:
@@ -203,6 +206,9 @@ def search_master_catalog(
             if pet_type_id:
                 where.append("mp.pet_type_id = %s")
                 params.append(pet_type_id)
+            elif allowed_ids:
+                where.append("mp.pet_type_id = ANY(%s)")
+                params.append(sorted(allowed_ids))
             if category_id:
                 where.append("mp.category_id = %s")
                 params.append(category_id)
@@ -796,15 +802,16 @@ def list_shop_custom_requests(user: dict = Depends(require_role("shop_owner", "a
                 (shop["id"],),
             )
             requests_list = cur.fetchall()
-            focused = focus_pet_type(cur)
+            focused = focus_pet_types(cur)
+            ids = [t["id"] for t in focused]
             cur.execute(
-                f"SELECT * FROM pet_types {'WHERE id = %s' if focused else ''} ORDER BY display_order",
-                [focused["id"]] if focused else [],
+                f"SELECT * FROM pet_types {'WHERE id = ANY(%s)' if focused else ''} ORDER BY display_order",
+                [ids] if focused else [],
             )
             pet_types = cur.fetchall()
             cur.execute(
-                f"SELECT * FROM categories {'WHERE pet_type_id = %s OR pet_type_id IS NULL' if focused else ''} ORDER BY display_order",
-                [focused["id"]] if focused else [],
+                f"SELECT * FROM categories {'WHERE pet_type_id = ANY(%s) OR pet_type_id IS NULL' if focused else ''} ORDER BY display_order",
+                [ids] if focused else [],
             )
             categories = cur.fetchall()
             return {"requests": requests_list, "pet_types": pet_types, "categories": categories}
@@ -829,9 +836,10 @@ def submit_custom_product(body: CustomProductSubmit, user: dict = Depends(requir
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused and body.pet_type_id != focused["id"]:
-                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {focused['name']} products are supported right now"})
+                allowed = focus_pet_types(cur)
+                if allowed and body.pet_type_id not in {t["id"] for t in allowed}:
+                    names = " or ".join(t["name"] for t in allowed)
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {names} products are supported right now"})
             cur.execute(
                 """
                 INSERT INTO custom_product_requests

@@ -77,6 +77,26 @@ class DeriveFacetsTests(unittest.TestCase):
         self.assertIn("dental", f["concern"])
         self.assertIn("joint", f["concern"])
 
+    def test_concern_hairball_cat(self):
+        f = self.derive(
+            "Whiskas Hairball Control Tuna Adult Cat Food",
+            tags=["Hairball Control"],
+            category="cat-food",
+        )
+        self.assertIn("hairball", f["concern"])
+
+    def test_special_diet_sterilised(self):
+        f = self.derive("Royal Canin Sterilised 37 Cat Food", category="cat-food")
+        self.assertIn("sterilised", f["special_diet"])
+
+    def test_special_diet_sterilised_neutered_variant(self):
+        f = self.derive("Neutered Adult Maintenance", tags=["For neutered cats"])
+        self.assertIn("sterilised", f["special_diet"])
+
+    def test_special_diet_indoor(self):
+        f = self.derive("Royal Canin Indoor 27 Cat Food", category="cat-food")
+        self.assertIn("indoor", f["special_diet"])
+
     def test_no_facets_for_generic_product(self):
         f = self.derive("Generic Rope Toy", tags=["Durable"])
         self.assertTrue(all(not v for v in f.values()))

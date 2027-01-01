@@ -55,11 +55,14 @@ _FACET_RULES = [
     ("special_diet", "vet-diet", r"vet(ernary)? diet|prescription|clinical diet"),
     ("special_diet", "high-protein", r"high[ -]?protein|protein rich|96% animal protein"),
     ("special_diet", "low-glycemic", r"low glycemic|ancestral grain"),
+    ("special_diet", "sterilised", r"sterili[sz]ed|neutered|spayed"),
+    ("special_diet", "indoor", r"\bindoor\b"),
     # Health concern / use
     ("concern", "tick-flea", r"tick|flea|parasite"),
     ("concern", "deworming", r"deworm|worm(ing|er)?s?\b|drontal"),
     ("concern", "skin-coat", r"skin|coat|itch|dermat|shedding"),
     ("concern", "digestion", r"digest|stomach|gut|diarrh|probiotic|sensitive tummy"),
+    ("concern", "hairball", r"hair\s?ball|trichobezoar"),
     ("concern", "dental", r"dental|tartar|teeth|oral care|plaque|breath"),
     ("concern", "joint", r"joint|hip|mobility|arthritis|bone|calcium"),
     ("concern", "immunity", r"immuni|multivitamin|vitamin"),
@@ -71,7 +74,7 @@ _FACET_RULES = [
 ]
 
 _CONCERN_ORDER = [
-    "tick-flea", "deworming", "skin-coat", "digestion", "dental",
+    "tick-flea", "deworming", "skin-coat", "digestion", "hairball", "dental",
     "joint", "immunity", "urinary", "ear-eye", "wound", "liver", "training",
 ]
 

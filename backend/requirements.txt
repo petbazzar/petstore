@@ -10,3 +10,4 @@ pydantic[email]==2.10.4
 python-dotenv==1.0.1
 python-multipart==0.0.20
 firebase-admin==7.8.0
+fastembed==0.10.1

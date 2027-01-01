@@ -14,6 +14,7 @@ import {
   Sparkles,
   Heart,
   Clock,
+  Package,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -256,11 +257,17 @@ export default function HomePage() {
                   className="pb-card group flex flex-col overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:border-[var(--pb-primary)]"
                 >
                   <div className="relative aspect-square overflow-hidden bg-[var(--pb-surface-low)]">
-                    <img
-                      src={prod.image_url}
-                      alt={prod.name}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+                    {prod.image_url ? (
+                      <img
+                        src={prod.image_url}
+                        alt={prod.name}
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center text-neutral-300">
+                        <Package className="h-12 w-12" />
+                      </span>
+                    )}
                     {prod.tags?.[0] && (
                       <span
                         className="absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-bold shadow-sm"
@@ -431,7 +438,7 @@ export default function HomePage() {
                   Grooming, Vets &amp; Boarding tailored to your pet
                 </h3>
                 <p className="mt-2 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                  Select your pet first (Dog, Cat, Bird, Fish, or Small Pet) to immediately see verified Madurai groomers, 24/7 vet hospitals, and boarding hostels.
+                  Select your pet first (Dog or Cat) to immediately see verified Madurai groomers, 24/7 vet hospitals, and boarding hostels.
                 </p>
                 <div className="mt-5">
                   <Link

@@ -9,10 +9,13 @@ from pydantic import BaseModel
 from app.db import get_db
 from app.auth import require_role
 from app.cache import cache
+from app.config import PET_TYPE_FOCUS
+from app.services.pet_focus import focus_slugs
 from app.services import delivery_config as dc
 from app.services import events
 from app.services.custom_requests import create_master_product_for_request
 from app.services.product_facets import derive_facets, ensure_product_facet_schema
+from app.services.product_search import refresh_product_embedding
 from app.services.variant_images import ensure_variant_image_schema
 from app.storage import PRODUCTS_BUCKET, delete_from_supabase_storage, upload_to_supabase_storage
 
@@ -170,20 +173,35 @@ async def admin_events_stream(user: dict = Depends(require_role("admin"))):
 def admin_taxonomy(user: dict = Depends(require_role("admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM pet_types ORDER BY display_order")
+            # Dogs + cats only: same PET_TYPE_FOCUS scoping as the customer and
+            # shop surfaces, so non-focus species stay unreachable in admin too.
+            slugs = focus_slugs()
+            cur.execute(
+                f"SELECT * FROM pet_types {'WHERE slug = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
+                [slugs] if PET_TYPE_FOCUS else [],
+            )
             pet_types = cur.fetchall()
             cur.execute(
-                """
+                f"""
                 SELECT c.*, pt.name AS pet_type_name
                 FROM categories c
                 LEFT JOIN pet_types pt ON pt.id = c.pet_type_id
+                {'WHERE pt.slug = ANY(%s) OR c.pet_type_id IS NULL' if PET_TYPE_FOCUS else ''}
                 ORDER BY c.display_order
-                """
+                """,
+                [slugs] if PET_TYPE_FOCUS else [],
             )
             categories = cur.fetchall()
-            cur.execute("SELECT * FROM subcategories ORDER BY name")
+            cat_ids = [c["id"] for c in categories] or [-1]
+            cur.execute(
+                f"SELECT * FROM subcategories {'WHERE category_id = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY name",
+                [cat_ids] if PET_TYPE_FOCUS else [],
+            )
             subcategories = cur.fetchall()
-            cur.execute("SELECT * FROM category_attributes ORDER BY id")
+            cur.execute(
+                f"SELECT * FROM category_attributes {'WHERE category_id = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY id",
+                [cat_ids] if PET_TYPE_FOCUS else [],
+            )
             attributes = cur.fetchall()
             cur.execute("SELECT * FROM brands ORDER BY name")
             brands = cur.fetchall()
@@ -289,6 +307,11 @@ def _product_where(
             "(COALESCE(jsonb_array_length(mp.specifications_json -> '_low_confidence'), 0) > 0"
             " OR COALESCE(mp.image_url, '') = '')"
         )
+    # Same PET_TYPE_FOCUS scoping as customer/shop surfaces — non-focus
+    # species (e.g. birds) stay in the DB but are unreachable in admin lists.
+    if PET_TYPE_FOCUS:
+        where.append("mp.pet_type_id IN (SELECT id FROM pet_types WHERE slug = ANY(%s))")
+        params.append(focus_slugs())
     return " AND ".join(where), params
 
 
@@ -409,11 +432,22 @@ def admin_product_filter_options(
             )
             status_counts = {bool(r["is_active"]): r["cnt"] for r in cur.fetchall()}
 
-            cur.execute("SELECT id, name FROM pet_types ORDER BY display_order")
+            slugs = focus_slugs()
+            cur.execute(
+                f"SELECT id, name FROM pet_types {'WHERE slug = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
+                [slugs] if PET_TYPE_FOCUS else [],
+            )
             pet_types = [{**r, "count": pet_counts.get(r["id"], 0)} for r in cur.fetchall()]
-            cur.execute("SELECT id, name, pet_type_id FROM categories ORDER BY display_order")
+            cur.execute(
+                f"SELECT id, name, pet_type_id FROM categories {'WHERE pet_type_id IN (SELECT id FROM pet_types WHERE slug = ANY(%s)) OR pet_type_id IS NULL' if PET_TYPE_FOCUS else ''} ORDER BY display_order",
+                [slugs] if PET_TYPE_FOCUS else [],
+            )
             categories = [{**r, "count": cat_counts.get(r["id"], 0)} for r in cur.fetchall()]
-            cur.execute("SELECT id, name, category_id FROM subcategories ORDER BY name")
+            cat_ids = [c["id"] for c in categories] or [-1]
+            cur.execute(
+                f"SELECT id, name, category_id FROM subcategories {'WHERE category_id = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY name",
+                [cat_ids] if PET_TYPE_FOCUS else [],
+            )
             subcategories = [{**r, "count": sub_counts.get(r["id"], 0)} for r in cur.fetchall()]
             cur.execute("SELECT id, name FROM brands ORDER BY name")
             brands = [{**r, "count": brand_counts.get(r["id"], 0)} for r in cur.fetchall()]
@@ -647,6 +681,7 @@ def update_master_product(
             if any(k in updates for k in ("name", "tags", "specifications_json", "category_id", "is_active")):
                 ensure_product_facet_schema()
                 _refresh_product_facets(cur, updated)
+                refresh_product_embedding(cur, updated["id"])
             _audit(cur, user, "master_product_updated", "master_product", product_id,
                    {"name": updated["name"], "changed": changed})
             conn.commit()
@@ -1040,6 +1075,7 @@ def create_master_product(body: CreateMasterProductRequest, user: dict = Depends
             variant = cur.fetchone()
             ensure_product_facet_schema()
             _refresh_product_facets(cur, product)
+            refresh_product_embedding(cur, product["id"])
             _audit(cur, user, "master_product_created", "master_product", product["id"],
                    {"name": body.name, "sku": variant["sku"]})
             conn.commit()
@@ -1090,9 +1126,10 @@ def admin_catalog_review(user: dict = Depends(require_role("admin"))):
                 JOIN brands b ON b.id = mp.brand_id
                 JOIN pet_types pt ON pt.id = mp.pet_type_id
                 JOIN categories c ON c.id = mp.category_id
+                {'WHERE pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY pt.display_order, c.display_order, mp.name
                 """
-            )
+            , [focus_slugs()] if PET_TYPE_FOCUS else [])
             rows = cur.fetchall()
 
     pet_types: dict = {}
@@ -1231,6 +1268,7 @@ def deactivate_master_product(product_id: int, user: dict = Depends(require_role
                 raise HTTPException(status_code=404, detail="Product not found")
             ensure_product_facet_schema()
             _refresh_product_facets(cur, product)
+            refresh_product_embedding(cur, product_id)
             _audit(cur, user, "master_product_deactivated", "master_product", product_id,
                    {"name": product["name"], "slug": product["slug"]})
             conn.commit()

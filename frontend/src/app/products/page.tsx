@@ -50,6 +50,7 @@ const CONCERN_LABELS: Record<string, string> = {
   deworming: "Deworming",
   "skin-coat": "Skin & Coat",
   digestion: "Digestion",
+  hairball: "Hairball Control",
   dental: "Dental Care",
   joint: "Joint & Bones",
   immunity: "Immunity & Vitamins",
@@ -60,10 +61,13 @@ const CONCERN_LABELS: Record<string, string> = {
   training: "Training",
 };
 
-const FACET_GROUPS: { key: string; label: string }[] = [
+// `onlyForPets` restricts a group to species where it's meaningful — breed
+// size is a dog food concept; cats, birds and small pets never facet on it.
+const FACET_GROUPS: { key: string; label: string; onlyForPets?: string[] }[] = [
   { key: "life_stage", label: "Life Stage" },
-  { key: "breed_size", label: "Breed Size" },
+  { key: "breed_size", label: "Breed Size", onlyForPets: ["dogs"] },
   { key: "special_diet", label: "Special Diet" },
+  { key: "concern", label: "Health Concern" },
 ];
 
 const FACET_VALUE_LABELS: Record<string, Record<string, string>> = {
@@ -78,11 +82,22 @@ const FACET_VALUE_LABELS: Record<string, Record<string, string>> = {
     "vet-diet": "Vet / Prescription Diet",
     "high-protein": "High Protein",
     "low-glycemic": "Low Glycemic",
+    sterilised: "Sterilised / Neutered",
+    indoor: "Indoor / Less Active",
   },
+  concern: CONCERN_LABELS,
 };
 
 const facetLabel = (group: string, value: string) =>
   FACET_VALUE_LABELS[group]?.[value] || value.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+// Filters whose options only make sense inside one species — cleared whenever
+// the pet context changes.
+const PET_SCOPED_RESET: Record<string, string> = {
+  category: "", subcategory: "", for_pet: "",
+  brand: "", tags: "", tag: "", pack_size: "",
+  life_stage: "", breed_size: "", diet: "", concern: "",
+};
 
 // Life stage derived from a saved pet profile (Shop-for-my-pet).
 function lifeStageFor(petSlug: string, ageMonths: number): string {
@@ -216,13 +231,16 @@ function ProductsContent() {
     debounceTimers.current[key] = setTimeout(() => updateParams({ [key]: value }), 350);
   };
 
+  // Switching species resets every pet-scoped filter — leftover picks like
+  // life_stage=puppy or breed_size=large make the new species' facet counts
+  // collapse to zero and the sidebar looks empty.
   const selectPet = (newPet: string) => {
-    updateParams({ pet: newPet, category: "", subcategory: "", for_pet: "" });
+    updateParams({ ...PET_SCOPED_RESET, pet: newPet });
   };
 
   const applyMyPet = (p: any) => {
     const slug = p.pet_type_slug || "";
-    const changes: Record<string, string> = { pet: slug, category: "", subcategory: "", for_pet: p.name };
+    const changes: Record<string, string> = { ...PET_SCOPED_RESET, pet: slug, for_pet: p.name };
     if (slug === "dogs" || slug === "cats") {
       const stage = lifeStageFor(slug, Number(p.age_months ?? 12));
       changes.life_stage = stage === "adult" ? "" : stage;
@@ -279,8 +297,10 @@ function ProductsContent() {
 
   const filters = latestData?.filters;
   const facetGroups = filters?.facet_groups || {};
+  const visibleFacetGroups = FACET_GROUPS.filter((g) => !g.onlyForPets || !pet || g.onlyForPets.includes(pet));
   const products = data?.products || [];
   const total = data?.total ?? products.length;
+  const semanticCount = data?.semantic_count ?? 0;
 
   // If user navigated straight to a category (e.g. ?category=dog-food), sync effective pet
   useEffect(() => {
@@ -386,8 +406,8 @@ function ProductsContent() {
         </div>
       )}
 
-      {/* Typed facet groups: life stage, breed size, special diet */}
-      {FACET_GROUPS.map(({ key, label }) => {
+      {/* Typed facet groups: life stage, breed size, special diet, concern */}
+      {visibleFacetGroups.map(({ key, label }) => {
         const options = facetGroups[key] || [];
         if (!options.length) return null;
         return (
@@ -605,7 +625,7 @@ function ProductsContent() {
             </h1>
             {(loading || total > 0) && (
               <p role="status" className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                {loading ? "Loading catalog..." : `${total} ${total === 1 ? "product" : "products"} · Prices set independently by verified Madurai shops`}
+                {loading ? "Loading catalog..." : `${total} ${total === 1 ? "product" : "products"}${semanticCount > 0 ? " · includes closest matches" : ""} · Prices set independently by verified Madurai shops`}
               </p>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -720,6 +740,29 @@ function ProductsContent() {
           )}
         </div>
 
+        {/* Shop by concern — thematic quick filters scoped to the current pet */}
+        {(facetGroups.concern || []).length > 0 && (
+          <div className="mb-4 flex items-center gap-2 overflow-x-auto pb-1">
+            <span className="shrink-0 text-[11px] font-extrabold uppercase tracking-wider" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Shop by concern
+            </span>
+            {facetGroups.concern.map((o: any) => {
+              const active = selectedFacets.concern.includes(o.value);
+              return (
+                <ActionButton
+                  key={o.value}
+                  onClick={() => toggleCsv("concern", o.value)}
+                  className="shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold transition"
+                  style={active ? { backgroundColor: "var(--pb-primary)", color: "#fff", borderColor: "var(--pb-primary)" } : { backgroundColor: "#fff", borderColor: "var(--pb-border)", color: "var(--pb-on-surface)" }}
+                >
+                  {facetLabel("concern", o.value)}
+                  <span className="opacity-60"> ({o.product_count})</span>
+                </ActionButton>
+              );
+            })}
+          </div>
+        )}
+
         {/* Active filter chips */}
         {activeFilterCount > 0 && (
           <div className="mb-5 flex flex-wrap items-center gap-2">
@@ -733,7 +776,6 @@ function ProductsContent() {
             {FACET_GROUPS.map(({ key }) =>
               selectedFacets[key].map((v) => chip(facetLabel(key, v), () => toggleCsv(key === "special_diet" ? "diet" : key, v), `${key}-${v}`))
             )}
-            {selectedFacets.concern.map((v) => chip(CONCERN_LABELS[v] || v, () => toggleCsv("concern", v), `c-${v}`))}
             {selectedPackSizes.map((b) => chip(`Pack: ${(filters?.pack_sizes || []).find((x: any) => x.band === b)?.label || b}`, () => toggleCsv("pack_size", b), `p-${b}`))}
             {(minPrice || maxPrice) && chip(`Price: ${minPrice ? `₹${minPrice}` : "₹0"} – ${maxPrice ? `₹${maxPrice}` : "Any"}`, () => { setMinPriceInput(""); setMaxPriceInput(""); updateParams({ min_price: "", max_price: "" }); }, "price")}
             {minDiscount && chip(`Discount ≥ ${minDiscount}%`, () => updateParams({ min_discount: "" }), "disc")}
@@ -749,7 +791,24 @@ function ProductsContent() {
         {/* Main 2-column layout */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <aside className="hidden lg:col-span-3 lg:block">
-            <div className="pb-card sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto p-5">{FilterPanel}</div>
+            <div className="pb-card sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto p-5">
+              <div className="mb-4 flex items-center justify-between border-b pb-3" style={{ borderColor: "var(--pb-border)" }}>
+                <h2 className="flex items-center gap-1.5 text-sm font-extrabold">
+                  <SlidersHorizontal className="h-4 w-4" /> Filters
+                  {pet && (
+                    <span className="font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                      · {(filters?.pet_types || []).find((p: any) => p.slug === pet)?.name || pet}
+                    </span>
+                  )}
+                </h2>
+                {activeFilterCount > 0 && (
+                  <ActionButton onClick={clearAllFilters} className="text-[11px] font-bold hover:underline" style={{ color: "var(--pb-secondary)" }}>
+                    Clear all
+                  </ActionButton>
+                )}
+              </div>
+              {FilterPanel}
+            </div>
           </aside>
 
           <div className="lg:col-span-9">
@@ -784,14 +843,25 @@ function ProductsContent() {
                     className="pb-card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
                   >
                     <div className="relative aspect-[4/3] overflow-hidden bg-neutral-100">
-                      <img
-                        src={p.image_url}
-                        alt={p.name}
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                      />
+                      {p.image_url ? (
+                        <img
+                          src={p.image_url}
+                          alt={p.name}
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-neutral-300">
+                          <Package className="h-10 w-10" />
+                        </span>
+                      )}
                       {p.tags?.[0] && (
                         <span className="absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-bold shadow-sm" style={{ color: "var(--pb-primary)" }}>
                           {p.tags[0]}
+                        </span>
+                      )}
+                      {p.semantic && (
+                        <span className={`absolute left-2.5 ${p.tags?.[0] ? "top-9" : "top-2.5"} rounded-full bg-neutral-800/90 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm`}>
+                          Close match
                         </span>
                       )}
                       {p.discount_pct > 0 && (

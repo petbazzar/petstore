@@ -17,6 +17,7 @@ export interface ProductSummary {
   discount_pct?: number;
   shop_count?: number;
   variant_count?: number;
+  semantic?: boolean;
 }
 
 export interface ProductOffer {
@@ -90,6 +91,7 @@ export interface ProductsResponse {
   products: ProductSummary[];
   filters?: StorefrontFilters;
   total?: number;
+  semantic_count?: number;
 }
 
 export interface HomeShop {

@@ -46,11 +46,15 @@ FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").s
 # instantly (master product/variant + listing created, breed added) instead of
 # queueing for platform-admin review. Set to "false" to restore the admin queue.
 AUTO_APPROVE_SHOP_REQUESTS = os.getenv("AUTO_APPROVE_SHOP_REQUESTS", "true").lower() == "true"
-# Single-species storefront: the product is dogs-only. Every customer-facing
-# species dimension (pet types, breeds, listings, products, service packages)
-# is scoped to this pet_types slug; other-species rows stay in the DB but are
-# unreachable. Change to another slug to refocus, or "" for all species.
-PET_TYPE_FOCUS = "dogs"
+# Species focus for the storefront: a pet_types slug scopes every
+# customer-facing species dimension to that one species; "" shows all
+# species in the catalog (dogs + cats now that both are stocked).
+PET_TYPE_FOCUS = os.getenv("PET_TYPE_FOCUS", "dogs,cats")
+# Semantic product search: local ONNX embeddings via fastembed (no API key).
+# "false"/"0"/"off" disables; MIN_SIMILARITY is a cosine floor (higher = stricter).
+SEMANTIC_SEARCH_ENABLED = os.getenv("SEMANTIC_SEARCH", "true").lower() not in ("0", "false", "off")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+SEMANTIC_MIN_SIMILARITY = float(os.getenv("SEMANTIC_MIN_SIMILARITY", "0.45"))
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(

@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, Loader2, PawPrint, Search, SlidersHorizontal, X } from "lucide-react";
+import { Check, Loader2, Package, PawPrint, Search, SlidersHorizontal, X } from "lucide-react";
 import { LocationGate } from "@/components/LocationModal";
 import { ActionButton } from "@/components/ActionControls";
 import { Chip, EmptyState, ProductCardSkeleton, RetryCard, Sheet } from "@/components/mobile/ui";
@@ -38,6 +38,29 @@ const FACET_LABELS: Record<string, string> = {
   medium: "Medium",
   large: "Large",
   giant: "Giant",
+  "grain-free": "Grain-Free",
+  "gluten-free": "Gluten-Free",
+  vegetarian: "Vegetarian",
+  hypoallergenic: "Hypoallergenic",
+  "weight-management": "Weight Management",
+  "vet-diet": "Vet / Prescription Diet",
+  "high-protein": "High Protein",
+  "low-glycemic": "Low Glycemic",
+  sterilised: "Sterilised / Neutered",
+  indoor: "Indoor / Less Active",
+  "tick-flea": "Tick & Flea",
+  deworming: "Deworming",
+  "skin-coat": "Skin & Coat",
+  digestion: "Digestion",
+  hairball: "Hairball Control",
+  dental: "Dental Care",
+  joint: "Joint & Bones",
+  immunity: "Immunity & Vitamins",
+  urinary: "Urinary & Kidney",
+  "ear-eye": "Ear & Eye",
+  wound: "Wound & First Aid",
+  liver: "Liver Care",
+  training: "Training",
 };
 
 function facetLabel(v: string) {
@@ -131,6 +154,9 @@ function ProductsInner() {
   const filterPacks = filters?.pack_sizes || [];
   const facetGroups = filters?.facet_groups || {};
   const priceRange = filters?.price_range;
+  // Breed size is a dog food concept — hide it for cats and other species.
+  const facetSections = FACET_SECTIONS.filter((s) => s.key !== "breed_size" || !pet || pet === "dogs");
+  const concernOptions: FacetOption[] = facetGroups.concern || [];
 
   const activeFilterCount =
     [subcategory, minPrice, maxPrice, minDiscount].filter(Boolean).length +
@@ -144,6 +170,16 @@ function ProductsInner() {
     setBrands([]); setTags([]); setPackSizes([]);
     setLifeStage([]); setBreedSize([]); setDiet([]); setConcern([]);
     setInStock(false); setDeliverableOnly(false); setSort("featured");
+  };
+
+  // Switching species resets every pet-scoped filter — leftover picks like
+  // life_stage=puppy or breed_size=large would collapse the new species'
+  // facet counts to zero and make the sheet look empty.
+  const selectPet = (slug: string) => {
+    setPet(slug === pet ? "" : slug);
+    setCategory(""); setSubcategory("");
+    setBrands([]); setTags([]); setPackSizes([]);
+    setLifeStage([]); setBreedSize([]); setDiet([]); setConcern([]);
   };
 
   const facetState: Record<string, [string[], React.Dispatch<React.SetStateAction<string[]>>]> = {
@@ -225,12 +261,15 @@ function ProductsInner() {
           </Chip>
           {petTypes.length > 1 && (
             <>
-              <Chip active={!pet} onClick={() => setPet("")}>All pets</Chip>
-              {petTypes.map((pt: any) => (
-                <Chip key={pt.slug || pt.name} active={pet === (pt.slug || pt.name)} onClick={() => setPet(pet === (pt.slug || pt.name) ? "" : (pt.slug || pt.name))}>
-                  {pt.name}
-                </Chip>
-              ))}
+              <Chip active={!pet} onClick={() => selectPet("")}>All pets</Chip>
+              {petTypes.map((pt: any) => {
+                const slug = pt.slug || pt.name;
+                return (
+                  <Chip key={slug} active={pet === slug} onClick={() => selectPet(slug)}>
+                    {pt.name}
+                  </Chip>
+                );
+              })}
             </>
           )}
         </div>
@@ -239,6 +278,15 @@ function ProductsInner() {
             {categories.map((c: any) => (
               <Chip key={c.slug || c.name} active={category === (c.slug || c.name)} onClick={() => { const v = c.slug || c.name; setCategory(category === v ? "" : v); setSubcategory(""); }}>
                 {c.name}
+              </Chip>
+            ))}
+          </div>
+        )}
+        {concernOptions.length > 0 && (
+          <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto px-4">
+            {concernOptions.map((o) => (
+              <Chip key={o.value} active={concern.includes(o.value)} onClick={() => setConcern((prev) => toggleIn(prev, o.value))}>
+                {facetLabel(o.value)}
               </Chip>
             ))}
           </div>
@@ -259,10 +307,21 @@ function ProductsInner() {
             {items.map((p: any) => (
               <Link key={p.slug || p.id} href={`/m/product?slug=${encodeURIComponent(p.slug)}`} className="pb-card overflow-hidden">
                 <div className="relative aspect-square w-full overflow-hidden bg-neutral-100">
-                  {p.image_url && <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />}
+                  {p.image_url ? (
+                    <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-neutral-300">
+                      <Package className="h-8 w-8" />
+                    </span>
+                  )}
                   {(p.min_mrp_inr ?? 0) > p.min_price_inr && (
                     <span className="absolute left-2 top-2 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
                       {Math.round((1 - p.min_price_inr / p.min_mrp_inr) * 100)}% OFF
+                    </span>
+                  )}
+                  {p.semantic && (
+                    <span className="absolute right-2 top-2 rounded-full bg-neutral-800/90 px-2 py-0.5 text-[10px] font-bold text-white">
+                      Close match
                     </span>
                   )}
                 </div>
@@ -366,7 +425,7 @@ function ProductsInner() {
             </div>
           )}
 
-          {FACET_SECTIONS.map(({ key, stateKey, label }) => {
+          {facetSections.map(({ key, stateKey, label }) => {
             const opts: FacetOption[] = facetGroups[key] || [];
             if (!opts.length) return null;
             const [selected, setter] = facetState[stateKey];

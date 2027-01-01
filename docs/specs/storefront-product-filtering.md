@@ -150,9 +150,15 @@ verification; Phase 2+ priorities may shift once real usage data exists.
 - **P3.1 Product ratings/reviews** — no review model exists; prerequisite
   for rating facet / sort-by-rating. Separate spec needed (who can review,
   moderation, per-product vs per-listing).
-- **P3.2 Search relevance** — replace ILIKE with `pg_trgm` +
-  synonyms (`dewormer`↔`worming`, `tick`↔`flea`), ranked results,
-  autosuggest endpoint. Separate spec.
+- **P3.2 Search relevance** — partially shipped: `q` is now tokenized
+  (per-term AND, space-insensitive ILIKE across name/brand/description/
+  category/subcategory/pet-type/tags/variant label+SKU) and blended with
+  semantic near-matches from `product_embeddings` (pgvector, bge-small via
+  fastembed — no API key; `database/migrations/015_product_embeddings.sql`,
+  rebuild via `python -m app.services.product_search`). Semantic items
+  fill in after keyword hits on the default sort only, flagged
+  `semantic: true`; `semantic_count` is returned in the payload. Still
+  open: `pg_trgm` + synonyms, autosuggest endpoint.
 
 ## 5. API contract changes
 
@@ -250,9 +256,12 @@ Implemented together, with these deviations from the phased plan:
   category slug. Canonical values: life_stage `{puppy, kitten, adult,
   senior, all-stages}`, breed_size `{small, medium, large, giant}`,
   special_diet `{grain-free, gluten-free, vegetarian, hypoallergenic,
-  weight-management, vet-diet, high-protein, low-glycemic}`, concern
-  `{tick-flea, deworming, skin-coat, digestion, dental, joint, immunity,
-  urinary, ear-eye, wound, liver, training}`.
+  weight-management, vet-diet, high-protein, low-glycemic, sterilised,
+  indoor}`, concern `{tick-flea, deworming, skin-coat, digestion, hairball,
+  dental, joint, immunity, urinary, ear-eye, wound, liver, training}`.
+  (sterilised / indoor / hairball added for cat-catalog coverage — requires a
+  `python -m app.services.product_facets` rebuild to take effect on an
+  existing `product_facets` table.)
 - **`deliverable_only`** implemented as a separate param alongside `in_stock`
   (safer than flipping `in_stock` semantics); UI shows both toggles.
 - **`sort=popular`** counts distinct orders across *all* historical
@@ -267,8 +276,8 @@ Implemented together, with these deviations from the phased plan:
   `tags` and clears `tag` on first interaction.
 - Tests: `backend/test_product_facets.py` — 16 pure-function cases, no DB.
 
-Deferred per plan: product ratings (P3.1) and `pg_trgm`/synonym search
-(P3.2).
+Deferred per plan: product ratings (P3.1); P3.2 search partially shipped
+(tokenized multi-term keyword + semantic fill; synonyms/autosuggest open).
 
 ## 10. Recommendation
 

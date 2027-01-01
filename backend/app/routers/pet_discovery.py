@@ -7,7 +7,7 @@ from app.db import get_db
 from app.auth import get_current_user, get_optional_user, require_role
 from app.cache import cache
 from app.config import AUTO_APPROVE_SHOP_REQUESTS, PET_TYPE_FOCUS
-from app.services.pet_focus import focus_pet_type
+from app.services.pet_focus import focus_pet_type, focus_pet_types, focus_slugs
 from app.services import events
 from app.storage import upload_to_supabase_storage, delete_from_supabase_storage
 
@@ -95,8 +95,8 @@ def get_pet_discovery_filters():
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT id, name, slug, image_url FROM pet_types {'WHERE slug = %s' if PET_TYPE_FOCUS else ''} ORDER BY display_order ASC",
-                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                f"SELECT id, name, slug, image_url FROM pet_types {'WHERE slug = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY display_order ASC",
+                [focus_slugs()] if PET_TYPE_FOCUS else [],
             )
             species = cur.fetchall()
             cur.execute(
@@ -106,10 +106,10 @@ def get_pet_discovery_filters():
                 FROM breeds b
                 JOIN pet_types pt ON pt.id = b.pet_type_id
                 WHERE b.is_active = TRUE
-                {'AND pt.slug = %s' if PET_TYPE_FOCUS else ''}
+                {'AND pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY pt.display_order ASC, b.name ASC
                 """,
-                [PET_TYPE_FOCUS] if PET_TYPE_FOCUS else [],
+                [focus_slugs()] if PET_TYPE_FOCUS else [],
             )
             breeds = cur.fetchall()
             cur.execute(
@@ -153,7 +153,11 @@ def discover_pets(
     Strictly returns ONLY approved/published listings and NEVER returns SOLD or ARCHIVED pets.
     """
     if PET_TYPE_FOCUS:
-        species = PET_TYPE_FOCUS
+        slugs = focus_slugs()
+        if len(slugs) == 1:
+            species = slugs[0]
+        elif species not in slugs:
+            species = None  # query then scopes to the whole focus set
     cache_key = (
         f"pet_discovery:list:{species}:{breed_id}:{gender}:{min_age}:{max_age}:"
         f"{location}:{min_price}:{max_price}:{shop_id}:{availability}:{q}:{sort}:{mode}:{limit}:{offset}"
@@ -178,6 +182,9 @@ def discover_pets(
             if species:
                 where.append("pt.slug = %s")
                 params.append(species)
+            elif PET_TYPE_FOCUS:
+                where.append("pt.slug = ANY(%s)")
+                params.append(focus_slugs())
             if breed_id:
                 where.append("pl.breed_id = %s")
                 params.append(breed_id)
@@ -287,7 +294,7 @@ def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(Non
                 not row
                 or row["approval_status"] not in ("approved", "published")
                 or row["availability_status"] == "archived"
-                or (PET_TYPE_FOCUS and row["species_slug"] != PET_TYPE_FOCUS)
+                or (PET_TYPE_FOCUS and row["species_slug"] not in focus_slugs())
             ):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
 
@@ -375,7 +382,7 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate, user: Optional[d
                 (listing_id,),
             )
             pl = cur.fetchone()
-            if not pl or pl["approval_status"] not in ("approved", "published") or (PET_TYPE_FOCUS and pl["species_slug"] != PET_TYPE_FOCUS):
+            if not pl or pl["approval_status"] not in ("approved", "published") or (PET_TYPE_FOCUS and pl["species_slug"] not in focus_slugs()):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
             if pl["availability_status"] in ("sold", "archived"):
                 raise HTTPException(status_code=400, detail="This pet is no longer available for enquiries.")
@@ -514,10 +521,10 @@ def list_my_favorite_pets(user: dict = Depends(get_current_user)):
                 JOIN pet_types pt ON pt.id = pl.pet_type_id
                 JOIN shops s ON s.id = pl.shop_id
                 WHERE pf.user_id = %s
-                {'AND pt.slug = %s' if PET_TYPE_FOCUS else ''}
+                {'AND pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY pf.created_at DESC
                 """,
-                (user["id"], PET_TYPE_FOCUS) if PET_TYPE_FOCUS else (user["id"],),
+                (user["id"], focus_slugs()) if PET_TYPE_FOCUS else (user["id"],),
             )
             rows = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
             return {"pets": rows, "favorite_ids": [r["id"] for r in rows]}
@@ -537,7 +544,7 @@ def toggle_pet_favorite(listing_id: int, user: dict = Depends(get_current_user))
                 (listing_id,),
             )
             fav_row = cur.fetchone()
-            if not fav_row or (PET_TYPE_FOCUS and fav_row["species_slug"] != PET_TYPE_FOCUS):
+            if not fav_row or (PET_TYPE_FOCUS and fav_row["species_slug"] not in focus_slugs()):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
             cur.execute(
                 "DELETE FROM pet_favorites WHERE user_id = %s AND listing_id = %s RETURNING id",
@@ -644,7 +651,7 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
             listing_seen_at = seen_row["pet_listing_seen_at"]
             breed_req_seen_at = seen_row["breed_request_seen_at"]
             cur.execute(
-                """
+                f"""
                 SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
                        pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone,
                        (SELECT COUNT(*) FROM pet_favorites pf WHERE pf.listing_id = pl.id) AS favorites_count,
@@ -654,9 +661,10 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
                 JOIN pet_types pt ON pt.id = pl.pet_type_id
                 JOIN shops s ON s.id = pl.shop_id
                 WHERE pl.shop_id = %s
+                {'AND pl.pet_type_id IN (SELECT id FROM pet_types WHERE slug = ANY(%s))' if PET_TYPE_FOCUS else ''}
                 ORDER BY pl.created_at DESC
                 """,
-                (shop["id"],),
+                (shop["id"], *([focus_slugs()] if PET_TYPE_FOCUS else [])),
             )
             listings = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=False)
 
@@ -672,28 +680,30 @@ def shop_list_pets(user: dict = Depends(require_role("shop_owner", "admin"))):
             }
 
             cur.execute(
-                """
+                f"""
                 SELECT pe.*, pl.pet_name, b.name AS breed_name
                 FROM pet_enquiries pe
                 JOIN pet_listings pl ON pl.id = pe.listing_id
                 JOIN breeds b ON b.id = pl.breed_id
                 WHERE pe.shop_id = %s
+                {'AND pl.pet_type_id IN (SELECT id FROM pet_types WHERE slug = ANY(%s))' if PET_TYPE_FOCUS else ''}
                 ORDER BY pe.created_at DESC
                 LIMIT 50
                 """,
-                (shop["id"],),
+                (shop["id"], *([focus_slugs()] if PET_TYPE_FOCUS else [])),
             )
             enquiries = cur.fetchall()
 
             cur.execute(
-                """
+                f"""
                 SELECT br.*, pt.name AS species_name
                 FROM breed_requests br
                 JOIN pet_types pt ON pt.id = br.pet_type_id
                 WHERE br.shop_id = %s
+                {'AND br.pet_type_id IN (SELECT id FROM pet_types WHERE slug = ANY(%s))' if PET_TYPE_FOCUS else ''}
                 ORDER BY br.created_at DESC
                 """,
-                (shop["id"],),
+                (shop["id"], *([focus_slugs()] if PET_TYPE_FOCUS else [])),
             )
             breed_requests = cur.fetchall()
 
@@ -730,9 +740,10 @@ def shop_create_pet(body: ShopPetListingCreate, user: dict = Depends(require_rol
             if not breed or breed["pet_type_id"] != body.pet_type_id:
                 raise HTTPException(status_code=400, detail="Selected breed is not valid for this species")
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused and body.pet_type_id != focused["id"]:
-                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {focused['name']} listings are supported right now"})
+                allowed = focus_pet_types(cur)
+                if allowed and body.pet_type_id not in {t["id"] for t in allowed}:
+                    names = " or ".join(t["name"] for t in allowed)
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {names} listings are supported right now"})
 
             slug = _slugify(f"{breed['name']}-{body.pet_name or 'pet'}")
             # Listings go live immediately — no admin approval required.
@@ -997,9 +1008,10 @@ def shop_request_breed(body: BreedRequestCreate, user: dict = Depends(require_ro
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user["id"])
             if PET_TYPE_FOCUS:
-                focused = focus_pet_type(cur)
-                if focused and body.pet_type_id != focused["id"]:
-                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {focused['name']} breeds are supported right now"})
+                allowed = focus_pet_types(cur)
+                if allowed and body.pet_type_id not in {t["id"] for t in allowed}:
+                    names = " or ".join(t["name"] for t in allowed)
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {names} breeds are supported right now"})
             # Prevent duplicate existing breed
             cur.execute("SELECT id, name FROM breeds WHERE pet_type_id = %s AND normalized_name = %s", (body.pet_type_id, norm))
             if cur.fetchone():
@@ -1101,38 +1113,41 @@ def admin_pet_discovery_overview(user: dict = Depends(require_role("admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                """
+                f"""
                 SELECT pl.*, b.name AS breed_name, pt.name AS species_name, pt.slug AS species_slug,
                        pt.image_url AS default_pet_image, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
                 FROM pet_listings pl
                 JOIN breeds b ON b.id = pl.breed_id
                 JOIN pet_types pt ON pt.id = pl.pet_type_id
                 JOIN shops s ON s.id = pl.shop_id
+                {'WHERE pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY (CASE WHEN pl.approval_status = 'pending_approval' THEN 0 ELSE 1 END), pl.created_at DESC
                 """
-            )
+            , [focus_slugs()] if PET_TYPE_FOCUS else [])
             listings = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=False)
 
             cur.execute(
-                """
+                f"""
                 SELECT b.*, pt.name AS species_name, pt.slug AS species_slug,
                        (SELECT COUNT(*) FROM pet_listings pl WHERE pl.breed_id = b.id) AS listing_count
                 FROM breeds b
                 JOIN pet_types pt ON pt.id = b.pet_type_id
+                {'WHERE pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY pt.display_order ASC, b.name ASC
                 """
-            )
+            , [focus_slugs()] if PET_TYPE_FOCUS else [])
             breeds = cur.fetchall()
 
             cur.execute(
-                """
+                f"""
                 SELECT br.*, s.name AS shop_name, pt.name AS species_name
                 FROM breed_requests br
                 JOIN shops s ON s.id = br.shop_id
                 JOIN pet_types pt ON pt.id = br.pet_type_id
+                {'WHERE pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY (CASE WHEN br.status = 'pending' THEN 0 ELSE 1 END), br.created_at DESC
                 """
-            )
+            , [focus_slugs()] if PET_TYPE_FOCUS else [])
             breed_requests = cur.fetchall()
 
             return {"listings": listings, "breeds": breeds, "breed_requests": breed_requests}
@@ -1147,6 +1162,11 @@ def admin_create_breed(body: AdminBreedCreate, user: dict = Depends(require_role
             pt = cur.fetchone()
             if not pt:
                 raise HTTPException(status_code=404, detail="Species not found")
+            if PET_TYPE_FOCUS:
+                allowed = focus_pet_types(cur)
+                if allowed and body.pet_type_id not in {t["id"] for t in allowed}:
+                    names = ", ".join(t["name"] for t in allowed)
+                    raise HTTPException(status_code=422, detail={"code": "pet_type_not_allowed", "message": f"Only {names} breeds are supported right now"})
             bslug = _slugify(f"{pt['slug']}-{body.name}")
             cur.execute(
                 """
