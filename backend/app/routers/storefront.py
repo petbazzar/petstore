@@ -48,7 +48,7 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
     """Map a request host to an approved shop site. The customer frontend's
     middleware calls this for `<sub>.<STOREFRONT_BASE_DOMAIN>` hosts; the
     shop-mode layer then scopes + brands every page to that shop."""
-    from app.services.shop_storefront import extract_subdomain, ensure_shop_storefront_schema
+    from app.services.shop_storefront import extract_subdomain, ensure_shop_storefront_schema, BRAND_COLORS
     ensure_shop_storefront_schema()
     sub = extract_subdomain(host)
     if not sub:
@@ -73,6 +73,7 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
             shop = cur.fetchone()
     if not shop:
         raise HTTPException(status_code=404, detail="Shop site not found")
+    palette = BRAND_COLORS.get(shop["brand_color"] or "") or {}
     payload = {
         "shop_id": shop["id"],
         "slug": shop["slug"],
@@ -80,6 +81,8 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
         "subdomain": shop["subdomain"],
         "brand_logo_url": shop["brand_logo_url"],
         "brand_color": shop["brand_color"],
+        "brand_primary": palette.get("primary"),
+        "brand_accent": palette.get("accent"),
         "brand_tagline": shop["brand_tagline"],
         "image_url": shop["image_url"],
         "description": shop["description"],

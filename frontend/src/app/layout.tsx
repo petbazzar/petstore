@@ -17,10 +17,16 @@ export const metadata: Metadata = {
 interface ShopSite {
   shop_id: number;
   name: string;
+  slug?: string;
   subdomain: string;
   brand_logo_url: string | null;
   brand_color: string | null;
+  brand_primary: string | null;
+  brand_accent: string | null;
   brand_tagline: string | null;
+  image_url?: string | null;
+  description?: string | null;
+  locality?: string | null;
 }
 
 // Shop branding storefronts: middleware tags <sub>.<base-domain> hosts with
@@ -59,6 +65,14 @@ export default async function RootLayout({
             {shopSite.brand_color && <meta name="uyimo-shop-color" content={shopSite.brand_color} />}
           </>
         )}
+        {/* shop-site theming: repaint the whole portal in the shop's brand color */}
+        {shopSite?.brand_primary && (
+          <style
+            dangerouslySetInnerHTML={{
+              __html: `:root{--pb-primary:${shopSite.brand_primary};--pb-primary-hover:${shopSite.brand_primary};--pb-primary-soft:${shopSite.brand_primary}1a;--pb-primary-soft-text:${shopSite.brand_primary};}`,
+            }}
+          />
+        )}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -67,7 +81,7 @@ export default async function RootLayout({
         />
       </head>
       <body style={{ fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif' }}>
-        <AppProvider>
+        <AppProvider shopSite={shopSite}>
           {children}
           <AuthModal />
           <LocationModal />

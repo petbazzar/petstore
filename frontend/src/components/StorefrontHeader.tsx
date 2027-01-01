@@ -36,6 +36,7 @@ export function StorefrontHeader() {
     openLocationModal,
     cartCount,
     setAuthModalOpen,
+    shopSite,
   } = useApp();
   const pathname = usePathname();
   const router = useRouter();
@@ -70,7 +71,9 @@ export function StorefrontHeader() {
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-1.5 sm:px-6">
           <div className="flex items-center gap-3 truncate">
             <span className="font-medium">
-              Madurai Multi-Vendor Pet Marketplace &middot; Cash on Delivery Available
+              {shopSite
+                ? `Welcome to ${shopSite.name}${shopSite.brand_tagline ? ` · ${shopSite.brand_tagline}` : ""} · Delivered by UYIMO`
+                : "Madurai Multi-Vendor Pet Marketplace · Cash on Delivery Available"}
             </span>
           </div>
         </div>
@@ -88,8 +91,37 @@ export function StorefrontHeader() {
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </ActionButton>
 
-          <Link href="/" className="flex items-center">
-            <UyimoLogo />
+          <Link href="/" className="flex items-center gap-2.5">
+            {shopSite ? (
+              <>
+                {shopSite.brand_logo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={shopSite.brand_logo_url}
+                    alt={shopSite.name}
+                    className="h-12 w-12 rounded-full border-2 object-cover"
+                    style={{ borderColor: "var(--pb-primary)" }}
+                  />
+                ) : (
+                  <span
+                    className="flex h-12 w-12 items-center justify-center rounded-full text-lg font-extrabold text-white"
+                    style={{ backgroundColor: "var(--pb-primary)" }}
+                  >
+                    {shopSite.name.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="flex flex-col leading-tight">
+                  <span className="max-w-[180px] truncate text-sm font-extrabold sm:text-base" style={{ color: "var(--pb-primary)" }}>
+                    {shopSite.name}
+                  </span>
+                  <span className="hidden text-[10px] font-medium sm:block" style={{ color: "var(--pb-on-surface-muted)" }}>
+                    Powered by UYIMO
+                  </span>
+                </span>
+              </>
+            ) : (
+              <UyimoLogo />
+            )}
           </Link>
         </div>
 

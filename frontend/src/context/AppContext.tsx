@@ -8,6 +8,23 @@ import { initPushNotifications, syncDeviceToken, removeDeviceToken } from "@/lib
 import { trackEvent } from "@/lib/analytics";
 import { DogCatchOverlay } from "@/components/mobile/DogLoader";
 
+// Resolved shop branding when the site is served on <shop>.<base-domain>
+// (middleware header → root layout → this prop). Null on the normal portal.
+export interface ShopSite {
+  shop_id: number;
+  name: string;
+  slug?: string;
+  subdomain: string;
+  brand_logo_url: string | null;
+  brand_color: string | null;
+  brand_primary: string | null;
+  brand_accent: string | null;
+  brand_tagline: string | null;
+  image_url?: string | null;
+  description?: string | null;
+  locality?: string | null;
+}
+
 export interface User {
   id: number;
   email: string;
@@ -106,11 +123,12 @@ interface AppContextValue {
   setAuthModalOpen: (open: boolean) => void;
   toast: string | null;
   showToast: (msg: string) => void;
+  shopSite: ShopSite | null;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
+export function AppProvider({ children, shopSite = null }: { children: React.ReactNode; shopSite?: ShopSite | null }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -375,6 +393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setAuthModalOpen,
         toast,
         showToast,
+        shopSite,
       }}
     >
       {children}

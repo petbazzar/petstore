@@ -25,7 +25,7 @@ import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 
 export default function HomePage() {
-  const { locality } = useApp();
+  const { locality, shopSite } = useApp();
   const router = useRouter();
 
   // Inside the Capacitor app shell, land on the mobile-native UI instead.
@@ -75,11 +75,13 @@ export default function HomePage() {
                 </div>
 
                 <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
-                  Everything your pet loves, from trusted Madurai shops.
+                  {shopSite ? `Welcome to ${shopSite.name}` : "Everything your pet loves, from trusted Madurai shops."}
                 </h1>
 
                 <p className="mt-4 max-w-xl text-sm leading-relaxed text-white/85 sm:text-base">
-                  Compare live prices, stock, and distance-based delivery across verified local pet stores—with easy Cash on Delivery, pet-first grooming &amp; vet care.
+                  {shopSite
+                    ? shopSite.brand_tagline || shopSite.description || "Your neighborhood pet shop — now online. Easy Cash on Delivery, powered by UYIMO."
+                    : "Compare live prices, stock, and distance-based delivery across verified local pet stores—with easy Cash on Delivery, pet-first grooming & vet care."}
                 </p>
 
                 <div className="mt-7 flex flex-wrap gap-3">
@@ -87,7 +89,7 @@ export default function HomePage() {
                     href="/products"
                     className="pb-btn-secondary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold shadow-lg"
                   >
-                    Shop Marketplace <ArrowRight className="h-4 w-4" />
+                    {shopSite ? `Shop ${shopSite.name}` : "Shop Marketplace"} <ArrowRight className="h-4 w-4" />
                   </Link>
                   <Link
                     href="/services"
