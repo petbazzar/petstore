@@ -12,6 +12,7 @@ import {
   Dog,
   Fish,
   MapPin,
+  Package,
   PawPrint,
   Rabbit,
   Search,
@@ -159,7 +160,13 @@ export default function MobileHome() {
             {featured.map((p: any) => (
               <Link key={p.slug || p.id} href={`/m/product?slug=${encodeURIComponent(p.slug)}`} className="pb-card w-36 shrink-0 snap-start overflow-hidden">
                 <div className="relative h-32 w-full overflow-hidden bg-neutral-100">
-                  {p.image_url && <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />}
+                  {p.image_url ? (
+                    <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-neutral-300">
+                      <Package className="h-8 w-8" />
+                    </span>
+                  )}
                 </div>
                 <div className="p-2.5">
                   <div className="line-clamp-2 min-h-8 text-xs font-bold leading-snug">{p.name}</div>

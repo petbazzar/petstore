@@ -19,6 +19,7 @@ import {
   Plus,
   Minus,
   X,
+  Package,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -112,11 +113,17 @@ export default function ProductDetailPage() {
                     aria-label="Zoom product image"
                     className="aspect-square w-full cursor-zoom-in overflow-hidden rounded-2xl bg-white"
                   >
-                    <img
-                      src={heroImage}
-                      alt={product.name}
-                      className="h-full w-full object-contain"
-                    />
+                    {heroImage ? (
+                      <img
+                        src={heroImage}
+                        alt={product.name}
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center text-neutral-300">
+                        <Package className="h-16 w-16" />
+                      </span>
+                    )}
                   </button>
                   {gallery.length > 1 && (
                     <div className="mt-3 flex gap-2 overflow-x-auto">

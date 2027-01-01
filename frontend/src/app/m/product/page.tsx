@@ -101,7 +101,7 @@ function ProductInner() {
       </button>
 
       <div className="relative aspect-square w-full overflow-hidden bg-white">
-        {heroImage && (
+        {heroImage ? (
           <button
             type="button"
             onClick={() => setZoomed(true)}
@@ -110,6 +110,10 @@ function ProductInner() {
           >
             <img src={heroImage} alt={product.name} className="h-full w-full object-contain" />
           </button>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-neutral-300">
+            <Package className="h-16 w-16" />
+          </div>
         )}
         {hasDiscount && (
           <span className="absolute left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white">

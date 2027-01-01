@@ -17,6 +17,7 @@ import {
   LocateFixed,
   Loader2,
   Pencil,
+  Package,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -395,12 +396,21 @@ export default function CartPage() {
                     <div className="divide-y" style={{ borderColor: "var(--pb-border)" }}>
                       {group.items.map((item) => (
                         <div key={item.listing_id} className="flex items-center gap-4 p-5">
-                          <img
-                            src={item.image_url}
-                            alt={item.product_name}
-                            className="h-20 w-20 shrink-0 rounded-xl object-cover border"
-                            style={{ borderColor: "var(--pb-border)" }}
-                          />
+                          {item.image_url ? (
+                            <img
+                              src={item.image_url}
+                              alt={item.product_name}
+                              className="h-20 w-20 shrink-0 rounded-xl object-cover border"
+                              style={{ borderColor: "var(--pb-border)" }}
+                            />
+                          ) : (
+                            <span
+                              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border bg-neutral-50 text-neutral-300"
+                              style={{ borderColor: "var(--pb-border)" }}
+                            >
+                              <Package className="h-7 w-7" />
+                            </span>
+                          )}
                           <div className="min-w-0 flex-1">
                             <Link href={`/products/${item.product_slug}`} className="text-sm font-bold hover:underline">
                               {item.product_name}

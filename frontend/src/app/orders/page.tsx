@@ -254,7 +254,13 @@ export default function OrdersPage() {
                     {order.items.map((it) => (
                       <div key={it.id} className="flex items-center justify-between gap-4 py-3.5">
                         <div className="flex items-center gap-3">
-                          <img src={it.image_url} alt={it.product_name} className="h-14 w-14 rounded-xl object-cover" />
+                          {it.image_url ? (
+                            <img src={it.image_url} alt={it.product_name} className="h-14 w-14 rounded-xl object-cover" />
+                          ) : (
+                            <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-neutral-100 text-neutral-300">
+                              <Package className="h-6 w-6" />
+                            </span>
+                          )}
                           <div>
                             <div className="text-sm font-bold">{it.product_name}</div>
                             <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
