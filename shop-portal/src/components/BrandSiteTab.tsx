@@ -5,14 +5,20 @@ import { apiFetch, API_BASE } from "@/lib/api";
 import { ActionButton } from "@/components/ActionControls";
 import { useApp } from "@/context/AppContext";
 import {
+  ArrowRight,
   CheckCircle2,
   Clock,
   Copy,
   Download,
   Globe,
+  Link2,
   MessageCircle,
   Pencil,
+  QrCode,
+  ShieldCheck,
+  ShoppingBag,
   Sparkles,
+  Store,
   Upload,
   X,
 } from "lucide-react";
@@ -266,8 +272,20 @@ export function BrandSiteTab() {
   }
 
   const previewHeader = (
-    <div className="mx-auto w-full max-w-xs overflow-hidden rounded-3xl border-4 shadow-xl" style={{ borderColor: "#e5e7eb" }}>
-      <div className="px-4 pb-4 pt-6 text-center" style={{ background: brand.primary }}>
+    <div className="overflow-hidden rounded-2xl border shadow-xl" style={{ borderColor: "var(--pb-border)" }}>
+      {/* mock browser chrome — makes "your own website" tangible */}
+      <div className="flex items-center gap-2 border-b bg-neutral-100 px-3 py-2" style={{ borderColor: "var(--pb-border)" }}>
+        <div className="flex shrink-0 gap-1">
+          <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
+          <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+        </div>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-neutral-600">
+          <ShieldCheck size={11} className="shrink-0 text-emerald-500" />
+          <span className="truncate">{domain}</span>
+        </div>
+      </div>
+      <div className="px-4 pb-4 pt-5 text-center" style={{ background: brand.primary }}>
         {logoPreview ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={logoPreview} alt="logo" className="mx-auto h-14 w-14 rounded-full border-2 border-white object-cover" />
@@ -299,14 +317,32 @@ export function BrandSiteTab() {
   // ---------- Wizard ----------
   if (wizard) {
     return (
-      <div className="pb-card max-w-2xl space-y-6 p-6">
+      <div className="pb-card space-y-6 p-6 lg:max-w-5xl">
         <div>
           <h2 className="text-base font-extrabold">Create your shop site</h2>
           <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-            Your own address with your logo — customers see only your products, pets and services. We review every site before it goes live.
+            Your own address with your logo — customers see only your products, pets and services. Free, and we review every site before it goes live.
           </p>
         </div>
 
+        {/* why it helps — sell the idea before the form */}
+        <div className="grid gap-2 sm:grid-cols-3">
+          {[
+            { icon: Link2, title: "Your own link", text: "happypaws.uyimo.in — easy to say, on your board, bills & bags" },
+            { icon: Store, title: "Only your shop", text: "Visitors see your products, pets & services — no other sellers" },
+            { icon: QrCode, title: "Free promo kit", text: "QR code + printable poster — orders arrive in your Orders tab as usual" },
+          ].map(({ icon: Icon, title, text }) => (
+            <div key={title} className="rounded-2xl border p-3" style={{ borderColor: "var(--pb-border)" }}>
+              <div className="flex items-center gap-1.5 text-xs font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                <Icon size={13} /> {title}
+              </div>
+              <p className="mt-1 text-[11px] leading-4" style={{ color: "var(--pb-on-surface-muted)" }}>{text}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="space-y-6">
         <div className="flex items-center gap-2 text-[11px] font-bold">
           {["Address", "Branding", "Preview"].map((s, i) => (
             <span key={s} className={`flex items-center gap-1.5 rounded-full px-3 py-1 ${i === step ? "text-white" : "border"}`}
@@ -395,7 +431,7 @@ export function BrandSiteTab() {
                 Share it on WhatsApp, print it on your bags — customers who visit see only your shop. UYIMO shows as your delivery partner.
               </p>
             </div>
-            {previewHeader}
+            <div className="lg:hidden">{previewHeader}</div>
           </div>
         )}
 
@@ -427,6 +463,18 @@ export function BrandSiteTab() {
             )}
           </div>
         </div>
+        </div>
+
+        {/* live preview beside the form — updates as they type */}
+        <div className="hidden lg:block">
+          <div className="sticky top-4 space-y-2">
+            <div className="text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
+              Live preview — updates as you type
+            </div>
+            {previewHeader}
+          </div>
+        </div>
+        </div>
       </div>
     );
   }
@@ -446,6 +494,15 @@ export function BrandSiteTab() {
           <p className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
             Submitted {storefront?.requested_at ? new Date(storefront.requested_at).toLocaleString() : "recently"}. UYIMO reviews every site before it goes live.
           </p>
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border p-3 text-[11px] font-bold" style={{ borderColor: "var(--pb-border)", color: "var(--pb-on-surface-muted)" }}>
+            <span className="flex items-center gap-1" style={{ color: "var(--pb-primary)" }}>
+              <CheckCircle2 size={12} /> Request sent
+            </span>
+            <ArrowRight size={12} />
+            <span>UYIMO reviews it</span>
+            <ArrowRight size={12} />
+            <span>Your site goes live — share away</span>
+          </div>
           <div className="flex gap-2">
             <ActionButton type="button" onClick={() => { setWizard(true); setStep(0); }}
               className="rounded-full border px-4 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
@@ -515,6 +572,23 @@ export function BrandSiteTab() {
               </p>
             </div>
           )}
+
+          {/* how to use it — turn the live link into footfall */}
+          <div>
+            <div className="text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>Ways to spread the word</div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {[
+                { icon: MessageCircle, text: "Post the link on your WhatsApp status & customer groups" },
+                { icon: QrCode, text: "Keep the QR at your billing counter — one scan opens your shop" },
+                { icon: ShoppingBag, text: "Print the poster on bags & bills so every order advertises" },
+              ].map(({ icon: Icon, text }) => (
+                <div key={text} className="flex items-start gap-2 rounded-2xl border p-3" style={{ borderColor: "var(--pb-border)" }}>
+                  <Icon size={14} className="mt-0.5 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                  <span className="text-[11px] font-semibold leading-4" style={{ color: "var(--pb-on-surface-muted)" }}>{text}</span>
+                </div>
+              ))}
+            </div>
+          </div>
 
           <div className="border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
             <button type="button" onClick={() => setEditingBrand(!editingBrand)} className="text-xs font-bold underline" style={{ color: "var(--pb-primary)" }}>
