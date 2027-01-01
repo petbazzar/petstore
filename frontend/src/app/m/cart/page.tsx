@@ -19,6 +19,7 @@ import { ActionButton, ActionForm } from "@/components/ActionControls";
 import { EmptyState } from "@/components/mobile/ui";
 import { HungryDog, DogDeliverOverlay } from "@/components/mobile/DogLoader";
 import { useCheckout } from "@/features/cart/useCheckout";
+import { CouponField } from "@/components/CouponField";
 import { formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
@@ -35,7 +36,8 @@ export default function MobileCart() {
 
   const {
     groupedByShop, serviceability, svcChecking, blockedShop, unverifiedShop,
-    groupDeliveryFee, groupEta, grandSubtotal, grandDelivery, grandTotal,
+    groupDeliveryFee, groupEta, groupDiscount, grandSubtotal, grandDelivery, grandDiscount, grandTotal,
+    coupons, applyCoupon, removeCoupon,
     submitting, error, confirmedOrders, submit,
   } = useCheckout(cart, locality);
 
@@ -168,11 +170,21 @@ export default function MobileCart() {
                 ))}
               </div>
 
+              <CouponField
+                shopId={group.shop_id}
+                applied={coupons[group.shop_id]}
+                applyCoupon={applyCoupon}
+                removeCoupon={removeCoupon}
+              />
+
               <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs" style={{ borderColor: "var(--pb-border)" }}>
                 <span className="inline-flex items-center gap-1" style={{ color: "var(--pb-on-surface-muted)" }}>
                   <Truck className="h-3.5 w-3.5" /> {groupEta(group)}
                 </span>
                 <span className="font-bold">
+                  {groupDiscount(group) > 0 && (
+                    <span className="mr-2 text-emerald-700">−{formatINR(groupDiscount(group))} off</span>
+                  )}
                   Delivery: {groupDeliveryFee(group) === 0 ? <span className="text-emerald-700">FREE</span> : formatINR(groupDeliveryFee(group))}
                 </span>
               </div>
@@ -217,7 +229,9 @@ export default function MobileCart() {
         <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t px-4 py-3" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface-card)" }}>
           <div className="mb-2 flex items-center justify-between text-sm">
             <span style={{ color: "var(--pb-on-surface-muted)" }}>
-              {cart.reduce((s, c) => s + c.quantity, 0)} items · {formatINR(grandSubtotal)} + {grandDelivery === 0 ? "free delivery" : `${formatINR(grandDelivery)} delivery`}
+              {cart.reduce((s, c) => s + c.quantity, 0)} items · {formatINR(grandSubtotal)}
+              {grandDiscount > 0 && <span className="text-emerald-700"> − {formatINR(grandDiscount)}</span>}
+              {" "}+ {grandDelivery === 0 ? "free delivery" : `${formatINR(grandDelivery)} delivery`}
             </span>
             <span className="text-lg font-extrabold">{formatINR(grandTotal)}</span>
           </div>

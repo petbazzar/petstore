@@ -6,6 +6,7 @@ convention as OTP challenge tables); restricted deployments can provision ahead
 of time from the migration files.
 """
 import threading
+from typing import Optional
 
 _lock = threading.Lock()
 _ensured = False
@@ -79,7 +80,47 @@ _CORE_DDL = [
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_change_count INT NOT NULL DEFAULT 0",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_updated_at TIMESTAMPTZ",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_change_log JSONB NOT NULL DEFAULT '[]'::jsonb",
+    # P4 "My shop" (migration 018) — ensured here so checkout-time callers get
+    # it for free; dedicated paths also call ensure_location_tables.
+    """
+    CREATE TABLE IF NOT EXISTS user_preferences (
+        user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        preferred_shop_id INT REFERENCES shops(id) ON DELETE SET NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_user_preferences_shop ON user_preferences(preferred_shop_id)",
+    # P5 shop coupons (migration 019) — ensured with checkout's ensure call.
+    """
+    CREATE TABLE IF NOT EXISTS shop_coupons (
+        id SERIAL PRIMARY KEY,
+        shop_id INT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        code VARCHAR(40) NOT NULL,
+        kind VARCHAR(10) NOT NULL CHECK (kind IN ('percent', 'flat')),
+        percent NUMERIC(5, 2),
+        value_inr NUMERIC(10, 2),
+        max_discount_inr NUMERIC(10, 2),
+        min_order_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        valid_from TIMESTAMPTZ,
+        valid_until TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (shop_id, code)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_shop_coupons_shop ON shop_coupons(shop_id)",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_inr NUMERIC(10, 2) NOT NULL DEFAULT 0",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS coupon_code VARCHAR(40)",
 ]
+
+
+def preferred_shop_id(cur, user_id: int) -> Optional[int]:
+    try:
+        cur.execute("SELECT preferred_shop_id FROM user_preferences WHERE user_id = %s", (user_id,))
+        row = cur.fetchone()
+        return row["preferred_shop_id"] if row else None
+    except Exception:
+        return None
 
 
 def _detect_postgis(conn) -> bool:

@@ -20,6 +20,8 @@ export interface Order {
   status: string;
   subtotal_inr: number;
   total_inr: number;
+  discount_inr?: number;
+  coupon_code?: string | null;
   delivery_charge_inr: number;
   distance_km?: number;
   shop_name: string;
@@ -44,6 +46,21 @@ export interface CheckoutPayload {
   lat: number;
   lng: number;
   notes?: string;
+  // Per-shop promo codes keyed by shop_id (one coupon per shop group).
+  coupons?: Record<string, string>;
+}
+
+export interface CouponPreview {
+  code: string;
+  valid: boolean;
+  reason: string | null;
+  discount_inr: number;
+}
+
+export function validateCoupon(shopId: number, code: string, subtotal: number) {
+  return apiFetch<CouponPreview>(
+    `/api/storefront/coupons/validate?shop_id=${shopId}&code=${encodeURIComponent(code)}&subtotal=${subtotal}`
+  );
 }
 
 export function getMyOrders(page: number, pageSize: number) {

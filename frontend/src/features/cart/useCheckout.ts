@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getServiceability, type Serviceability } from "@/features/storefront/api";
-import { placeOrder, type Order } from "@/features/orders/api";
+import { placeOrder, validateCoupon, type Order } from "@/features/orders/api";
 import { trackEvent } from "@/lib/analytics";
 import { peekCache, readCache, writeCache } from "@/lib/requestCache";
 import type { CartItem, Locality } from "@/context/AppContext";
@@ -20,12 +20,20 @@ export interface ShopGroup {
   delivery_charge: number;
 }
 
+export interface AppliedCoupon {
+  code: string;
+  discount_inr: number;
+}
+
 export function useCheckout(cart: CartItem[], locality: Locality | null) {
   const [serviceability, setServiceability] = useState<Record<number, Serviceability>>({});
   const [svcChecking, setSvcChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [confirmedOrders, setConfirmedOrders] = useState<Order[] | null>(null);
+  // P5: applied coupons keyed by shop_id; per-shop validation errors are
+  // returned by applyCoupon rather than thrown.
+  const [coupons, setCoupons] = useState<Record<number, AppliedCoupon>>({});
 
   const groupedByShop = useMemo<ShopGroup[]>(() => {
     const map = new Map<number, ShopGroup>();
@@ -112,9 +120,55 @@ export function useCheckout(cart: CartItem[], locality: Locality | null) {
   };
   const groupEta = (g: ShopGroup) => serviceability[g.shop_id]?.estimated_time ?? g.estimated_time;
 
+  const groupDiscount = (g: ShopGroup) => coupons[g.shop_id]?.discount_inr ?? 0;
   const grandSubtotal = groupedByShop.reduce((s, g) => s + g.subtotal, 0);
   const grandDelivery = groupedByShop.reduce((s, g) => s + groupDeliveryFee(g), 0);
-  const grandTotal = grandSubtotal + grandDelivery;
+  const grandDiscount = groupedByShop.reduce((s, g) => s + groupDiscount(g), 0);
+  const grandTotal = grandSubtotal - grandDiscount + grandDelivery;
+
+  // Validate a code against the group's live subtotal; returns an error
+  // string to display, or null when the coupon was applied.
+  const applyCoupon = async (shopId: number, code: string): Promise<string | null> => {
+    const group = groupedByShop.find((g) => g.shop_id === shopId);
+    if (!group || !code.trim()) return null;
+    try {
+      const res = await validateCoupon(shopId, code.trim(), group.subtotal);
+      if (!res.valid) {
+        setCoupons((prev) => {
+          const next = { ...prev };
+          delete next[shopId];
+          return next;
+        });
+        return res.reason || "Invalid coupon";
+      }
+      setCoupons((prev) => ({ ...prev, [shopId]: { code: res.code, discount_inr: res.discount_inr } }));
+      return null;
+    } catch {
+      return "Couldn't validate that coupon — try again";
+    }
+  };
+
+  const removeCoupon = (shopId: number) =>
+    setCoupons((prev) => {
+      const next = { ...prev };
+      delete next[shopId];
+      return next;
+    });
+
+  // Coupons can become stale when the cart total drops below min_order;
+  // drop any whose group disappeared or shrank.
+  useEffect(() => {
+    setCoupons((prev) => {
+      const stale = Object.entries(prev).filter(([sid]) => {
+        const g = groupedByShop.find((grp) => grp.shop_id === Number(sid));
+        return !g;
+      });
+      if (stale.length === 0) return prev;
+      const next = { ...prev };
+      for (const [sid] of stale) delete next[Number(sid)];
+      return next;
+    });
+  }, [groupedByShop]);
 
   const submit = async (fields: { address: string; phone: string; notes: string }) => {
     if (!locality) return false;
@@ -135,6 +189,9 @@ export function useCheckout(cart: CartItem[], locality: Locality | null) {
         lat: locality.lat,
         lng: locality.lng,
         notes: fields.notes,
+        coupons: Object.fromEntries(
+          Object.entries(coupons).map(([sid, c]) => [sid, c.code])
+        ),
       });
       setConfirmedOrders(res.orders);
       return true;
@@ -149,8 +206,9 @@ export function useCheckout(cart: CartItem[], locality: Locality | null) {
   return {
     groupedByShop, serviceability, svcChecking,
     blockedShop, unverifiedShop,
-    groupDeliveryFee, groupEta,
-    grandSubtotal, grandDelivery, grandTotal,
+    groupDeliveryFee, groupEta, groupDiscount,
+    grandSubtotal, grandDelivery, grandDiscount, grandTotal,
+    coupons, applyCoupon, removeCoupon,
     submitting, error, confirmedOrders, submit,
   };
 }

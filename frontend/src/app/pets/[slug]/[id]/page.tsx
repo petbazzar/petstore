@@ -36,7 +36,7 @@ export default function PetDetailPage() {
   const params = useParams();
   const slug = String(params?.slug || "");
   const id = String(params?.id || "");
-  const { user, showToast, locality } = useApp();
+  const { user, showToast, locality, shopSite } = useApp();
 
   const [viewerId] = useState(() => {
     if (typeof window === "undefined") return "";
@@ -47,7 +47,7 @@ export default function PetDetailPage() {
     }
     return v;
   });
-  const { data, loading, failed, error, retry } = useStorefrontRequest(id && locality ? `/api/pets/${slug}/${id}?viewer=${encodeURIComponent(viewerId)}` : null);
+  const { data, loading, failed, error, retry } = useStorefrontRequest(id && locality ? `/api/pets/${slug}/${id}?viewer=${encodeURIComponent(viewerId)}${shopSite ? `&shop_id=${shopSite.shop_id}` : ""}` : null);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
 
   const [enqName, setEnqName] = useState("");

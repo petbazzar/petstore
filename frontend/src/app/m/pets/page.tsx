@@ -21,6 +21,7 @@ import { Share } from "@capacitor/share";
 import { ActionButton, ActionForm } from "@/components/ActionControls";
 import { LocationGate } from "@/components/LocationModal";
 import { Sheet } from "@/components/mobile/ui";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 import { sendPetEnquiry, petPriceLabel, type PetListing } from "@/features/pets/api";
 import { usePetFeed } from "@/features/pets/usePetFeed";
 import { useApp } from "@/context/AppContext";
@@ -245,7 +246,7 @@ const PetSlide = React.memo(function PetSlide({
 });
 
 function PetsFeedInner() {
-  const { locality, user, setAuthModalOpen, showToast } = useApp();
+  const { locality, user, setAuthModalOpen, showToast, shopSite } = useApp();
   const params = useSearchParams();
   const savedOnly = params.get("saved") === "1";
   const deepLink = params.get("pet") ? { petId: params.get("pet")!, slug: params.get("slug") || "-" } : null;
@@ -386,10 +387,14 @@ function PetsFeedInner() {
         className="no-scrollbar h-full snap-y snap-mandatory touch-pan-y overflow-y-auto overscroll-none"
       >
         {pets.length === 0 ? (
+          shopSite && !savedOnly ? (
+            <div className="flex h-full items-center px-6"><ShopComingSoon what="pets" /></div>
+          ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-white">
             <PawPrint className="h-10 w-10 text-white/30" />
             <p className="text-sm text-white/70">{savedOnly ? "No pets in your shortlist yet." : speciesList.length > 1 ? "No pets available right now — try another species or check back soon." : "No pets available right now — check back soon."}</p>
           </div>
+          )
         ) : (
           pets.map((pet, i) => (
             <PetSlide

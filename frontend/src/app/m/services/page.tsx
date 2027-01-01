@@ -13,6 +13,7 @@ import {
 import { LocationGate } from "@/components/LocationModal";
 import { ActionButton, ActionForm } from "@/components/ActionControls";
 import { Chip, EmptyState, RetryCard, RowSkeleton, Sheet } from "@/components/mobile/ui";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 import { useServices } from "@/features/storefront/hooks";
 import { bookService, getMyBookings, type ServicePackage, type ServiceShop } from "@/features/services/api";
 import { formatINR } from "@/lib/api";
@@ -28,7 +29,7 @@ const SERVICE_TYPES = [
 ];
 
 export default function MobileServices() {
-  const { locality, user, setAuthModalOpen, showToast } = useApp();
+  const { locality, user, setAuthModalOpen, showToast, shopSite } = useApp();
   const [serviceType, setServiceType] = useState("");
   const [bookingShop, setBookingShop] = useState<ServiceShop | null>(null);
   const [bookingPkg, setBookingPkg] = useState<ServicePackage | null>(null);
@@ -45,6 +46,15 @@ export default function MobileServices() {
   const [myBookings, setMyBookings] = useState<any[]>([]);
 
   const { data, loading, failed, retry } = useServices(serviceType, locality);
+
+  // In shop mode, only offer the service types the shop actually runs.
+  const serviceTypes = shopSite?.offers
+    ? SERVICE_TYPES.filter((t) => !t.key || shopSite.offers![t.key as keyof typeof shopSite.offers])
+    : SERVICE_TYPES;
+  useEffect(() => {
+    if (!serviceTypes.some((t) => t.key === serviceType)) setServiceType("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shopSite]);
 
   useEffect(() => {
     if (user?.phone && !customerPhone) setCustomerPhone(user.phone);
@@ -116,13 +126,13 @@ export default function MobileServices() {
 
   return (
     <div className="pb-6">
-      <h1 className="px-4 pt-4 text-xl font-extrabold tracking-tight">Grooming, Vets & More</h1>
+      <h1 className="px-4 pt-4 text-xl font-extrabold tracking-tight">{shopSite ? `Services by ${shopSite.name}` : "Grooming, Vets & More"}</h1>
       <p className="mt-0.5 px-4 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-        Book verified pet services near {locality.name}
+        {shopSite ? `Book pet care directly from ${shopSite.name} near ${locality.name}` : `Book verified pet services near ${locality.name}`}
       </p>
 
       <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
-        {SERVICE_TYPES.map((t) => (
+        {serviceTypes.map((t) => (
           <Chip key={t.key} active={serviceType === t.key} onClick={() => setServiceType(t.key)}>
             {t.label}
           </Chip>
@@ -135,7 +145,10 @@ export default function MobileServices() {
         </div>
       )}
       {failed && <RetryCard onRetry={retry} />}
-      {!loading && !failed && services.length === 0 && (
+      {!loading && !failed && services.length === 0 && shopSite && !serviceType && (
+        <div className="px-4 pt-3"><ShopComingSoon what="services" /></div>
+      )}
+      {!loading && !failed && services.length === 0 && !(shopSite && !serviceType) && (
         <EmptyState icon={<Sparkles className="h-7 w-7" />} title="No services found" body="Try a different service type or location." />
       )}
 

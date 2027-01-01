@@ -37,17 +37,19 @@ import {
   Map,
   Palette,
   Globe,
+  BadgePercent,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch, formatINR } from "@/lib/api";
 import { subscribeEvents } from "@/lib/events";
 import { ShopPetDiscoveryTab } from "@/components/ShopPetDiscoveryTab";
 import { BrandSiteTab } from "@/components/BrandSiteTab";
+import { CouponsTab } from "@/components/CouponsTab";
 import { MobileLogin } from "@/components/MobileLogin";
 import { UnavailableItemDialog, type UnavailableItemTarget } from "@/components/UnavailableItemDialog";
 import { OrderMapPreview } from "@/components/OrderMapPreview";
 
-type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "brand" | "delivery";
+type ShopTab = "overview" | "catalog" | "inventory" | "orders" | "my_pets" | "services" | "custom" | "brand" | "delivery" | "offers";
 
 const PAGE_SIZES = { listings: 15, master: 20, orders: 10 } as const;
 
@@ -1242,6 +1244,7 @@ export default function ShopPortalPage() {
     { key: "services", label: "Services & Settings", icon: Sparkles, badge: svcPackages.filter((p) => p.is_active).length },
     { key: "custom", label: "Custom Requests", icon: FilePlus2, badge: dashboard?.metrics?.pending_custom_requests },
     { key: "brand", label: "My Brand", icon: Palette },
+    { key: "offers", label: "Offers & Coupons", icon: BadgePercent },
     { key: "delivery", label: "Delivery Charges (km)", icon: Truck },
   ];
 
@@ -2256,6 +2259,8 @@ export default function ShopPortalPage() {
 
             {/* CUSTOM PRODUCT REQUESTS */}
             {tab === "brand" && <BrandSiteTab />}
+
+            {tab === "offers" && <CouponsTab />}
 
             {tab === "custom" && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

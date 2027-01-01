@@ -7,6 +7,7 @@ import { Check, Loader2, Package, PawPrint, Search, SlidersHorizontal, X } from 
 import { LocationGate } from "@/components/LocationModal";
 import { ActionButton } from "@/components/ActionControls";
 import { Chip, EmptyState, ProductCardSkeleton, RetryCard, Sheet } from "@/components/mobile/ui";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 import { useProducts } from "@/features/storefront/useProducts";
 import type { FacetOption } from "@/features/storefront/api";
 import { formatINR } from "@/lib/api";
@@ -72,7 +73,7 @@ function toggleIn(arr: string[], v: string) {
 }
 
 function ProductsInner() {
-  const { locality } = useApp();
+  const { locality, shopSite } = useApp();
   const params = useSearchParams();
   const router = useRouter();
 
@@ -246,7 +247,11 @@ function ProductsInner() {
           )}
         </form>
 
-        {shopId && (
+        {shopSite ? (
+          <div className="mx-4 mt-2 flex items-center rounded-xl border px-3.5 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-primary-soft)" }}>
+            <span className="truncate">Shop: {shopSite.name}</span>
+          </div>
+        ) : shopId && (
           <div className="mx-4 mt-2 flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-primary-soft)" }}>
             <span className="truncate">Shop: {shopName || `#${shopId}`}</span>
             <button type="button" onClick={() => router.replace("/m/products")} aria-label="Clear shop filter"><X className="h-4 w-4" /></button>
@@ -299,6 +304,8 @@ function ProductsInner() {
         </div>
       ) : failed ? (
         <RetryCard onRetry={retry} />
+      ) : items.length === 0 && shopSite && !activeFilterCount && !q ? (
+        <div className="px-4 pt-3"><ShopComingSoon what="products" /></div>
       ) : items.length === 0 ? (
         <EmptyState icon={<PawPrint className="h-7 w-7" />} title="No products found" body="Try a different search or clear your filters." />
       ) : (

@@ -32,6 +32,7 @@ import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { petPriceLabel } from "@/features/pets/api";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 
 function VideoFeedCard({
   pet,
@@ -239,7 +240,7 @@ function VideoFeedCard({
 }
 
 export default function PetsDiscoveryPage() {
-  const { user, showToast, locality } = useApp();
+  const { user, showToast, locality, shopSite } = useApp();
   const [mode, setMode] = useState<"feed" | "browse" | "favorites">("feed");
   const [favIds, setFavIds] = useState<Set<number>>(new Set());
   const [muted, setMuted] = useState(true);
@@ -331,8 +332,8 @@ export default function PetsDiscoveryPage() {
   }, [hydrated, mode, sort, species, breedId, gender, minAge, maxAge, location, minPrice, maxPrice, shopId, availability, pets.length]);
 
   useEffect(() => {
-    apiFetch("/api/pets/filters").then(setFiltersMeta).catch(console.error);
-  }, []);
+    apiFetch(`/api/pets/filters${shopSite ? `?shop_id=${shopSite.shop_id}` : ""}`).then(setFiltersMeta).catch(console.error);
+  }, [shopSite]);
 
   useEffect(() => {
     if (user) {
@@ -418,7 +419,9 @@ export default function PetsDiscoveryPage() {
     if (location) params.set("location", location);
     if (minPrice) params.set("min_price", minPrice);
     if (maxPrice) params.set("max_price", maxPrice);
-    if (shopId) params.set("shop_id", shopId);
+    // Shop-mode subdomain: the feed is always pinned to that shop's listings.
+    if (shopSite) params.set("shop_id", String(shopSite.shop_id));
+    else if (shopId) params.set("shop_id", shopId);
     if (availability) params.set("availability", availability);
     return params.toString();
   };
@@ -690,20 +693,22 @@ export default function PetsDiscoveryPage() {
         </div>
       </div>
 
-      <div>
-        <label className="mb-1 block font-bold opacity-75">Verified Pet Shop</label>
-        <select
-          value={shopId}
-          onChange={(e) => setShopId(e.target.value)}
-          className="w-full rounded-xl border bg-white px-3 py-2"
-          style={{ borderColor: "var(--pb-border)" }}
-        >
-          <option value="">All Shops</option>
-          {(filtersMeta.shops || []).map((sh: any) => (
-            <option key={sh.id} value={sh.id}>{sh.name} ({sh.locality})</option>
-          ))}
-        </select>
-      </div>
+      {!shopSite && (
+        <div>
+          <label className="mb-1 block font-bold opacity-75">Verified Pet Shop</label>
+          <select
+            value={shopId}
+            onChange={(e) => setShopId(e.target.value)}
+            className="w-full rounded-xl border bg-white px-3 py-2"
+            style={{ borderColor: "var(--pb-border)" }}
+          >
+            <option value="">All Shops</option>
+            {(filtersMeta.shops || []).map((sh: any) => (
+              <option key={sh.id} value={sh.id}>{sh.name} ({sh.locality})</option>
+            ))}
+          </select>
+        </div>
+      )}
     </div>
   );
 
@@ -826,6 +831,8 @@ export default function PetsDiscoveryPage() {
               </div>
             ) : loadFailed ? (
               <StorefrontLoadError title={mode === "favorites" ? "We couldn't load your shortlist" : "We couldn't load pet listings"} onRetry={() => setAttempt((value) => value + 1)} />
+            ) : pets.length === 0 && shopSite && !hasActiveFilters && mode !== "favorites" ? (
+              <ShopComingSoon what="pets" />
             ) : pets.length === 0 ? (
               <div className="pb-card p-12 text-center">
                 <div role="status">

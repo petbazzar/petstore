@@ -20,6 +20,7 @@ import {
   Minus,
   X,
   Package,
+  HeartHandshake,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
@@ -32,15 +33,17 @@ import { useApp } from "@/context/AppContext";
 export default function ProductDetailPage() {
   const params = useParams();
   const slug = params.slug as string;
-  const { locality, cart, addToCart, updateCartQty } = useApp();
+  const { locality, cart, addToCart, updateCartQty, shopSite, user, setPreferredShop, setAuthModalOpen } = useApp();
 
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [selectedListingId, setSelectedListingId] = useState<number | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [pinnedImage, setPinnedImage] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState(false);
   const { data, loading, failed, error, retry } = useStorefrontRequest(locality
-    ? `/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}`
+    ? `/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}${shopSite ? `&shop_id=${shopSite.shop_id}` : ""}`
     : null);
-  useEffect(() => { setSelectedVariantIdx(0); setPinnedImage(null); }, [data]);
+  useEffect(() => { setSelectedVariantIdx(0); setSelectedListingId(null); setSwitcherOpen(false); setPinnedImage(null); }, [data]);
   useEffect(() => {
     if (!zoomed) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoomed(false); };
@@ -52,6 +55,7 @@ export default function ProductDetailPage() {
   const variants = data?.variants || [];
   const activeVariant = variants[selectedVariantIdx];
   const offers = activeVariant?.offers || [];
+  const activeOffer = offers.find((o: any) => o.listing_id === selectedListingId) || offers[0];
   const heroImage = pinnedImage || activeVariant?.image_url || product?.image_url;
   const gallery: string[] = product
     ? Array.from(new Set(
@@ -237,7 +241,7 @@ export default function ProductDetailPage() {
                       {variants.map((v: any, idx: number) => (
                         <ActionButton
                           key={v.id}
-                          onClick={() => { setSelectedVariantIdx(idx); setPinnedImage(null); }}
+                          onClick={() => { setSelectedVariantIdx(idx); setSelectedListingId(null); setSwitcherOpen(false); setPinnedImage(null); }}
                           className={`rounded-xl border px-4 py-2.5 text-left transition ${
                             idx === selectedVariantIdx
                               ? "border-2 font-bold shadow-sm"
@@ -268,19 +272,34 @@ export default function ProductDetailPage() {
                   </div>}
                 </div>
 
-                {/* Multi-Shop Offer Comparison */}
+                {/* Fulfillment — one shop at a time, never a price leaderboard */}
                 {offers.length === 0 ? (
                   <div role="status" className="pb-card p-6">
-                    <p className="font-extrabold">No shop offers available</p>
-                    <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                      {variants.length > 1 ? "Try another pack size or check back later." : "Check back later or browse the catalog for other products."}
-                    </p>
+                    {shopSite ? (
+                      <>
+                        <p className="font-extrabold">Not stocked by {shopSite.name} yet</p>
+                        <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {shopSite.phone ? (
+                            <>Call <a href={`tel:${shopSite.phone}`} className="font-bold underline">{shopSite.phone}</a> to ask them to add it, or check back soon.</>
+                          ) : (
+                            "Check back soon — this shop is still stocking its shelves."
+                          )}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="font-extrabold">No shop offers available</p>
+                        <p className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {variants.length > 1 ? "Try another pack size or check back later." : "Check back later or browse the catalog for other products."}
+                        </p>
+                      </>
+                    )}
                   </div>
                 ) : <div className="pb-card p-6">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-extrabold">
-                        Compare Madurai Shop Offers ({offers.length})
+                        {shopSite ? `Sold by ${shopSite.name}` : "Fulfilled by a local shop"}
                       </h2>
                       <p className="mt-0.5 flex items-center gap-1.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                         <MapPin className="h-3.5 w-3.5" style={{ color: "var(--pb-secondary)" }} />
@@ -294,21 +313,17 @@ export default function ProductDetailPage() {
                   </div>
 
                   <div className="space-y-3.5">
-                    {offers.map((offer: any, idx: number) => {
+                    {[activeOffer].map((offer: any) => {
                       const canDeliver = offer.delivery.can_deliver;
                       const inStock = offer.stock_qty > 0;
-                      const isBest = idx === 0 && canDeliver && inStock;
 
                       return (
                         <div
                           key={offer.listing_id}
-                          className={`rounded-2xl border p-4 transition ${
+                          className={`rounded-2xl border-2 p-4 transition ${
                             !canDeliver ? "bg-neutral-50 opacity-80" : "bg-white"
                           }`}
-                          style={{
-                            borderColor: isBest ? "var(--pb-primary)" : "var(--pb-border)",
-                            borderWidth: isBest ? 2 : 1,
-                          }}
+                          style={{ borderColor: "var(--pb-primary)" }}
                         >
                           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                             <div className="space-y-1.5">
@@ -317,22 +332,32 @@ export default function ProductDetailPage() {
                                   <Store className="h-4 w-4" style={{ color: "var(--pb-primary)" }} />
                                   {offer.shop_name}
                                 </span>
-                                {isBest && (
-                                  <span
-                                    className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white"
-                                    style={{ backgroundColor: "var(--pb-primary)" }}
-                                  >
-                                    Best Offer
-                                  </span>
-                                )}
                                 <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-amber-600">
                                   <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                                   {offer.rating}
                                 </span>
                               </div>
 
-                              <div className="text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
-                                {offer.locality}, Madurai &middot; <strong>{offer.distance_km} km</strong> from your location
+                              <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                <span>{offer.locality}, Madurai &middot; <strong>{offer.distance_km} km</strong> from your location</span>
+                                {!shopSite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!user) { setAuthModalOpen(true); return; }
+                                      void setPreferredShop(user.preferred_shop_id === offer.shop_id ? null : offer.shop_id);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold transition"
+                                    style={
+                                      user?.preferred_shop_id === offer.shop_id
+                                        ? { backgroundColor: "var(--pb-primary)", color: "#fff" }
+                                        : { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                                    }
+                                  >
+                                    <HeartHandshake className="h-3 w-3" />
+                                    {user?.preferred_shop_id === offer.shop_id ? "Your shop" : "Set as my shop"}
+                                  </button>
+                                )}
                               </div>
 
                               {/* Stock & Delivery Status Pills */}
@@ -454,9 +479,7 @@ export default function ProductDetailPage() {
                                         max_stock: offer.stock_qty,
                                       })
                                     }
-                                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition ${
-                                      isBest ? "pb-btn-primary" : "pb-btn-secondary"
-                                    }`}
+                                    className="pb-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition"
                                   >
                                     <ShoppingBag className="h-4 w-4" />
                                     Add to Cart
@@ -469,6 +492,63 @@ export default function ProductDetailPage() {
                       );
                     })}
                   </div>
+
+                  {/* P1/P2: other shops exist but aren't price-ranked — the
+                      switcher shows distance, ETA, stock and the landed total
+                      (item + delivery), never a "best offer" race. */}
+                  {!shopSite && offers.length > 1 && (
+                    <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--pb-border)" }}>
+                      <button
+                        type="button"
+                        onClick={() => setSwitcherOpen((v) => !v)}
+                        className="flex w-full items-center justify-between text-sm font-bold"
+                        style={{ color: "var(--pb-primary)" }}
+                      >
+                        <span>Also sold by {offers.length - 1} other {offers.length - 1 === 1 ? "shop" : "shops"}</span>
+                        <ChevronRight className={`h-4 w-4 transition-transform ${switcherOpen ? "rotate-90" : ""}`} />
+                      </button>
+                      {switcherOpen && (
+                        <div className="mt-3 space-y-2.5">
+                          {offers.filter((o: any) => o.listing_id !== activeOffer?.listing_id).map((o: any) => {
+                            const canDeliver = o.delivery?.can_deliver;
+                            const inStock = o.stock_qty > 0;
+                            const landed = Number(o.price_inr) + Number(o.delivery?.delivery_charge_inr || 0);
+                            return (
+                              <button
+                                key={o.listing_id}
+                                type="button"
+                                onClick={() => { setSelectedListingId(o.listing_id); setSwitcherOpen(false); }}
+                                className="flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition hover:border-[var(--pb-primary)]"
+                                style={{ borderColor: "var(--pb-border)", opacity: canDeliver && inStock ? 1 : 0.6 }}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 text-sm font-extrabold">
+                                    <Store className="h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                                    <span className="truncate">{o.shop_name}</span>
+                                    {(o.rating ?? 0) > 0 && (
+                                      <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-amber-600">
+                                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />{o.rating}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                                    <span className="inline-flex items-center gap-0.5"><MapPin className="h-3 w-3" />{o.locality} · {o.distance_km} km</span>
+                                    {o.delivery?.estimated_time && <span className="inline-flex items-center gap-0.5"><Truck className="h-3 w-3" />{o.delivery.estimated_time}</span>}
+                                    {!inStock && <span className="font-bold text-red-600">Out of stock</span>}
+                                    {inStock && !canDeliver && <span className="font-bold text-red-600">Can't deliver to you</span>}
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <div className="text-sm font-extrabold">{formatINR(landed)}</div>
+                                  <div className="text-[10px]" style={{ color: "var(--pb-on-surface-muted)" }}>item + delivery</div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>}
               </div>
             </div>

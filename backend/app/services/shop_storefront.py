@@ -32,6 +32,32 @@ BRAND_COLORS = {
     "cyan":    {"primary": "#0e7490", "accent": "#22d3ee"},
 }
 
+HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-f]{3}|[0-9a-f]{6})$")
+
+
+def normalize_hex_color(value: Optional[str]) -> Optional[str]:
+    """'#RGB'/'#RRGGBB' → lowercase '#rrggbb'; ''/None → None; else ValueError."""
+    if value is None:
+        return None
+    v = value.strip().lower()
+    if not v:
+        return None
+    if not HEX_COLOR_RE.match(v):
+        raise ValueError("Use a hex color like #0f766e")
+    if len(v) == 4:
+        v = "#" + "".join(c * 2 for c in v[1:])
+    return v
+
+
+def resolve_brand(shop: dict) -> dict:
+    """Effective site colors — custom hexes win over the preset palette."""
+    preset = BRAND_COLORS.get(shop.get("brand_color") or "") or {}
+    return {
+        "primary": shop.get("brand_primary") or preset.get("primary"),
+        "secondary": shop.get("brand_secondary") or preset.get("accent"),
+    }
+
+
 _schema_ready = False
 
 
@@ -52,6 +78,8 @@ def ensure_shop_storefront_schema() -> None:
                     ADD COLUMN IF NOT EXISTS subdomain_admin_notes TEXT,
                     ADD COLUMN IF NOT EXISTS brand_logo_url TEXT,
                     ADD COLUMN IF NOT EXISTS brand_color VARCHAR(20),
+                    ADD COLUMN IF NOT EXISTS brand_primary VARCHAR(7),
+                    ADD COLUMN IF NOT EXISTS brand_secondary VARCHAR(7),
                     ADD COLUMN IF NOT EXISTS brand_tagline VARCHAR(120)
                 """
             )
@@ -114,5 +142,7 @@ def storefront_payload(shop: dict, base_domain: Optional[str] = None) -> dict:
         "admin_notes": shop.get("subdomain_admin_notes"),
         "brand_logo_url": shop.get("brand_logo_url"),
         "brand_color": shop.get("brand_color"),
+        "brand_primary": shop.get("brand_primary"),
+        "brand_secondary": shop.get("brand_secondary"),
         "brand_tagline": shop.get("brand_tagline"),
     }

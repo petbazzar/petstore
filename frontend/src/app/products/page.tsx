@@ -27,6 +27,7 @@ import { Pager } from "@/components/Pager";
 import { formatINR } from "@/lib/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 
 const PAGE_SIZE = 24;
 
@@ -116,7 +117,7 @@ function breedSizeFor(weightKg: number): string {
 function ProductsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user, locality } = useApp();
+  const { user, locality, shopSite } = useApp();
 
   // ---- URL is the single source of truth for every filter ----
   // `router.replace` resolves asynchronously, so committed `searchParams` lag
@@ -286,7 +287,9 @@ function ProductsContent() {
   }
   const qParam = get("q");
   if (qParam) qs.set("q", qParam);
-  if (shopId) qs.set("shop_id", shopId);
+  // Shop-mode subdomain always pins to that shop, regardless of URL params.
+  const effShopId = shopSite ? String(shopSite.shop_id) : shopId;
+  if (effShopId) qs.set("shop_id", effShopId);
   qs.set("sort", sort);
   qs.set("page", String(page));
   qs.set("page_size", String(PAGE_SIZE));
@@ -321,7 +324,7 @@ function ProductsContent() {
     (inStockOnly ? 1 : 0) +
     (deliverableOnly ? 1 : 0) +
     (qParam ? 1 : 0) +
-    (shopId ? 1 : 0);
+    (shopSite ? 0 : shopId ? 1 : 0);
 
   const brands = filters?.brands || [];
   const visibleBrands = brands.filter((b: any) =>
@@ -625,11 +628,21 @@ function ProductsContent() {
             </h1>
             {(loading || total > 0) && (
               <p role="status" className="mt-1 text-sm" style={{ color: "var(--pb-on-surface-muted)" }}>
-                {loading ? "Loading catalog..." : `${total} ${total === 1 ? "product" : "products"}${semanticCount > 0 ? " · includes closest matches" : ""} · Prices set independently by verified Madurai shops`}
+                {loading ? "Loading catalog..." : shopSite
+                  ? `${total} ${total === 1 ? "product" : "products"}`
+                  : `${total} ${total === 1 ? "product" : "products"}${semanticCount > 0 ? " · includes closest matches" : ""} · Prices set independently by verified Madurai shops`}
               </p>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {shopId && (
+              {shopSite ? (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold"
+                  style={{ borderColor: "var(--pb-primary)", color: "var(--pb-primary)" }}
+                >
+                  <Store className="h-3 w-3" />
+                  Sold by {shopSite.name}
+                </span>
+              ) : shopId && (
                 <ActionButton
                   onClick={() => updateParams({ shop_id: "", shop: "" })}
                   className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold hover:bg-neutral-50"
@@ -820,6 +833,8 @@ function ProductsContent() {
               </div>
             ) : failed ? (
               <StorefrontLoadError title="We couldn't load products" onRetry={retry} />
+            ) : products.length === 0 && shopSite && !activeFilterCount ? (
+              <ShopComingSoon what="products" />
             ) : products.length === 0 ? (
               <div className="pb-card p-12 text-center">
                 <div role="status">

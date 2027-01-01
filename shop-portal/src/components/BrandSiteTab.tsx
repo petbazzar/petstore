@@ -33,6 +33,8 @@ interface Storefront {
   admin_notes: string | null;
   brand_logo_url: string | null;
   brand_color: string | null;
+  brand_primary: string | null;
+  brand_secondary: string | null;
   brand_tagline: string | null;
 }
 
@@ -59,6 +61,8 @@ export function BrandSiteTab() {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [color, setColor] = useState("teal");
+  const [customPrimary, setCustomPrimary] = useState("");
+  const [customSecondary, setCustomSecondary] = useState("");
   const [tagline, setTagline] = useState("");
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [editingBrand, setEditingBrand] = useState(false);
@@ -73,6 +77,8 @@ export function BrandSiteTab() {
       setStorefront(res.storefront);
       setColors(res.brand_colors || {});
       setColor(res.storefront.brand_color && res.brand_colors?.[res.storefront.brand_color] ? res.storefront.brand_color : "teal");
+      setCustomPrimary(res.storefront.brand_primary || "");
+      setCustomSecondary(res.storefront.brand_secondary || "");
       setTagline(res.storefront.brand_tagline || "");
       setSub(res.storefront.subdomain || "");
       setLogoPreview(res.storefront.brand_logo_url);
@@ -144,7 +150,7 @@ export function BrandSiteTab() {
 
   const submitWizard = async () => {
     await uploadLogo();
-    const body: Record<string, string> = { brand_color: color, brand_tagline: tagline };
+    const body: Record<string, string> = { brand_color: color, brand_tagline: tagline, brand_primary: customPrimary, brand_secondary: customSecondary };
     if (sub.trim() && sub.trim().toLowerCase() !== storefront?.subdomain) body.subdomain = sub.trim();
     await apiFetch("/api/shop/storefront", { method: "PATCH", body: JSON.stringify(body) });
     showToast("Shop site sent for admin approval — we'll review it shortly.");
@@ -157,7 +163,7 @@ export function BrandSiteTab() {
     await uploadLogo();
     await apiFetch("/api/shop/storefront", {
       method: "PATCH",
-      body: JSON.stringify({ brand_color: color, brand_tagline: tagline }),
+      body: JSON.stringify({ brand_color: color, brand_tagline: tagline, brand_primary: customPrimary, brand_secondary: customSecondary }),
     });
     showToast("Branding updated");
     setEditingBrand(false);
@@ -259,7 +265,11 @@ export function BrandSiteTab() {
     a.click();
   };
 
-  const brand = colors[color] || { primary: "#0f766e", accent: "#14b8a6" };
+  const preset = colors[color] || { primary: "#0f766e", accent: "#14b8a6" };
+  // Custom hexes win over the selected swatch — same rule as the backend.
+  const brand = customPrimary
+    ? { primary: customPrimary, accent: customSecondary || customPrimary }
+    : preset;
   const canNext = step === 0 ? Boolean(check?.available) : true;
   const domain = sub.trim() ? `${sub.trim().toLowerCase()}.uyimo.in` : `yourname.uyimo.in`;
 
@@ -311,6 +321,47 @@ export function BrandSiteTab() {
       <div className="bg-neutral-50 px-4 py-2 text-center text-[10px] font-semibold text-neutral-500">
         Powered by UYIMO
       </div>
+    </div>
+  );
+
+  const customColorRow = (
+    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border p-3" style={{ borderColor: "var(--pb-border)" }}>
+      <span className="text-[11px] font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>Or your own:</span>
+      {[
+        { label: "Primary", val: customPrimary, set: setCustomPrimary, fb: preset.primary },
+        { label: "Secondary", val: customSecondary, set: setCustomSecondary, fb: preset.accent },
+      ].map(({ label, val, set, fb }) => (
+        <label key={label} className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
+          <input
+            type="color"
+            value={val || fb}
+            onChange={(e) => set(e.target.value)}
+            className="h-8 w-10 shrink-0 cursor-pointer rounded-lg border bg-white p-0.5"
+            style={{ borderColor: "var(--pb-border)" }}
+          />
+          <span className="flex flex-col gap-0.5">
+            {label}
+            <input
+              type="text"
+              value={val}
+              placeholder={fb}
+              onChange={(e) => set(e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`)}
+              className="w-20 rounded border px-1.5 py-0.5 font-mono text-[10px] outline-none"
+              style={{ borderColor: "var(--pb-border)" }}
+            />
+          </span>
+        </label>
+      ))}
+      {customPrimary && (
+        <button
+          type="button"
+          onClick={() => { setCustomPrimary(""); setCustomSecondary(""); }}
+          className="text-[11px] font-bold underline"
+          style={{ color: "var(--pb-primary)" }}
+        >
+          Use preset colors
+        </button>
+      )}
     </div>
   );
 
@@ -426,6 +477,7 @@ export function BrandSiteTab() {
                   />
                 ))}
               </div>
+              {customColorRow}
             </div>
             <div>
               <label className="text-xs font-bold">Tagline (optional)</label>
@@ -642,6 +694,7 @@ export function BrandSiteTab() {
                       style={{ background: c.primary }} />
                   ))}
                 </div>
+                {customColorRow}
                 <input value={tagline} onChange={(e) => setTagline(e.target.value.slice(0, 120))} placeholder="Tagline" className="w-full rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
                 <div className="flex gap-2">
                   <ActionButton type="button" onClick={saveBranding} className="rounded-full px-4 py-2 text-xs font-bold text-white" style={{ background: "var(--pb-primary)" }}>

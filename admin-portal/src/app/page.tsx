@@ -692,12 +692,19 @@ export default function AdminPortalPage() {
                                   // eslint-disable-next-line @next/next/no-img-element
                                   <img src={s.brand_logo_url} alt="logo" className="h-8 w-8 rounded-full border object-cover" />
                                 )}
-                                {s.brand_color && (
-                                  <span
-                                    className="inline-block h-4 w-4 rounded-full border"
-                                    title={s.brand_color}
-                                    style={{ backgroundColor: sfData.brand_colors?.[s.brand_color]?.primary || "transparent" }}
-                                  />
+                                {(s.brand_color || s.brand_primary) && (
+                                  <span className="inline-flex -space-x-1">
+                                    <span
+                                      className="inline-block h-4 w-4 rounded-full border"
+                                      title={s.brand_primary || s.brand_color}
+                                      style={{ backgroundColor: s.brand_primary || sfData.brand_colors?.[s.brand_color]?.primary || "transparent" }}
+                                    />
+                                    <span
+                                      className="inline-block h-4 w-4 rounded-full border"
+                                      title={s.brand_secondary || s.brand_color}
+                                      style={{ backgroundColor: s.brand_secondary || sfData.brand_colors?.[s.brand_color]?.accent || "transparent" }}
+                                    />
+                                  </span>
                                 )}
                                 {s.brand_tagline && <span className="italic">“{s.brand_tagline}”</span>}
                               </div>

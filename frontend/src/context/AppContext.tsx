@@ -18,11 +18,23 @@ export interface ShopSite {
   brand_logo_url: string | null;
   brand_color: string | null;
   brand_primary: string | null;
+  brand_secondary?: string | null;
   brand_accent: string | null;
   brand_tagline: string | null;
   image_url?: string | null;
   description?: string | null;
   locality?: string | null;
+  address?: string | null;
+  phone?: string | null;
+  rating?: number | null;
+  offers?: {
+    products: boolean;
+    grooming: boolean;
+    hostel: boolean;
+    vet: boolean;
+    training: boolean;
+    mating: boolean;
+  } | null;
 }
 
 export interface User {
@@ -36,6 +48,7 @@ export interface User {
   default_pincode?: string;
   default_lat?: number;
   default_lng?: number;
+  preferred_shop_id?: number | null;
 }
 
 export interface OtpChallenge {
@@ -124,6 +137,7 @@ interface AppContextValue {
   toast: string | null;
   showToast: (msg: string) => void;
   shopSite: ShopSite | null;
+  setPreferredShop: (shopId: number | null) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -364,6 +378,18 @@ export function AppProvider({ children, shopSite = null }: { children: React.Rea
 
   const clearCart = () => setCart([]);
 
+  // P4 "My shop" — persist the customer's preferred neighborhood shop; the
+  // storefront ranks it first whenever it can fulfill.
+  const setPreferredShop = async (shopId: number | null) => {
+    const res = await apiFetch<{ preferred_shop_id: number | null }>("/api/auth/me/preferred-shop", {
+      method: "PUT",
+      body: JSON.stringify({ shop_id: shopId }),
+      token,
+    });
+    setUser((u) => (u ? { ...u, preferred_shop_id: res.preferred_shop_id } : u));
+    showToast(shopId ? "Saved as your shop — it's now your default" : "Removed your preferred shop");
+  };
+
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
   return (
@@ -394,6 +420,7 @@ export function AppProvider({ children, shopSite = null }: { children: React.Rea
         toast,
         showToast,
         shopSite,
+        setPreferredShop,
       }}
     >
       {children}

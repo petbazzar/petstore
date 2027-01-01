@@ -22,6 +22,7 @@ import {
   Loader2,
   PlayCircle,
   Map,
+  Store,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { UyimoLogo } from "@/components/Logo";
@@ -52,14 +53,25 @@ export function StorefrontHeader() {
     }
   };
 
+  // On a shop subdomain, hide catalog sections the shop doesn't offer —
+  // their site shows only their own world.
+  const offers = shopSite?.offers;
+  const servicesOffered = !shopSite || Boolean(offers && (offers.grooming || offers.hostel || offers.vet || offers.training || offers.mating));
+  const productsOffered = !shopSite || (offers?.products ?? true);
   const navItems = [
     { href: "/", label: "Home" },
     { href: "/products", label: "Shop All" },
+    { href: "/shops", label: "Shops", icon: Store },
     { href: "/pets", label: "Pet World", icon: PlayCircle },
     { href: "/services", label: "Services", icon: Sparkles },
     { href: "/my-pets", label: "My Pets", icon: Heart },
     { href: "/orders", label: "Orders", icon: Package },
-  ];
+  ].filter((item) => {
+    if (item.href === "/shops") return !shopSite; // marketplace-only browse target
+    if (item.href === "/products") return productsOffered;
+    if (item.href === "/services") return servicesOffered;
+    return true;
+  });
 
   return (
     <header className="sticky top-0 z-30 border-b bg-white/95 backdrop-blur-md" style={{ borderColor: "var(--pb-border)" }}>
@@ -72,7 +84,7 @@ export function StorefrontHeader() {
           <div className="flex items-center gap-3 truncate">
             <span className="font-medium">
               {shopSite
-                ? `Welcome to ${shopSite.name}${shopSite.brand_tagline ? ` · ${shopSite.brand_tagline}` : ""} · Delivered by UYIMO`
+                ? `Welcome to ${shopSite.name}${shopSite.brand_tagline ? ` · ${shopSite.brand_tagline}` : ""}`
                 : "Madurai Multi-Vendor Pet Marketplace · Cash on Delivery Available"}
             </span>
           </div>

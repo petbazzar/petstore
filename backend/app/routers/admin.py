@@ -1477,7 +1477,7 @@ def admin_storefront_requests(user: dict = Depends(require_role("admin"))):
                 """
                 SELECT id, name, slug, phone, locality, subdomain, subdomain_status,
                        subdomain_requested_at, subdomain_reviewed_at, subdomain_admin_notes,
-                       brand_logo_url, brand_color, brand_tagline
+                       brand_logo_url, brand_color, brand_primary, brand_secondary, brand_tagline
                 FROM shops
                 WHERE subdomain_status IN ('pending','approved','rejected')
                 ORDER BY (subdomain_status = 'pending') DESC, subdomain_requested_at DESC

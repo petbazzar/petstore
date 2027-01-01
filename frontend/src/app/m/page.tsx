@@ -23,14 +23,16 @@ import {
 } from "lucide-react";
 import { LocationGate } from "@/components/LocationModal";
 import { RetryCard, Skeleton } from "@/components/mobile/ui";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 import { useHome } from "@/features/storefront/hooks";
+import { useProducts } from "@/features/storefront/useProducts";
 import { formatINR } from "@/lib/api";
-import { useApp } from "@/context/AppContext";
+import { useApp, type Locality } from "@/context/AppContext";
 
 const PET_ICONS: Record<string, any> = { dog: Dog, cat: Cat, bird: Twitter, fish: Fish, rabbit: Rabbit };
 
 export default function MobileHome() {
-  const { locality, openLocationModal, user, setAuthModalOpen } = useApp();
+  const { locality, openLocationModal, user, setAuthModalOpen, shopSite } = useApp();
   const router = useRouter();
   const [q, setQ] = useState("");
   const { data, loading, failed, retry } = useHome(locality);
@@ -84,10 +86,10 @@ export default function MobileHome() {
       <div className="mx-4 mt-3 overflow-hidden rounded-3xl text-white shadow-lg" style={{ backgroundColor: "var(--pb-primary)" }}>
         <div className="relative p-5">
           <div className="text-[11px] font-bold uppercase tracking-widest opacity-80">
-            Hi {user?.full_name?.split(" ")[0] || "there"} 👋
+            {shopSite ? shopSite.name : `Hi ${user?.full_name?.split(" ")[0] || "there"} 👋`}
           </div>
           <h1 className="mt-1 text-2xl font-extrabold leading-tight">
-            Everything for your pet,<br />delivered in hours
+            {shopSite ? (shopSite.brand_tagline || "Everything for your pet, delivered in hours") : <>Everything for your pet,<br />delivered in hours</>}
           </h1>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold">
             <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1"><Banknote className="h-3 w-3" /> Cash on Delivery</span>
@@ -103,7 +105,7 @@ export default function MobileHome() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search food, treats, toys…"
+          placeholder={shopSite ? `Search ${shopSite.name}'s store…` : "Search food, treats, toys…"}
           className="w-full bg-transparent text-sm outline-none"
         />
       </form>
@@ -148,7 +150,9 @@ export default function MobileHome() {
         </section>
       )}
 
-      {featured.length > 0 && (
+      {/* Shop mode: the subdomain IS the store — show the shop's catalog grid directly */}
+      {shopSite && <ShopStoreGrid locality={locality} />}
+      {!shopSite && featured.length > 0 && (
         <section className="mt-6">
           <div className="mb-3 flex items-center justify-between px-4">
             <h2 className="text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>Featured Products</h2>
@@ -178,23 +182,30 @@ export default function MobileHome() {
         </section>
       )}
 
-      <section className="mt-6 grid grid-cols-2 gap-3 px-4">
+      <section className={`mt-6 grid gap-3 px-4 ${shopSite?.offers && !(shopSite.offers.grooming || shopSite.offers.hostel || shopSite.offers.vet || shopSite.offers.training || shopSite.offers.mating) ? "grid-cols-1" : "grid-cols-2"}`}>
         <Link href="/m/pets" className="relative overflow-hidden rounded-2xl p-4 text-white shadow-md" style={{ backgroundColor: "var(--pb-primary)" }}>
           <PawPrint className="h-7 w-7" />
           <div className="mt-2 text-sm font-extrabold">Adopt a Pet</div>
           <div className="text-[11px] opacity-85">Verified breeders near you</div>
           <Sparkles className="pointer-events-none absolute -bottom-3 -right-3 h-16 w-16 opacity-15" />
         </Link>
-        <Link href="/m/services" className="relative overflow-hidden rounded-2xl border p-4 shadow-sm" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface-card)" }}>
-          <Sparkles className="h-7 w-7" style={{ color: "var(--pb-primary)" }} />
-          <div className="mt-2 text-sm font-extrabold">Services</div>
-          <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>Grooming, vets & hostels</div>
-        </Link>
+        {(!shopSite?.offers || shopSite.offers.grooming || shopSite.offers.hostel || shopSite.offers.vet || shopSite.offers.training || shopSite.offers.mating) && (
+          <Link href="/m/services" className="relative overflow-hidden rounded-2xl border p-4 shadow-sm" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface-card)" }}>
+            <Sparkles className="h-7 w-7" style={{ color: "var(--pb-primary)" }} />
+            <div className="mt-2 text-sm font-extrabold">Services</div>
+            <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>Grooming, vets & hostels</div>
+          </Link>
+        )}
       </section>
 
-      {shops.length > 0 && (
+      {!shopSite && shops.length > 0 && (
         <section className="mt-6 px-4">
-          <h2 className="mb-3 text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>Shops Near You</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>Shops Near You</h2>
+            <Link href="/m/shops" className="inline-flex items-center gap-0.5 text-xs font-bold" style={{ color: "var(--pb-primary)" }}>
+              See all <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
           <div className="space-y-2.5">
             {shops.slice(0, 5).map((s: any) => (
               <Link key={s.id} href={`/m/products?shop_id=${s.id}&shop=${encodeURIComponent(s.name)}`} className="pb-card flex items-center gap-3 p-3.5">
@@ -227,5 +238,58 @@ export default function MobileHome() {
         </button>
       )}
     </div>
+  );
+}
+
+// Shop-subdomain landing: "/" IS the store — the shop's catalog grid upfront,
+// scoped automatically by useProducts via AppContext.shopSite.
+function ShopStoreGrid({ locality }: { locality: Locality }) {
+  const { items, loading, failed, retry } = useProducts({}, locality);
+  const { shopSite } = useApp();
+  return (
+    <section className="mt-6 px-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>
+          {shopSite?.name}'s Store
+        </h2>
+        <Link href="/m/products" className="inline-flex items-center gap-0.5 text-xs font-bold" style={{ color: "var(--pb-primary)" }}>
+          View all <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      {loading ? (
+        <div className="grid grid-cols-2 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-44 rounded-2xl" />)}
+        </div>
+      ) : failed ? (
+        <RetryCard onRetry={retry} />
+      ) : items.length === 0 ? (
+        <ShopComingSoon what="products" />
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          {items.map((p: any) => (
+            <Link key={p.slug || p.id} href={`/m/product?slug=${encodeURIComponent(p.slug)}`} className="pb-card overflow-hidden">
+              <div className="relative aspect-square w-full overflow-hidden bg-neutral-100">
+                {p.image_url ? (
+                  <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-neutral-300">
+                    <Package className="h-8 w-8" />
+                  </span>
+                )}
+              </div>
+              <div className="p-3">
+                <div className="line-clamp-2 min-h-9 text-xs font-bold leading-snug">{p.name}</div>
+                <div className="mt-1.5 flex items-baseline gap-1.5">
+                  <span className="text-sm font-extrabold">{formatINR(p.min_price_inr)}</span>
+                  {(p.min_mrp_inr ?? 0) > p.min_price_inr && (
+                    <span className="text-[10px] line-through" style={{ color: "var(--pb-on-surface-muted)" }}>{formatINR(p.min_mrp_inr)}</span>
+                  )}
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

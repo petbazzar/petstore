@@ -4,7 +4,7 @@ import { ActionButton } from "@/components/ActionControls";
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Package, Store, MapPin, Banknote, CheckCircle2, Clock, Pencil } from "lucide-react";
+import { Package, Store, MapPin, Banknote, CheckCircle2, Clock, Pencil, RotateCcw } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { OrderDeliveryEditor } from "@/components/OrderDeliveryEditor";
@@ -21,6 +21,10 @@ interface OrderItem {
   id: number;
   image_url: string;
   product_name: string;
+  product_slug?: string;
+  shop_listing_id: number;
+  variant_id: number;
+  unit_price_inr: number;
   variant_label: string;
   quantity: number;
   cancelled_quantity: number;
@@ -37,6 +41,8 @@ interface Order {
   status: string;
   subtotal_inr: number;
   total_inr: number;
+  discount_inr?: number;
+  coupon_code?: string | null;
   delivery_charge_inr: number;
   distance_km: number;
   shop_name: string;
@@ -61,7 +67,38 @@ const STEPS = [
 ];
 
 export default function OrdersPage() {
-  const { user, setAuthModalOpen, showToast } = useApp();
+  const { user, setAuthModalOpen, showToast, addToCart } = useApp();
+
+  // P4 "Buy again" — re-add the order's fulfilled items to the cart in one tap.
+  const reorder = (order: Order) => {
+    let added = 0;
+    for (const it of order.items) {
+      const qty = it.remaining_quantity > 0 ? it.remaining_quantity : 0;
+      if (qty <= 0) continue;
+      addToCart(
+        {
+          listing_id: it.shop_listing_id,
+          variant_id: it.variant_id,
+          product_name: it.product_name,
+          product_slug: it.product_slug || "",
+          variant_label: it.variant_label,
+          image_url: it.image_url,
+          shop_id: order.shop_id,
+          shop_name: order.shop_name,
+          shop_locality: order.delivery_locality || "",
+          price_inr: Number(it.unit_price_inr),
+          delivery_charge_inr: Number(order.delivery_charge_inr || 0),
+          free_delivery_above_inr: 0,
+          distance_km: order.distance_km,
+          estimated_time: "",
+          max_stock: qty,
+        },
+        qty
+      );
+      added += 1;
+    }
+    if (added === 0) showToast("Nothing orderable from this order");
+  };
   const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -190,14 +227,32 @@ export default function OrdersPage() {
                       <span className="inline-flex items-center gap-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
                         <Store className="h-3.5 w-3.5" /> {order.shop_name} ({order.distance_km} km)
                       </span>
+                      {order.coupon_code && Number(order.discount_inr || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: "var(--pb-success-soft)", color: "var(--pb-success)" }}>
+                          {order.coupon_code} · −{formatINR(order.discount_inr || 0)}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-right">
-                      <div className="text-lg font-extrabold">{formatINR(order.status === "cancelled" ? 0 : order.total_inr, 2)}</div>
-                      <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
-                        {order.status === "cancelled"
-                          ? "Nothing to pay"
-                          : `Delivery: ${Number(order.delivery_charge_inr) === 0 ? "FREE" : formatINR(order.delivery_charge_inr, 2)}`}
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <div className="text-lg font-extrabold">{formatINR(order.status === "cancelled" ? 0 : order.total_inr, 2)}</div>
+                        <div className="text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {order.status === "cancelled"
+                            ? "Nothing to pay"
+                            : `Delivery: ${Number(order.delivery_charge_inr) === 0 ? "FREE" : formatINR(order.delivery_charge_inr, 2)}`}
+                        </div>
                       </div>
+                      {order.status === "delivered" && (
+                        <ActionButton
+                          type="button"
+                          onClick={() => reorder(order)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition hover:border-[var(--pb-primary)]"
+                          style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+                          title="Add the same items to your cart"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> Buy again
+                        </ActionButton>
+                      )}
                     </div>
                   </div>
 

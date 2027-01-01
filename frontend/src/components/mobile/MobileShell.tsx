@@ -42,7 +42,18 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     locatingGps,
     user,
     setAuthModalOpen,
+    shopSite,
   } = useApp();
+
+  // On a shop subdomain, hide tabs for catalog sections the shop doesn't offer.
+  const offers = shopSite?.offers;
+  const servicesOffered = !shopSite || Boolean(offers && (offers.grooming || offers.hostel || offers.vet || offers.training || offers.mating));
+  const productsOffered = !shopSite || (offers?.products ?? true);
+  const tabs = TABS.filter((t) => {
+    if (t.href === "/m/products") return productsOffered;
+    if (t.href === "/m/services") return servicesOffered;
+    return true;
+  });
 
   // The Shorts-style pets feed runs full-bleed without the top bar.
   const isFeed = pathname === "/m/pets";
@@ -97,11 +108,11 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
       <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">{children}</main>
 
       <nav
-        className="z-40 grid shrink-0 grid-cols-5 border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
-        style={{ backgroundColor: "var(--pb-primary)", backdropFilter: "blur(12px)" }}
+        className="z-40 grid shrink-0 border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
+        style={{ backgroundColor: "var(--pb-primary)", backdropFilter: "blur(12px)", gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
         aria-label="Main"
       >
-        {TABS.map(({ href, label, icon: Icon }) => {
+        {tabs.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           return (
             <Link

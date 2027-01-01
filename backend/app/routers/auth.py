@@ -8,6 +8,7 @@ from app.config import OTP_CHANNEL, OTP_TEST_ENABLED, OTP_TEST_UNIVERSAL_CODE
 from app.otp import request_otp, consume_otp, TEST_EMAILS, TEST_NUMBERS, TEST_OTP
 from app.db import get_db
 from app.auth import hash_password, verify_password, create_access_token, get_current_user
+from app.services.tables import ensure_location_tables, preferred_shop_id
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -46,7 +47,41 @@ def register(body: RegisterRequest):
 
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
+    with get_db() as conn:
+        ensure_location_tables(conn)
+        with conn.cursor() as cur:
+            user = {**user, "preferred_shop_id": preferred_shop_id(cur, user["id"])}
     return {"user": with_shop_status(user)}
+
+
+class PreferredShopRequest(BaseModel):
+    shop_id: int | None = None
+
+
+@router.put("/me/preferred-shop")
+def set_preferred_shop(body: PreferredShopRequest, user: dict = Depends(get_current_user)):
+    """P4 "My shop" — pin a neighborhood shop as the customer's default so it
+    wins offer ranking whenever it can fulfill."""
+    with get_db() as conn:
+        ensure_location_tables(conn)
+        with conn.cursor() as cur:
+            if body.shop_id is None:
+                cur.execute("DELETE FROM user_preferences WHERE user_id = %s", (user["id"],))
+                conn.commit()
+                return {"preferred_shop_id": None}
+            cur.execute("SELECT id FROM shops WHERE id = %s AND status = 'approved'", (body.shop_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Shop not found")
+            cur.execute(
+                """
+                INSERT INTO user_preferences (user_id, preferred_shop_id, updated_at)
+                VALUES (%s, %s, NOW())
+                ON CONFLICT (user_id) DO UPDATE SET preferred_shop_id = EXCLUDED.preferred_shop_id, updated_at = NOW()
+                """,
+                (user["id"], body.shop_id),
+            )
+            conn.commit()
+    return {"preferred_shop_id": body.shop_id}
 
 
 class OtpRequest(BaseModel):

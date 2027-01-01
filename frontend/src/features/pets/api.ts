@@ -61,13 +61,14 @@ export function getPets(params: URLSearchParams, signal?: AbortSignal) {
   return apiFetch<PetsPage>(`/api/pets?${params}`, { signal });
 }
 
-export function getPetsFeed(opts: { species?: string; limit: number; offset: number }, signal?: AbortSignal) {
+export function getPetsFeed(opts: { species?: string; limit: number; offset: number; shopId?: number | null }, signal?: AbortSignal) {
   const p = new URLSearchParams();
   p.set("mode", "feed");
   p.set("sort", "newest");
   p.set("limit", String(opts.limit));
   p.set("offset", String(opts.offset));
   if (opts.species) p.set("species", opts.species);
+  if (opts.shopId) p.set("shop_id", String(opts.shopId));
   return getPets(p, signal);
 }
 
@@ -75,13 +76,16 @@ export function getFavoritePets() {
   return apiFetch<{ pets?: PetListing[]; favorites?: PetListing[] }>("/api/pets/favorites");
 }
 
-export function getPetFilters() {
-  return apiFetch<PetFiltersMeta>("/api/pets/filters");
+export function getPetFilters(shopId?: number | null) {
+  return apiFetch<PetFiltersMeta>(`/api/pets/filters${shopId ? `?shop_id=${shopId}` : ""}`);
 }
 
-export function getPetDetail(slug: string, id: string | number, viewer?: string) {
-  const qs = viewer ? `?viewer=${encodeURIComponent(viewer)}` : "";
-  return apiFetch<{ pet: PetListing; media?: any[] }>(`/api/pets/${encodeURIComponent(slug)}/${id}${qs}`);
+export function getPetDetail(slug: string, id: string | number, viewer?: string, shopId?: number | null) {
+  const p = new URLSearchParams();
+  if (viewer) p.set("viewer", viewer);
+  if (shopId) p.set("shop_id", String(shopId));
+  const qs = p.toString();
+  return apiFetch<{ pet: PetListing; media?: any[] }>(`/api/pets/${encodeURIComponent(slug)}/${id}${qs ? `?${qs}` : ""}`);
 }
 
 export function togglePetFavorite(petId: number) {

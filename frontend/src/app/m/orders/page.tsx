@@ -10,6 +10,7 @@ import {
   MapPin,
   Package,
   Pencil,
+  RotateCcw,
   Store,
   User,
 } from "lucide-react";
@@ -36,7 +37,38 @@ function stepIndex(status: string) {
 }
 
 export default function MobileOrders() {
-  const { user, authLoading, setAuthModalOpen, showToast } = useApp();
+  const { user, authLoading, setAuthModalOpen, showToast, addToCart } = useApp();
+
+  // P4 "Buy again" — re-add the order's fulfilled items to the cart.
+  const reorder = (order: any) => {
+    let added = 0;
+    for (const it of order.items || []) {
+      const qty = it.remaining_quantity > 0 ? it.remaining_quantity : 0;
+      if (qty <= 0) continue;
+      addToCart(
+        {
+          listing_id: it.shop_listing_id,
+          variant_id: it.variant_id,
+          product_name: it.product_name,
+          product_slug: it.product_slug || "",
+          variant_label: it.variant_label,
+          image_url: it.image_url,
+          shop_id: order.shop_id,
+          shop_name: order.shop_name,
+          shop_locality: order.delivery_locality || "",
+          price_inr: Number(it.unit_price_inr),
+          delivery_charge_inr: Number(order.delivery_charge_inr || 0),
+          free_delivery_above_inr: 0,
+          distance_km: order.distance_km,
+          estimated_time: "",
+          max_stock: qty,
+        },
+        qty
+      );
+      added += 1;
+    }
+    if (added === 0) showToast("Nothing orderable from this order");
+  };
   const {
     orders, setOrders, page, setPage, totalPages,
     loading, setLoading, loadFailed, refresh,
@@ -171,6 +203,15 @@ export default function MobileOrders() {
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
                   <Banknote className="h-3 w-3" /> COD
                 </span>
+                {order.status === "delivered" && (
+                  <ActionButton
+                    onClick={() => reorder(order)}
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold"
+                    style={{ borderColor: "var(--pb-border)", color: "var(--pb-primary)" }}
+                  >
+                    <RotateCcw className="h-3 w-3" /> Buy again
+                  </ActionButton>
+                )}
                 {editable && (
                   <ActionButton
                     onClick={() => setEditingOrder(order)}

@@ -22,11 +22,21 @@ interface ShopSite {
   brand_logo_url: string | null;
   brand_color: string | null;
   brand_primary: string | null;
+  brand_secondary?: string | null;
   brand_accent: string | null;
   brand_tagline: string | null;
   image_url?: string | null;
   description?: string | null;
   locality?: string | null;
+  phone?: string | null;
+  offers?: {
+    products: boolean;
+    grooming: boolean;
+    hostel: boolean;
+    vet: boolean;
+    training: boolean;
+    mating: boolean;
+  } | null;
 }
 
 // Shop branding storefronts: middleware tags <sub>.<base-domain> hosts with
@@ -65,11 +75,11 @@ export default async function RootLayout({
             {shopSite.brand_color && <meta name="uyimo-shop-color" content={shopSite.brand_color} />}
           </>
         )}
-        {/* shop-site theming: repaint the whole portal in the shop's brand color */}
+        {/* shop-site theming: repaint the whole portal in the shop's brand colors */}
         {shopSite?.brand_primary && (
           <style
             dangerouslySetInnerHTML={{
-              __html: `:root{--pb-primary:${shopSite.brand_primary};--pb-primary-hover:${shopSite.brand_primary};--pb-primary-soft:${shopSite.brand_primary}1a;--pb-primary-soft-text:${shopSite.brand_primary};}`,
+              __html: `:root{--pb-primary:${shopSite.brand_primary};--pb-primary-hover:${shopSite.brand_primary};--pb-primary-soft:${shopSite.brand_primary}1a;--pb-primary-soft-text:${shopSite.brand_primary};${shopSite.brand_secondary ? `--pb-secondary:${shopSite.brand_secondary};--pb-secondary-hover:${shopSite.brand_secondary};--pb-secondary-soft:${shopSite.brand_secondary}1a;--pb-secondary-soft-text:${shopSite.brand_secondary};` : ""}}`,
             }}
           />
         )}

@@ -87,41 +87,51 @@ def _attach_media_and_age(cur, listings: list[dict], hide_private_phone: bool = 
 # PUBLIC PET DISCOVERY (FEED, BROWSE, FILTERS, DETAIL, ENQUIRIES)
 # =============================================================================
 @router.get("/pets/filters")
-def get_pet_discovery_filters():
-    cache_key = f"pet_discovery:filters:{PET_TYPE_FOCUS}"
+def get_pet_discovery_filters(shop_id: Optional[int] = None):
+    cache_key = f"pet_discovery:filters:{PET_TYPE_FOCUS}:{shop_id}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
+    live = "pl.approval_status IN ('approved', 'published') AND pl.availability_status IN ('available', 'reserved')"
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT id, name, slug, image_url FROM pet_types {'WHERE slug = ANY(%s)' if PET_TYPE_FOCUS else ''} ORDER BY display_order ASC",
-                [focus_slugs()] if PET_TYPE_FOCUS else [],
+                f"""
+                SELECT {'DISTINCT' if shop_id else ''} pt.id, pt.name, pt.slug, pt.image_url
+                FROM pet_types pt
+                {f"JOIN pet_listings pl ON pl.pet_type_id = pt.id AND pl.shop_id = %s AND {live}" if shop_id else ""}
+                {'WHERE pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
+                ORDER BY pt.display_order ASC
+                """,
+                ([shop_id] if shop_id else []) + ([focus_slugs()] if PET_TYPE_FOCUS else []),
             )
             species = cur.fetchall()
             cur.execute(
                 f"""
-                SELECT b.id, b.pet_type_id, b.name, b.slug, b.origin, b.size_category,
+                SELECT {'DISTINCT' if shop_id else ''} b.id, b.pet_type_id, b.name, b.slug, b.origin, b.size_category,
                        pt.slug AS species_slug, pt.name AS species_name
                 FROM breeds b
                 JOIN pet_types pt ON pt.id = b.pet_type_id
+                {f"JOIN pet_listings pl ON pl.breed_id = b.id AND pl.pet_type_id = b.pet_type_id AND pl.shop_id = %s AND {live}" if shop_id else ""}
                 WHERE b.is_active = TRUE
                 {'AND pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
                 ORDER BY pt.display_order ASC, b.name ASC
                 """,
-                [focus_slugs()] if PET_TYPE_FOCUS else [],
+                ([shop_id] if shop_id else []) + ([focus_slugs()] if PET_TYPE_FOCUS else []),
             )
             breeds = cur.fetchall()
             cur.execute(
-                """
+                f"""
                 SELECT DISTINCT s.id, s.name, s.locality
                 FROM shops s
                 JOIN pet_listings pl ON pl.shop_id = s.id
                 WHERE s.status = 'approved'
                   AND pl.approval_status IN ('approved', 'published')
                   AND pl.availability_status IN ('available', 'reserved')
+                  {'AND s.id = %s' if shop_id else ''}
                 ORDER BY s.name ASC
-                """
+                """,
+                [shop_id] if shop_id else [],
             )
             shops = cur.fetchall()
             locations = sorted({s["locality"] for s in shops if s.get("locality")})
@@ -268,7 +278,7 @@ def discover_pets(
 
 
 @router.get("/pets/{slug}/{listing_id}")
-def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(None), user: Optional[dict] = Depends(get_optional_user)):
+def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(None), user: Optional[dict] = Depends(get_optional_user), shop_id: Optional[int] = None):
     with get_db() as conn:
         with conn.cursor() as cur:
             _ensure_views_table(cur)
@@ -294,6 +304,7 @@ def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(Non
                 not row
                 or row["approval_status"] not in ("approved", "published")
                 or row["availability_status"] == "archived"
+                or (shop_id and row["shop_id"] != shop_id)
                 or (PET_TYPE_FOCUS and row["species_slug"] not in focus_slugs())
             ):
                 raise HTTPException(status_code=404, detail="Pet listing not found")
@@ -348,10 +359,11 @@ def get_pet_detail(slug: str, listing_id: int, viewer: Optional[str] = Query(Non
                   AND pl.approval_status IN ('approved', 'published')
                   AND pl.availability_status = 'available'
                   AND (pl.breed_id = %s OR pl.pet_type_id = %s)
+                  {'AND pl.shop_id = %s' if shop_id else ''}
                 ORDER BY (CASE WHEN pl.breed_id = %s THEN 0 ELSE 1 END), ABS(pl.age_months - %s) ASC
                 LIMIT 4
                 """,
-                (listing_id, pet["breed_id"], pet["pet_type_id"], pet["breed_id"], pet["age_months"]),
+                (listing_id, pet["breed_id"], pet["pet_type_id"], *((shop_id,) if shop_id else ()), pet["breed_id"], pet["age_months"]),
             )
             related_pets = _attach_media_and_age(cur, cur.fetchall(), hide_private_phone=True)
 

@@ -10,7 +10,7 @@ import {
   type PetListing,
 } from "./api";
 import { markCacheStale, peekCache, readCache, writeCache } from "@/lib/requestCache";
-import type { Locality } from "@/context/AppContext";
+import { useApp, type Locality } from "@/context/AppContext";
 
 const PAGE_SIZE = 6;
 
@@ -26,15 +26,17 @@ export function usePetFeed(opts: {
   deepLink?: { petId: string; slug: string } | null;
 }) {
   const { locality, savedOnly, deepLink } = opts;
+  const { shopSite } = useApp();
+  const shopId = shopSite?.shop_id ?? null;
   const [species, setSpecies] = useState("");
-  const feedKey = `petfeed:${locality?.lat ?? ""},${locality?.lng ?? ""}|${species}|${savedOnly}|${deepLink?.petId ?? ""}`;
+  const feedKey = `petfeed:${locality?.lat ?? ""},${locality?.lng ?? ""}|${species}|${savedOnly}|${deepLink?.petId ?? ""}|${shopId ?? ""}`;
   const [pets, setPets] = useState<PetListing[]>(() => peekCache<FeedCacheEntry>(feedKey)?.pets ?? []);
   const [loading, setLoading] = useState(() => peekCache<FeedCacheEntry>(feedKey) === undefined);
   const [failed, setFailed] = useState(false);
   const [hasMore, setHasMore] = useState(() => peekCache<FeedCacheEntry>(feedKey)?.hasMore ?? false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [speciesList, setSpeciesList] = useState<{ slug: string; name: string }[]>(
-    () => peekCache<{ slug: string; name: string }[]>("petfilters") ?? []
+    () => peekCache<{ slug: string; name: string }[]>(`petfilters:${shopId ?? ""}`) ?? []
   );
   const [favIds, setFavIds] = useState<Set<number>>(() => new Set(peekCache<FeedCacheEntry>(feedKey)?.favIds ?? []));
   const [favPending, setFavPending] = useState<Set<number>>(new Set());
@@ -48,24 +50,27 @@ export function usePetFeed(opts: {
   hasMoreRef.current = hasMore;
 
   useEffect(() => {
-    getPetFilters()
+    const filtersKey = `petfilters:${shopId ?? ""}`;
+    const cached = peekCache<{ slug: string; name: string }[]>(filtersKey);
+    if (cached) setSpeciesList(cached);
+    getPetFilters(shopId)
       .then((r) => {
         const list = r.species || [];
         setSpeciesList(list);
-        writeCache("petfilters", list);
+        writeCache(filtersKey, list);
       })
       .catch(() => {});
-  }, []);
+  }, [shopId]);
 
   const loadNext = useCallback(async () => {
-    const res = await getPetsFeed({ species, limit: PAGE_SIZE, offset: petsRef.current.length });
+    const res = await getPetsFeed({ species, limit: PAGE_SIZE, offset: petsRef.current.length, shopId });
     const next = (res.pets || []).filter((p) => !petsRef.current.some((x) => x.id === p.id));
     const merged = [...petsRef.current, ...next];
     const more = Boolean(res.has_more) && next.length > 0;
     setPets(merged);
     setHasMore(more);
     writeCache(feedKey, { pets: merged, favIds: [...favIdsRef.current], hasMore: more });
-  }, [species, feedKey]);
+  }, [species, feedKey, shopId]);
 
   useEffect(() => {
     if (!locality) return;
@@ -95,13 +100,13 @@ export function usePetFeed(opts: {
         } else {
           if (deepLink?.petId) {
             try {
-              const detail = await getPetDetail(deepLink.slug || "-", deepLink.petId);
+              const detail = await getPetDetail(deepLink.slug || "-", deepLink.petId, undefined, shopId);
               if (detail?.pet) first = [detail.pet];
             } catch {
               // deep link target missing — continue with normal feed
             }
           }
-          const res = await getPetsFeed({ species, limit, offset: 0 });
+          const res = await getPetsFeed({ species, limit, offset: 0, shopId });
           first = [...first, ...(res.pets || []).filter((p) => !first.some((f) => f.id === p.id))];
           more = Boolean(res.has_more);
         }

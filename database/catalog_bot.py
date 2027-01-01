@@ -211,7 +211,7 @@ if mkt:
     remote += mkt.collect_flipkart(env, say)
 
 # ---------- 2. our catalog ----------
-conn = psycopg.connect(db, prepare_threshold=None)
+conn = psycopg.connect(db, prepare_threshold=None, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=5)
 cur = conn.cursor()
 cur.execute("""
     SELECT mp.id, mp.name, mp.slug, mp.image_url, mp.specifications_json,
@@ -252,7 +252,7 @@ if mkt:
         # replay saved dumps when there's no live key (post-subscription fills)
         if not mkt.rainforest_enabled(env):
             remote += mkt.collect_rainforest_dump(env, say)
-    conn = psycopg.connect(db, prepare_threshold=None)
+    conn = psycopg.connect(db, prepare_threshold=None, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=5)
     cur = conn.cursor()
 
 def upload_image(path, src):
@@ -669,7 +669,7 @@ cur.execute("SELECT sku FROM product_variants"); existing_skus |= {x[0] for x in
 if args.apply:
     conn.commit()
 conn.close()
-conn = psycopg.connect(db, prepare_threshold=None)
+conn = psycopg.connect(db, prepare_threshold=None, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=5)
 cur = conn.cursor()
 cur.execute("""SELECT 1 FROM information_schema.columns
                WHERE table_name='product_variants' AND column_name='image_url'""")
@@ -809,7 +809,7 @@ for (pet, cat, sub), items in sorted(
             try:
                 conn.rollback()
             except Exception:
-                conn = psycopg.connect(db, prepare_threshold=None)
+                conn = psycopg.connect(db, prepare_threshold=None, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=5)
                 cur = conn.cursor()
             say(f"    NEW-FAIL {title}: {e}")
 

@@ -23,6 +23,7 @@ import os
 import sys
 import urllib.request
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import psycopg
 from dotenv import load_dotenv
@@ -48,6 +49,11 @@ def collect_paths(cur):
     urls = {r[0] for r in cur.fetchall()}
     cur.execute(
         "SELECT DISTINCT image_url FROM product_images WHERE image_url LIKE %s",
+        (SRC_PREFIX + "%",),
+    )
+    urls |= {r[0] for r in cur.fetchall()}
+    cur.execute(
+        "SELECT DISTINCT image_url FROM product_variants WHERE image_url LIKE %s",
         (SRC_PREFIX + "%",),
     )
     urls |= {r[0] for r in cur.fetchall()}
@@ -87,18 +93,26 @@ def main() -> None:
         print(f"{len(urls)} distinct image URL(s) on {SRC_REF} to migrate into {SUPA}/{BUCKET}")
 
         failed = []
-        for i, url in enumerate(urls, 1):
-            path = url[len(SRC_PREFIX):]
-            if not apply:
-                print(f"  [{i}/{len(urls)}] {path}")
-                continue
-            try:
-                data = download(url)
-                upload(path, data)
-                print(f"  [{i}/{len(urls)}] {path} ({len(data)} bytes)")
-            except Exception as e:
-                failed.append((path, str(e)))
-                print(f"  [{i}/{len(urls)}] FAILED {path}: {e}")
+        if not apply:
+            for i, url in enumerate(urls, 1):
+                print(f"  [{i}/{len(urls)}] {url[len(SRC_PREFIX):]}")
+        else:
+            def copy_one(url):
+                path = url[len(SRC_PREFIX):]
+                upload(path, download(url))
+                return path
+
+            workers = int(os.getenv("IMG_WORKERS", "12"))
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = [ex.submit(copy_one, u) for u in urls]
+                for i, fut in enumerate(as_completed(futs), 1):
+                    try:
+                        fut.result()
+                    except Exception as e:
+                        failed.append(str(e))
+                        print(f"  [{i}/{len(urls)}] FAILED: {e}", flush=True)
+                    if i % 250 == 0 or i == len(urls):
+                        print(f"  [{i}/{len(urls)}] copied (failures: {len(failed)})", flush=True)
 
         if not apply:
             print("dry-run — pass --apply to copy objects and rewrite URLs")
@@ -116,12 +130,17 @@ def main() -> None:
             (SRC_PREFIX, DST_PREFIX, SRC_PREFIX + "%"),
         )
         pi = cur.rowcount
+        cur.execute(
+            "UPDATE product_variants SET image_url = replace(image_url, %s, %s) WHERE image_url LIKE %s",
+            (SRC_PREFIX, DST_PREFIX, SRC_PREFIX + "%"),
+        )
+        pv = cur.rowcount
         if failed:
             print(f"{len(failed)} objects failed to copy — NOT committing URL rewrite")
             conn.rollback()
             sys.exit(1)
         conn.commit()
-        print(f"repointed {mp} master_products + {pi} product_images rows -> {DST_PREFIX}")
+        print(f"repointed {mp} master_products + {pi} product_images + {pv} product_variants rows -> {DST_PREFIX}")
         print("done. source objects in the old bucket were left in place.")
 
 

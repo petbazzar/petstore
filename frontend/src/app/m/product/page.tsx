@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   BadgeCheck,
   Check,
+  HeartHandshake,
   MapPin,
   Minus,
   Package,
@@ -24,7 +25,7 @@ import { formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
 function ProductInner() {
-  const { locality, cart, addToCart, updateCartQty } = useApp();
+  const { locality, cart, addToCart, updateCartQty, shopSite, user, setPreferredShop, setAuthModalOpen } = useApp();
   const params = useSearchParams();
   const router = useRouter();
   const slug = params.get("slug") || "";
@@ -32,9 +33,10 @@ function ProductInner() {
   const { data, loading, failed } = useProductDetail(slug, locality);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [selectedListingId, setSelectedListingId] = useState<number | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [pinnedImage, setPinnedImage] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState(false);
-  useEffect(() => { setSelectedVariantId(null); setSelectedListingId(null); setPinnedImage(null); }, [data]);
+  useEffect(() => { setSelectedVariantId(null); setSelectedListingId(null); setSwitcherOpen(false); setPinnedImage(null); }, [data]);
 
   if (!locality) {
     return (
@@ -218,47 +220,115 @@ function ProductInner() {
         </div>
       )}
 
-      {offers.length > 0 && (
+      {shopSite && offers.length === 0 && (
+        <div className="mt-5 px-4">
+          <div className="pb-card p-4 text-center">
+            <Store className="mx-auto h-6 w-6 opacity-40" />
+            <p className="mt-2 text-sm font-bold">{shopSite.name} doesn't stock this product yet.</p>
+            <p className="mt-1 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>Check back soon — the shop adds new items regularly.</p>
+          </div>
+        </div>
+      )}
+
+      {offers.length > 0 && activeOffer && (
         <div className="mt-5 px-4">
           <div className="mb-2 text-xs font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
-            AVAILABLE AT {offers.length} SHOP{offers.length > 1 ? "S" : ""}
+            {shopSite ? `SOLD BY ${shopSite.name.toUpperCase()}` : "FULFILLED BY"}
           </div>
           <div className="space-y-2.5">
-            {offers.map((o) => {
-              const active = (activeOffer?.listing_id ?? offers[0]?.listing_id) === o.listing_id;
-              return (
-                <button
-                  key={o.listing_id}
-                  type="button"
-                  onClick={() => setSelectedListingId(o.listing_id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-3.5 text-left transition"
-                  style={{ borderColor: active ? "var(--pb-primary)" : "var(--pb-border)", backgroundColor: active ? "var(--pb-primary-soft)" : "var(--pb-surface-card)" }}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-sm font-extrabold">
-                      <Store className="h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
-                      <span className="truncate">{o.shop_name}</span>
-                      {(o.rating ?? 0) > 4 && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
-                      <span className="inline-flex items-center gap-0.5"><MapPin className="h-3 w-3" />{o.locality} · {o.distance_km} km</span>
-                      {o.delivery?.estimated_time && <span className="inline-flex items-center gap-0.5"><Truck className="h-3 w-3" />{o.delivery.estimated_time}</span>}
-                    </div>
-                    <div className={`mt-1 text-[11px] font-bold ${Number(o.stock_qty) > 0 ? "text-emerald-700" : "text-red-600"}`}>
-                      {Number(o.stock_qty) > 0 ? `In stock${o.stock_qty <= 5 ? ` · only ${o.stock_qty} left` : ""}` : "Out of stock"}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <div className="text-base font-extrabold">{formatINR(o.price_inr)}</div>
-                    {activeMrp > Number(o.price_inr || 0) && (
-                      <div className="text-[10px] line-through" style={{ color: "var(--pb-on-surface-muted)" }}>{formatINR(activeMrp)}</div>
-                    )}
-                    {active && <Check className="ml-auto mt-1 h-4 w-4" style={{ color: "var(--pb-primary)" }} />}
-                  </div>
-                </button>
-              );
-            })}
+            <div
+              className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-3.5 text-left"
+              style={{ borderColor: "var(--pb-primary)", backgroundColor: "var(--pb-primary-soft)" }}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-sm font-extrabold">
+                  <Store className="h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                  <span className="truncate">{activeOffer.shop_name}</span>
+                  {(activeOffer.rating ?? 0) > 4 && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  <span className="inline-flex items-center gap-0.5"><MapPin className="h-3 w-3" />{activeOffer.locality} · {activeOffer.distance_km} km</span>
+                  {activeOffer.delivery?.estimated_time && <span className="inline-flex items-center gap-0.5"><Truck className="h-3 w-3" />{activeOffer.delivery.estimated_time}</span>}
+                  {!shopSite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!user) { setAuthModalOpen(true); return; }
+                        void setPreferredShop(user.preferred_shop_id === activeOffer.shop_id ? null : activeOffer.shop_id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold"
+                      style={
+                        user?.preferred_shop_id === activeOffer.shop_id
+                          ? { backgroundColor: "var(--pb-primary)", color: "#fff" }
+                          : { backgroundColor: "var(--pb-primary-soft)", color: "var(--pb-primary-soft-text)" }
+                      }
+                    >
+                      <HeartHandshake className="h-3 w-3" />
+                      {user?.preferred_shop_id === activeOffer.shop_id ? "Your shop" : "Set as my shop"}
+                    </button>
+                  )}
+                </div>
+                <div className={`mt-1 text-[11px] font-bold ${Number(activeOffer.stock_qty) > 0 ? "text-emerald-700" : "text-red-600"}`}>
+                  {Number(activeOffer.stock_qty) > 0 ? `In stock${activeOffer.stock_qty <= 5 ? ` · only ${activeOffer.stock_qty} left` : ""}` : "Out of stock"}
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="text-base font-extrabold">{formatINR(activeOffer.price_inr)}</div>
+                {activeMrp > Number(activeOffer.price_inr || 0) && (
+                  <div className="text-[10px] line-through" style={{ color: "var(--pb-on-surface-muted)" }}>{formatINR(activeMrp)}</div>
+                )}
+                <Check className="ml-auto mt-1 h-4 w-4" style={{ color: "var(--pb-primary)" }} />
+              </div>
+            </div>
           </div>
+
+          {/* P1/P2: other shops — landed total shown, no sticker-price race */}
+          {!shopSite && offers.length > 1 && (
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen((v) => !v)}
+                className="flex w-full items-center justify-between rounded-xl px-1 py-2 text-xs font-extrabold"
+                style={{ color: "var(--pb-primary)" }}
+              >
+                <span>Also at {offers.length - 1} other {offers.length - 1 === 1 ? "shop" : "shops"}</span>
+                <span className="text-[10px] font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>{switcherOpen ? "Hide" : "Show"}</span>
+              </button>
+              {switcherOpen && (
+                <div className="space-y-2.5">
+                  {offers.filter((o) => o.listing_id !== activeOffer.listing_id).map((o) => {
+                    const landed = Number(o.price_inr) + Number(o.delivery?.delivery_charge_inr || 0);
+                    return (
+                      <button
+                        key={o.listing_id}
+                        type="button"
+                        onClick={() => { setSelectedListingId(o.listing_id); setSwitcherOpen(false); }}
+                        className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 p-3.5 text-left transition"
+                        style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface-card)", opacity: o.delivery?.can_deliver && o.stock_qty > 0 ? 1 : 0.6 }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-sm font-extrabold">
+                            <Store className="h-4 w-4 shrink-0" style={{ color: "var(--pb-primary)" }} />
+                            <span className="truncate">{o.shop_name}</span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            <span className="inline-flex items-center gap-0.5"><MapPin className="h-3 w-3" />{o.locality} · {o.distance_km} km</span>
+                            {o.delivery?.estimated_time && <span className="inline-flex items-center gap-0.5"><Truck className="h-3 w-3" />{o.delivery.estimated_time}</span>}
+                            {o.stock_qty <= 0 && <span className="font-bold text-red-600">Out of stock</span>}
+                            {o.stock_qty > 0 && !o.delivery?.can_deliver && <span className="font-bold text-red-600">Can't deliver</span>}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="text-sm font-extrabold">{formatINR(landed)}</div>
+                          <div className="text-[10px]" style={{ color: "var(--pb-on-surface-muted)" }}>item + delivery</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

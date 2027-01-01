@@ -16,9 +16,10 @@ from app.services.custom_requests import create_master_product_for_request
 from app.services.orders import ORDER_ITEMS_JOIN
 from app.services.variant_images import ensure_variant_image_schema
 from app.services.shop_storefront import (
-    BRAND_COLORS, ensure_shop_storefront_schema, normalize_subdomain,
-    storefront_payload, validate_subdomain,
+    BRAND_COLORS, ensure_shop_storefront_schema, normalize_hex_color,
+    normalize_subdomain, storefront_payload, validate_subdomain,
 )
+from app.services.tables import ensure_location_tables
 from app.storage import SHOPS_BUCKET, upload_to_supabase_storage
 from app.routers.pet_discovery import ensure_pet_notification_schema
 
@@ -85,6 +86,10 @@ def _badge_metrics(cur, sid: int) -> dict:
     )
     pet_review_updates = cur.fetchone()["cnt"]
 
+    # user_preferences is ensured by callers (ensure_location_tables).
+    cur.execute("SELECT COUNT(*) AS cnt FROM user_preferences WHERE preferred_shop_id = %s", (sid,))
+    preferred_by = cur.fetchone()["cnt"]
+
     return {
         "active_listings": active_listings,
         "low_stock_count": low_stock_count,
@@ -95,12 +100,14 @@ def _badge_metrics(cur, sid: int) -> dict:
         "new_pet_enquiries": new_pet_enquiries,
         "breed_request_updates": breed_request_updates,
         "pet_review_updates": pet_review_updates,
+        "preferred_by_customers": preferred_by,
     }
 
 
 @router.get("/dashboard")
 def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
+        ensure_location_tables(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             sid = shop["id"]
@@ -114,6 +121,7 @@ def shop_dashboard(user: dict = Depends(require_role("shop_owner", "admin"))):
 def shop_metrics(user: dict = Depends(require_role("shop_owner", "admin"))):
     """Lightweight badge counts — the SSE stream tells clients when to call this."""
     with get_db() as conn:
+        ensure_location_tables(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             return _badge_metrics(cur, shop["id"])
@@ -1356,6 +1364,8 @@ def storefront_availability(
 class StorefrontUpdate(BaseModel):
     subdomain: Optional[str] = None
     brand_color: Optional[str] = None
+    brand_primary: Optional[str] = None
+    brand_secondary: Optional[str] = None
     brand_tagline: Optional[str] = None
     action: Optional[str] = None  # "cancel" withdraws a pending request
 
@@ -1383,6 +1393,15 @@ def update_my_storefront(body: StorefrontUpdate, user: dict = Depends(require_ro
                 raise HTTPException(status_code=400, detail="Unknown brand color")
             if body.brand_color is not None:
                 cur.execute("UPDATE shops SET brand_color = %s WHERE id = %s", (body.brand_color, shop["id"]))
+            for field in ("brand_primary", "brand_secondary"):
+                raw = getattr(body, field)
+                if raw is None:
+                    continue
+                try:
+                    hex_color = normalize_hex_color(raw)
+                except ValueError as e:
+                    raise HTTPException(status_code=400, detail=str(e))
+                cur.execute(f"UPDATE shops SET {field} = %s WHERE id = %s", (hex_color, shop["id"]))
             if body.brand_tagline is not None:
                 cur.execute(
                     "UPDATE shops SET brand_tagline = %s WHERE id = %s",
@@ -1454,3 +1473,121 @@ async def upload_storefront_logo(
             conn.commit()
     cache.invalidate_prefix("storefront:")
     return {"brand_logo_url": uploaded["url"], "message": "Logo uploaded"}
+
+
+# =============================================================================
+# SHOP COUPONS (P5) — promotion codes applied to this shop's checkout group
+# =============================================================================
+from datetime import datetime as _dt
+from app.services.coupons import ensure_coupon_schema, normalize_code
+
+
+class CouponIn(BaseModel):
+    code: str = Field(min_length=3, max_length=40)
+    kind: str = Field(pattern="^(percent|flat)$")
+    percent: Optional[float] = Field(default=None, ge=0, le=100)
+    value_inr: Optional[float] = Field(default=None, ge=0)
+    max_discount_inr: Optional[float] = Field(default=None, ge=0)
+    min_order_inr: float = Field(default=0, ge=0)
+    valid_from: Optional[_dt] = None
+    valid_until: Optional[_dt] = None
+    active: bool = True
+
+
+def _coupon_fields(body: CouponIn) -> dict:
+    code = normalize_code(body.code)
+    if len(code) < 3:
+        raise HTTPException(status_code=400, detail="Coupon code must be at least 3 letters/numbers")
+    if body.kind == "percent" and not body.percent:
+        raise HTTPException(status_code=400, detail="Percent coupons need a percent value")
+    if body.kind == "flat" and not body.value_inr:
+        raise HTTPException(status_code=400, detail="Flat coupons need an amount")
+    if body.valid_from and body.valid_until and body.valid_until <= body.valid_from:
+        raise HTTPException(status_code=400, detail="valid_until must be after valid_from")
+    return {
+        "code": code,
+        "kind": body.kind,
+        "percent": body.percent if body.kind == "percent" else None,
+        "value_inr": body.value_inr if body.kind == "flat" else None,
+        "max_discount_inr": body.max_discount_inr,
+        "min_order_inr": body.min_order_inr,
+        "valid_from": body.valid_from,
+        "valid_until": body.valid_until,
+        "active": body.active,
+    }
+
+
+@router.get("/coupons")
+def list_coupons(user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        ensure_coupon_schema(conn)
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute("SELECT * FROM shop_coupons WHERE shop_id = %s ORDER BY created_at DESC", (shop["id"],))
+            return {"coupons": cur.fetchall()}
+
+
+@router.post("/coupons")
+def create_coupon(body: CouponIn, user: dict = Depends(require_role("shop_owner", "admin"))):
+    f = _coupon_fields(body)
+    with get_db() as conn:
+        ensure_coupon_schema(conn)
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO shop_coupons
+                        (shop_id, code, kind, percent, value_inr, max_discount_inr, min_order_inr,
+                         valid_from, valid_until, active)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                    """,
+                    (shop["id"], f["code"], f["kind"], f["percent"], f["value_inr"],
+                     f["max_discount_inr"], f["min_order_inr"], f["valid_from"], f["valid_until"], f["active"]),
+                )
+                row = cur.fetchone()
+            except Exception as e:
+                conn.rollback()
+                if "unique" in str(e).lower():
+                    raise HTTPException(status_code=409, detail="You already have a coupon with this code")
+                raise
+            conn.commit()
+            return {"coupon": row, "message": f"Coupon {f['code']} created"}
+
+
+@router.patch("/coupons/{coupon_id}")
+def update_coupon(coupon_id: int, body: CouponIn, user: dict = Depends(require_role("shop_owner", "admin"))):
+    f = _coupon_fields(body)
+    with get_db() as conn:
+        ensure_coupon_schema(conn)
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute(
+                """
+                UPDATE shop_coupons SET code=%s, kind=%s, percent=%s, value_inr=%s,
+                    max_discount_inr=%s, min_order_inr=%s, valid_from=%s, valid_until=%s, active=%s
+                WHERE id = %s AND shop_id = %s
+                RETURNING *
+                """,
+                (f["code"], f["kind"], f["percent"], f["value_inr"], f["max_discount_inr"],
+                 f["min_order_inr"], f["valid_from"], f["valid_until"], f["active"], coupon_id, shop["id"]),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Coupon not found")
+            conn.commit()
+            return {"coupon": row, "message": "Coupon updated"}
+
+
+@router.delete("/coupons/{coupon_id}")
+def delete_coupon(coupon_id: int, user: dict = Depends(require_role("shop_owner", "admin"))):
+    with get_db() as conn:
+        ensure_coupon_schema(conn)
+        with conn.cursor() as cur:
+            shop = _get_owner_shop(cur, user)
+            cur.execute("DELETE FROM shop_coupons WHERE id = %s AND shop_id = %s RETURNING id", (coupon_id, shop["id"]))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Coupon not found")
+            conn.commit()
+            return {"message": "Coupon deleted"}

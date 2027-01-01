@@ -12,8 +12,8 @@ from app.routers import admin, shop, storefront
 from app.routers.shop import StorefrontUpdate
 from app.services import shop_storefront as ss
 from app.services.shop_storefront import (
-    BRAND_COLORS, extract_subdomain, normalize_subdomain,
-    storefront_url, validate_subdomain,
+    BRAND_COLORS, extract_subdomain, normalize_hex_color, normalize_subdomain,
+    resolve_brand, storefront_url, validate_subdomain,
 )
 
 OWNER = {"id": 1, "role": "shop_owner", "full_name": "Test Owner"}
@@ -28,7 +28,8 @@ def shop_row(**overrides):
         "rating": 4.5, "subdomain": None, "subdomain_status": None,
         "subdomain_requested_at": None, "subdomain_reviewed_at": None,
         "subdomain_admin_notes": None, "brand_logo_url": None,
-        "brand_color": None, "brand_tagline": None,
+        "brand_color": None, "brand_primary": None, "brand_secondary": None,
+        "brand_tagline": None,
         "offers_products": True, "offers_grooming": True, "offers_hostel": False,
         "offers_vet": False, "offers_training": False, "offers_mating": False,
     }
@@ -162,6 +163,58 @@ class ShopStorefrontEndpointTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 shop.update_my_storefront(StorefrontUpdate(brand_color="hotpink"), OWNER)
         self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_patch_custom_hex_colors(self):
+        db, conn, cur = mock_db(fetchone=[shop_row(), shop_row(brand_primary="#112233", brand_secondary="#a1b2c3")])
+        with patch.object(shop, "get_db", db):
+            res = shop.update_my_storefront(
+                StorefrontUpdate(brand_primary="#112233", brand_secondary="#A1B2C3"), OWNER
+            )
+        calls = [(c.args[0], c.args[1]) for c in cur.execute.call_args_list]
+        self.assertIn(("UPDATE shops SET brand_primary = %s WHERE id = %s", ("#112233", 42)), calls)
+        self.assertIn(("UPDATE shops SET brand_secondary = %s WHERE id = %s", ("#a1b2c3", 42)), calls)
+        self.assertEqual(res["storefront"]["brand_primary"], "#112233")
+
+    def test_patch_custom_hex_clears_on_empty(self):
+        db, conn, cur = mock_db(fetchone=[shop_row(brand_primary="#112233"), shop_row()])
+        with patch.object(shop, "get_db", db):
+            shop.update_my_storefront(StorefrontUpdate(brand_primary=""), OWNER)
+        calls = [(c.args[0], c.args[1]) for c in cur.execute.call_args_list]
+        self.assertIn(("UPDATE shops SET brand_primary = %s WHERE id = %s", (None, 42)), calls)
+
+    def test_patch_bad_hex_400(self):
+        db, conn, cur = mock_db(fetchone=[shop_row()])
+        with patch.object(shop, "get_db", db):
+            with self.assertRaises(HTTPException) as ctx:
+                shop.update_my_storefront(StorefrontUpdate(brand_primary="teal"), OWNER)
+        self.assertEqual(ctx.exception.status_code, 400)
+
+
+class BrandColorHelpersTests(unittest.TestCase):
+    def test_normalize_hex_color(self):
+        self.assertEqual(normalize_hex_color("#ABC"), "#aabbcc")
+        self.assertEqual(normalize_hex_color("  #0F766E "), "#0f766e")
+        self.assertIsNone(normalize_hex_color(""))
+        self.assertIsNone(normalize_hex_color(None))
+        for bad in ("teal", "#12345", "123456", "#gggggg"):
+            with self.assertRaises(ValueError, msg=bad):
+                normalize_hex_color(bad)
+
+    def test_resolve_brand_preset(self):
+        b = resolve_brand(shop_row(brand_color="rose"))
+        self.assertEqual(b, {"primary": "#be123c", "secondary": "#fb7185"})
+
+    def test_resolve_brand_custom_wins(self):
+        b = resolve_brand(shop_row(brand_color="rose", brand_primary="#111111", brand_secondary="#222222"))
+        self.assertEqual(b, {"primary": "#111111", "secondary": "#222222"})
+
+    def test_resolve_brand_partial_custom(self):
+        b = resolve_brand(shop_row(brand_color="rose", brand_primary="#111111"))
+        self.assertEqual(b["primary"], "#111111")
+        self.assertEqual(b["secondary"], "#fb7185")
+
+    def test_resolve_brand_none(self):
+        self.assertEqual(resolve_brand(shop_row()), {"primary": None, "secondary": None})
 
     def test_replace_approved_subdomain_releases_vercel_domain(self):
         updated = shop_row(subdomain="newname", subdomain_status="pending")
@@ -327,6 +380,8 @@ class ResolveSiteTests(unittest.TestCase):
         self.assertEqual(res["shop_id"], 42)
         self.assertEqual(res["subdomain"], "happypaws")
         self.assertEqual(res["brand_color"], "teal")
+        self.assertEqual(res["brand_primary"], "#0f766e")
+        self.assertEqual(res["brand_secondary"], "#14b8a6")
         self.assertTrue(res["offers"]["products"])
         self.cache.set.assert_called_once()
 

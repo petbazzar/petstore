@@ -30,6 +30,7 @@ import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
+import { ShopComingSoon } from "@/components/ShopComingSoon";
 
 const SERVICE_TABS = [
   { key: "grooming", label: "Grooming", icon: Sparkles },
@@ -41,7 +42,7 @@ const SERVICE_TABS = [
 ];
 
 export default function ServicesPage() {
-  const { user, setAuthModalOpen, locality, showToast } = useApp();
+  const { user, setAuthModalOpen, locality, showToast, shopSite } = useApp();
   const [selectedPet, setSelectedPet] = useState<string>("dogs");
   const [serviceType, setServiceType] = useState<string>("grooming");
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
@@ -140,8 +141,16 @@ export default function ServicesPage() {
       service_type: serviceType,
       lat: String(locality.lat),
       lng: String(locality.lng),
-    })}`
+    })}${shopSite ? `&shop_id=${shopSite.shop_id}` : ""}`
     : null);
+
+  // Shop-mode: only the service types this shop actually offers are shown.
+  const serviceTabs = shopSite?.offers
+    ? SERVICE_TABS.filter((t) => t.key === "all" || shopSite.offers?.[t.key as keyof typeof shopSite.offers])
+    : SERVICE_TABS;
+  useEffect(() => {
+    if (!serviceTabs.some((t) => t.key === serviceType)) setServiceType("all");
+  }, [serviceTabs, serviceType]);
 
   useEffect(() => setSelectedPkgByShop({}), [data]);
 
@@ -178,10 +187,12 @@ export default function ServicesPage() {
               <ShieldCheck className="h-3.5 w-3.5" /> 100% Registered Uyimo Madurai Shops
             </span>
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
-              Choose your pet, compare verified care &amp; exact prices.
+              {shopSite ? `Pet care services by ${shopSite.name}` : "Choose your pet, compare verified care & exact prices."}
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
-              Every Grooming studio, Pet Hostel, and Vet Specialist listed here is an onboarded Uyimo shop with live shop-set variants (Normal, Premium, AC Hostel) and exact per-km Pickup &amp; Drop pricing from <strong>{locality.name}</strong>.
+              {shopSite
+                ? <>Book grooming, boarding &amp; vet care directly from your neighborhood shop — with exact per-km Pickup &amp; Drop pricing from <strong>{locality.name}</strong>.</>
+                : <>Every Grooming studio, Pet Hostel, and Vet Specialist listed here is an onboarded Uyimo shop with live shop-set variants (Normal, Premium, AC Hostel) and exact per-km Pickup &amp; Drop pricing from <strong>{locality.name}</strong>.</>}
             </p>
           </div>
           <div className="h-56 lg:col-span-5 lg:h-auto">
@@ -250,7 +261,7 @@ export default function ServicesPage() {
             >
               {petTypes.length > 1 ? 2 : 1}
             </span>
-            {SERVICE_TABS.map((tab) => {
+            {serviceTabs.map((tab) => {
               const active = serviceType === tab.key;
               return (
                 <ActionButton
@@ -314,6 +325,8 @@ export default function ServicesPage() {
           </div>
         ) : failed ? (
           <StorefrontLoadError title="We couldn't load nearby services" onRetry={retry} />
+        ) : services.length === 0 && shopSite && serviceType === "all" ? (
+          <ShopComingSoon what="services" />
         ) : services.length === 0 ? (
           <div className="pb-card p-12 text-center">
             <div role="status">

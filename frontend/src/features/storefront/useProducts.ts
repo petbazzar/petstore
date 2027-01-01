@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProducts, type ProductsResponse, type ProductSummary, type StorefrontFilters } from "./api";
 import { peekCache, readCache, writeCache } from "@/lib/requestCache";
-import type { Locality } from "@/context/AppContext";
+import { useApp, type Locality } from "@/context/AppContext";
 
 export const PRODUCTS_PAGE_SIZE = 24;
 
@@ -70,7 +70,14 @@ export function buildProductsQs(query: ProductQuery, page: number, locality: Loc
 }
 
 export function useProducts(query: ProductQuery, locality: Locality | null) {
-  const qs = useMemo(() => buildProductsQs(query, 1, locality), [query, locality]);
+  const { shopSite } = useApp();
+  // Shop-mode storefronts always pin to that shop — even if the URL carries
+  // another shop_id (shared links).
+  const scopedQuery = useMemo(
+    () => (shopSite ? { ...query, shopId: String(shopSite.shop_id) } : query),
+    [query, shopSite]
+  );
+  const qs = useMemo(() => buildProductsQs(scopedQuery, 1, locality), [scopedQuery, locality]);
   const cacheKey = `products:${qs}`;
   const [items, setItems] = useState<ProductSummary[]>(() => peekCache<ProductsCacheEntry>(cacheKey)?.items ?? []);
   const [filters, setFilters] = useState<StorefrontFilters | null>(() => peekCache<ProductsCacheEntry>(cacheKey)?.filters ?? null);
@@ -108,7 +115,7 @@ export function useProducts(query: ProductQuery, locality: Locality | null) {
     if (attempt === 0 && readCache(cacheKey) !== undefined) return;
     const want = Math.max(hit?.page ?? 1, 1) * PRODUCTS_PAGE_SIZE;
     const controller = new AbortController();
-    getProducts(buildProductsQs(query, 1, locality, want), controller.signal)
+    getProducts(buildProductsQs(scopedQuery, 1, locality, want), controller.signal)
       .then((res: ProductsResponse) => {
         if (seq.current !== mySeq) return;
         const products = res.products || [];
@@ -131,14 +138,14 @@ export function useProducts(query: ProductQuery, locality: Locality | null) {
         if (seq.current === mySeq) setLoading(false);
       });
     return () => controller.abort();
-  }, [cacheKey, query, locality, attempt]);
+  }, [cacheKey, scopedQuery, locality, attempt]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore) return;
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
-      const res = await getProducts(buildProductsQs(query, nextPage, locality));
+      const res = await getProducts(buildProductsQs(scopedQuery, nextPage, locality));
       const next = res.products || [];
       const merged = [...itemsRef.current, ...next];
       const more = next.length >= PRODUCTS_PAGE_SIZE;
@@ -151,7 +158,7 @@ export function useProducts(query: ProductQuery, locality: Locality | null) {
     } finally {
       setLoadingMore(false);
     }
-  }, [hasMore, loadingMore, page, query, locality, cacheKey, filters]);
+  }, [hasMore, loadingMore, page, scopedQuery, locality, cacheKey, filters]);
 
   return { items, filters, loading, loadingMore, failed, hasMore, loadMore, retry: () => setAttempt((v) => v + 1) };
 }

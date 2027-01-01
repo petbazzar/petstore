@@ -104,7 +104,7 @@ class PetFiltersTests(unittest.TestCase):
     def test_focus_scopes_species_and_breeds(self):
         payload, cur = self.run_filters(pet_discovery, True)
         species_sql, species_params = sql_and_params(cur, "FROM pet_types")
-        self.assertIn("WHERE slug = ANY(%s)", species_sql)
+        self.assertIn("WHERE pt.slug = ANY(%s)", species_sql)
         self.assertEqual(species_params[0], ["dogs"])
         breeds_sql, breeds_params = sql_and_params(cur, "FROM breeds b")
         self.assertIn("AND pt.slug = ANY(%s)", breeds_sql)

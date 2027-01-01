@@ -24,12 +24,14 @@ from app.services.product_search import (
     semantic_candidates,
     semantic_enabled,
 )
-from app.services.tables import ensure_location_tables
+from app.services.tables import ensure_location_tables, preferred_shop_id as _preferred_shop_id
+from app.services.coupons import coupon_discount, coupon_error, lookup_coupon, normalize_code
 from app.services.variant_images import ensure_variant_image_schema
 from app.services.pet_focus import focus_pet_type, focus_pet_types, focus_slugs, service_pet_slugs, service_pet_types
+from app.services.offer_ranking import prefer_shop, rank_offers
 from app.config import PET_TYPE_FOCUS
 from app.cache import cache
-from app.auth import get_current_user
+from app.auth import get_current_user, get_optional_user
 
 router = APIRouter(prefix="/api", tags=["storefront"])
 
@@ -48,7 +50,7 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
     """Map a request host to an approved shop site. The customer frontend's
     middleware calls this for `<sub>.<STOREFRONT_BASE_DOMAIN>` hosts; the
     shop-mode layer then scopes + brands every page to that shop."""
-    from app.services.shop_storefront import extract_subdomain, ensure_shop_storefront_schema, BRAND_COLORS
+    from app.services.shop_storefront import extract_subdomain, ensure_shop_storefront_schema, resolve_brand
     ensure_shop_storefront_schema()
     sub = extract_subdomain(host)
     if not sub:
@@ -73,7 +75,7 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
             shop = cur.fetchone()
     if not shop:
         raise HTTPException(status_code=404, detail="Shop site not found")
-    palette = BRAND_COLORS.get(shop["brand_color"] or "") or {}
+    palette = resolve_brand(shop)
     payload = {
         "shop_id": shop["id"],
         "slug": shop["slug"],
@@ -81,8 +83,9 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
         "subdomain": shop["subdomain"],
         "brand_logo_url": shop["brand_logo_url"],
         "brand_color": shop["brand_color"],
-        "brand_primary": palette.get("primary"),
-        "brand_accent": palette.get("accent"),
+        "brand_primary": palette["primary"],
+        "brand_secondary": palette["secondary"],
+        "brand_accent": palette["secondary"],
         "brand_tagline": shop["brand_tagline"],
         "image_url": shop["image_url"],
         "description": shop["description"],
@@ -103,13 +106,104 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
     return payload
 
 
+def _enrich_shops(cur, shops: list, lat: float, lng: float, pincode: str) -> list:
+    """Attach per-customer serviceability (distance, fee, ETA, slabs) to shop
+    rows, deliverable-first then nearest. Shared by home + /storefront/shops."""
+    cur.execute("SELECT * FROM shop_delivery_slabs ORDER BY min_km ASC")
+    slabs_by_shop = {}
+    for sl in cur.fetchall():
+        slabs_by_shop.setdefault(sl["shop_id"], []).append(sl)
+
+    enriched = []
+    for s in shops:
+        res = check_serviceability(cur, s, lat, lng, pincode)
+        s_copy = dict(s)
+        s_copy["distance_km"] = res["distance_km"]
+        s_copy["delivery"] = {
+            "can_deliver": res["deliverable"],
+            "distance_km": res["distance_km"],
+            "delivery_charge_inr": res["delivery_fee_inr"],
+            "estimated_time": res["estimated_time"],
+            "reason": res["reason"],
+            "min_order_inr": res.get("min_order_inr", 0),
+            "delivery_mode": res.get("delivery_mode"),
+            "max_delivery_km": float(s["max_delivery_km"]),
+            "free_delivery_above_inr": float(s["free_delivery_above_inr"]),
+        }
+        s_copy["deliverable"] = res["deliverable"]
+        s_copy["slabs"] = slabs_by_shop.get(s["id"], [])
+        enriched.append(s_copy)
+    # Deliverable shops first, then nearest — browsing never restricted
+    enriched.sort(key=lambda x: (not x["deliverable"], x["distance_km"]))
+    return enriched
+
+
+@router.get("/storefront/shops")
+def list_shops(
+    lat: float = Query(9.9252),
+    lng: float = Query(78.1490),
+    pincode: str = Query(""),
+):
+    """P3: shops as first-class browse targets — every approved shop with
+    per-customer delivery terms + a link to its own branded subdomain."""
+    cache_key = f"storefront:shops:{round(lat, 2)}:{round(lng, 2)}:{pincode}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT s.*,
+                       (SELECT COUNT(*) FROM shop_listings sl JOIN product_variants pv ON pv.id = sl.variant_id
+                        JOIN master_products mp ON mp.id = pv.master_product_id
+                        WHERE sl.shop_id = s.id AND sl.is_active = TRUE AND sl.stock_qty > 0 AND mp.is_active = TRUE) AS product_count,
+                       (SELECT COUNT(*) FROM pet_listings pl
+                        WHERE pl.shop_id = s.id AND pl.approval_status IN ('approved','published')
+                          AND pl.availability_status IN ('available','reserved')) AS pet_count
+                FROM shops s
+                WHERE s.status = 'approved'
+                ORDER BY s.rating DESC
+                """
+            )
+            enriched = _enrich_shops(cur, cur.fetchall(), lat, lng, pincode)
+    payload = {
+        "shops": [
+            {
+                "id": s["id"], "name": s["name"], "slug": s["slug"],
+                "locality": s["locality"], "city": s.get("city"), "pincode": s.get("pincode"),
+                "image_url": s.get("image_url"), "rating": s.get("rating"),
+                "review_count": s.get("review_count"), "phone": s.get("phone"),
+                "distance_km": s["distance_km"], "delivery": s["delivery"],
+                "deliverable": s["deliverable"], "slabs": s["slabs"],
+                "subdomain": s.get("subdomain"),
+                "subdomain_status": s.get("subdomain_status"),
+                "product_count": s.get("product_count", 0),
+                "pet_count": s.get("pet_count", 0),
+                "offers": {
+                    "products": bool(s.get("offers_products")),
+                    "grooming": bool(s.get("offers_grooming")),
+                    "hostel": bool(s.get("offers_hostel")),
+                    "vet": bool(s.get("offers_vet")),
+                    "training": bool(s.get("offers_training")),
+                    "mating": bool(s.get("offers_mating")),
+                },
+            }
+            for s in enriched
+        ]
+    }
+    cache.set(cache_key, payload, ttl=120)
+    return payload
+
+
 @router.get("/storefront/home")
 def storefront_home(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
     pincode: str = Query(""),
+    shop_id: Optional[int] = None,
 ):
-    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{PET_TYPE_FOCUS}"
+    cache_key = f"storefront:home:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{PET_TYPE_FOCUS}:{shop_id}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -149,6 +243,7 @@ def storefront_home(
                 JOIN categories c ON c.id = mp.category_id
                 JOIN product_variants pv ON pv.master_product_id = mp.id AND pv.is_active = TRUE
                 LEFT JOIN shop_listings sl ON sl.variant_id = pv.id AND sl.is_active = TRUE AND sl.stock_qty > 0
+                    {"AND sl.shop_id = %s" if shop_id else ""}
                 WHERE mp.is_active = TRUE
                   AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
                   {"AND pt.slug = ANY(%s)" if PET_TYPE_FOCUS else ""}
@@ -157,41 +252,17 @@ def storefront_home(
                 ORDER BY mp.is_featured DESC, mp.id ASC
                 LIMIT 12
                 """,
-                [focus_slugs()] if PET_TYPE_FOCUS else [],
+                ([shop_id] if shop_id else []) + ([focus_slugs()] if PET_TYPE_FOCUS else []),
             )
             featured_products = cur.fetchall()
 
-            cur.execute("SELECT * FROM shops WHERE status = 'approved' ORDER BY rating DESC")
-            shops = cur.fetchall()
-            cur.execute("SELECT * FROM shop_delivery_slabs ORDER BY min_km ASC")
-            all_slabs = cur.fetchall()
-            slabs_by_shop = {}
-            for sl in all_slabs:
-                slabs_by_shop.setdefault(sl["shop_id"], []).append(sl)
+            cur.execute(
+                f"SELECT * FROM shops WHERE status = 'approved' {'AND id = %s' if shop_id else ''} ORDER BY rating DESC",
+                [shop_id] if shop_id else [],
+            )
+            enriched_shops = _enrich_shops(cur, cur.fetchall(), lat, lng, pincode)
 
-            enriched_shops = []
-            for s in shops:
-                res = check_serviceability(cur, s, lat, lng, pincode)
-                s_copy = dict(s)
-                s_copy["distance_km"] = res["distance_km"]
-                s_copy["delivery"] = {
-                    "can_deliver": res["deliverable"],
-                    "distance_km": res["distance_km"],
-                    "delivery_charge_inr": res["delivery_fee_inr"],
-                    "estimated_time": res["estimated_time"],
-                    "reason": res["reason"],
-                    "min_order_inr": res.get("min_order_inr", 0),
-                    "delivery_mode": res.get("delivery_mode"),
-                    "max_delivery_km": float(s["max_delivery_km"]),
-                    "free_delivery_above_inr": float(s["free_delivery_above_inr"]),
-                }
-                s_copy["deliverable"] = res["deliverable"]
-                s_copy["slabs"] = slabs_by_shop.get(s["id"], [])
-                enriched_shops.append(s_copy)
-            # Deliverable shops first, then nearest — browsing never restricted
-            enriched_shops.sort(key=lambda x: (not x["deliverable"], x["distance_km"]))
-
-            cur.execute("SELECT * FROM services ORDER BY rating DESC LIMIT 4")
+            cur.execute(f"SELECT * FROM services {'WHERE FALSE' if shop_id else ''} ORDER BY rating DESC LIMIT 4")
             services = cur.fetchall()
             for sv in services:
                 sv["distance_km"] = calc_distance_km(lat, lng, float(sv["latitude"]), float(sv["longitude"]))
@@ -714,11 +785,21 @@ def product_detail(
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
     pincode: str = Query(""),
+    shop_id: Optional[int] = None,
+    user: Optional[dict] = Depends(get_optional_user),
 ):
-    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{PET_TYPE_FOCUS}"
+    # Preferred shop (P4) re-ranks offers after the cache — the cached payload
+    # itself stays user-agnostic.
+    preferred_shop_id: Optional[int] = None
+    if user:
+        with get_db() as _conn:
+            ensure_location_tables(_conn)
+            with _conn.cursor() as _cur:
+                preferred_shop_id = _preferred_shop_id(_cur, user["id"])
+    cache_key = f"storefront:product:{slug}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{PET_TYPE_FOCUS}:{shop_id}"
     cached = cache.get(cache_key)
     if cached is not None:
-        return cached
+        return prefer_shop(cached, preferred_shop_id)
     with get_db() as conn:
         ensure_variant_image_schema(conn)
         with conn.cursor() as cur:
@@ -767,9 +848,10 @@ def product_detail(
                     FROM shop_listings sl
                     JOIN shops s ON s.id = sl.shop_id
                     WHERE sl.variant_id = %s AND sl.is_active = TRUE AND s.status = 'approved'
+                    {'AND sl.shop_id = %s' if shop_id else ''}
                     ORDER BY sl.price_inr ASC
                     """,
-                    (v["id"],),
+                    (v["id"], shop_id) if shop_id else (v["id"],),
                 )
                 offers = []
                 for row in cur.fetchall():
@@ -800,14 +882,9 @@ def product_detail(
                         else ("low_stock" if row["stock_qty"] <= row["low_stock_threshold"] else "in_stock")
                     )
                     offers.append(offer)
-                # Deliverable & in-stock offers first, sorted by total landed price
-                offers.sort(
-                    key=lambda o: (
-                        not o["delivery"]["can_deliver"],
-                        o["stock_qty"] <= 0,
-                        float(o["price_inr"]) + float(o["delivery"]["delivery_charge_inr"] or 0),
-                    )
-                )
+                # P2 ranking: preferred > fulfillable > distance > rating > landed price.
+                # Price is never the primary sort — no sticker-price leaderboard.
+                offers = rank_offers(offers)
                 v_copy = dict(v)
                 v_copy["offers"] = offers
                 enriched_variants.append(v_copy)
@@ -830,7 +907,7 @@ def product_detail(
 
             payload = {"product": product, "variants": enriched_variants, "images": gallery}
             cache.set(cache_key, payload, ttl=90)
-            return payload
+            return prefer_shop(payload, preferred_shop_id)
 
 
 SERVICE_TYPE_FLAG_COL = {
@@ -859,8 +936,9 @@ def list_services(
     q: Optional[str] = None,
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
+    shop_id: Optional[int] = None,
 ):
-    cache_key = f"storefront:services:{pet}:{service_type}:{q}:{round(lat, 2)}:{round(lng, 2)}:{PET_TYPE_FOCUS}"
+    cache_key = f"storefront:services:{pet}:{service_type}:{q}:{round(lat, 2)}:{round(lng, 2)}:{PET_TYPE_FOCUS}:{shop_id}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -890,6 +968,9 @@ def list_services(
             params: list = []
             if norm_type and norm_type != "all" and norm_type in type_flag_col:
                 where.append(f"s.{type_flag_col[norm_type]} = TRUE")
+            if shop_id:
+                where.append("s.id = %s")
+                params.append(shop_id)
             if q:
                 where.append("(s.name ILIKE %s OR s.locality ILIKE %s OR s.vet_specialization ILIKE %s)")
                 like = f"%{q}%"
@@ -1112,6 +1193,29 @@ class CheckoutRequest(BaseModel):
     lat: float
     lng: float
     notes: str = ""
+    # P5: per-shop promo codes, keyed by shop_id — a multi-shop cart can apply
+    # one coupon per shop group.
+    coupons: dict[str, str] = {}
+
+
+@router.get("/coupons/validate")
+def validate_coupon(
+    shop_id: int = Query(...),
+    code: str = Query("", max_length=40),
+    subtotal: float = Query(0, ge=0),
+):
+    """Preview a shop coupon for the cart UI — same rules as checkout."""
+    with get_db() as conn:
+        ensure_location_tables(conn)
+        with conn.cursor() as cur:
+            row = lookup_coupon(cur, shop_id, code)
+            err = coupon_error(row, subtotal)
+            return {
+                "code": normalize_code(code),
+                "valid": err is None,
+                "reason": err,
+                "discount_inr": 0 if err else coupon_discount(row, subtotal),
+            }
 
 
 @router.post("/orders")
@@ -1176,19 +1280,29 @@ def create_cod_order(body: CheckoutRequest, user: dict = Depends(get_current_use
                     raise HTTPException(status_code=400, detail=f"{shop_info['shop_name']}: {res['reason']}")
                 dist = res["distance_km"]
                 delivery_charge = float(res["delivery_fee_inr"] or 0)
-                total = subtotal + delivery_charge
+
+                # P5: apply this shop's coupon against its item subtotal.
+                coupon_code = normalize_code((body.coupons or {}).get(str(shop_id)))
+                discount = 0.0
+                if coupon_code:
+                    coupon = lookup_coupon(cur, shop_id, coupon_code)
+                    err = coupon_error(coupon, subtotal)
+                    if err:
+                        raise HTTPException(status_code=400, detail=f"{shop_info['shop_name']}: {err}")
+                    discount = coupon_discount(coupon, subtotal)
+                total = subtotal - discount + delivery_charge
                 order_num = f"PB-2026-{random.randint(1100, 9999)}"
 
                 cur.execute(
                     """
                     INSERT INTO orders
-                        (order_number, customer_id, shop_id, status, payment_method, subtotal_inr, delivery_charge_inr, total_inr, distance_km,
+                        (order_number, customer_id, shop_id, status, payment_method, subtotal_inr, discount_inr, coupon_code, delivery_charge_inr, total_inr, distance_km,
                          delivery_address, delivery_locality, delivery_pincode, delivery_lat, delivery_lng, customer_phone, notes)
-                    VALUES (%s, %s, %s, 'placed', 'COD', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, 'placed', 'COD', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING *
                     """,
                     (
-                        order_num, user["id"], shop_id, subtotal, delivery_charge, total, dist,
+                        order_num, user["id"], shop_id, subtotal, discount, coupon_code or None, delivery_charge, total, dist,
                         body.delivery_address, body.delivery_locality, body.delivery_pincode, body.lat, body.lng,
                         body.customer_phone, body.notes,
                     ),

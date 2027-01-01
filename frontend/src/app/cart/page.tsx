@@ -18,9 +18,12 @@ import {
   Loader2,
   Pencil,
   Package,
+  BadgePercent,
 } from "lucide-react";
 import { StorefrontHeader } from "@/components/StorefrontHeader";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
+import { CouponField } from "@/components/CouponField";
+import { validateCoupon } from "@/features/orders/api";
 import { useApp } from "@/context/AppContext";
 import { HungryDog, DogDeliverOverlay } from "@/components/mobile/DogLoader";
 import { apiFetch, formatINR } from "@/lib/api";
@@ -48,6 +51,26 @@ export default function CartPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [confirmedOrders, setConfirmedOrders] = useState<any[] | null>(null);
+  // P5: applied coupons keyed by shop_id.
+  const [coupons, setCoupons] = useState<Record<number, { code: string; discount_inr: number }>>({});
+
+  const applyCoupon = async (shopId: number, code: string): Promise<string | null> => {
+    const group = groupedByShop.find((g) => g.shop_id === shopId);
+    if (!group || !code.trim()) return null;
+    try {
+      const res = await validateCoupon(shopId, code.trim(), group.subtotal);
+      if (!res.valid) {
+        setCoupons((prev) => { const next = { ...prev }; delete next[shopId]; return next; });
+        return res.reason || "Invalid coupon";
+      }
+      setCoupons((prev) => ({ ...prev, [shopId]: { code: res.code, discount_inr: res.discount_inr } }));
+      return null;
+    } catch {
+      return "Couldn't validate that coupon — try again";
+    }
+  };
+  const removeCoupon = (shopId: number) =>
+    setCoupons((prev) => { const next = { ...prev }; delete next[shopId]; return next; });
 
   const groupedByShop = useMemo(() => {
     const map = new Map<
@@ -155,7 +178,8 @@ export default function CartPage() {
 
   const grandSubtotal = groupedByShop.reduce((s, g) => s + g.subtotal, 0);
   const grandDelivery = groupedByShop.reduce((s, g) => s + groupDeliveryFee(g), 0);
-  const grandTotal = grandSubtotal + grandDelivery;
+  const grandDiscount = groupedByShop.reduce((s, g) => s + (coupons[g.shop_id]?.discount_inr ?? 0), 0);
+  const grandTotal = grandSubtotal - grandDiscount + grandDelivery;
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,6 +210,9 @@ export default function CartPage() {
           lat: locality.lat,
           lng: locality.lng,
           notes,
+          coupons: Object.fromEntries(
+            Object.entries(coupons).map(([sid, c]) => [sid, c.code])
+          ),
         }),
       });
       clearCart();
@@ -453,6 +480,15 @@ export default function CartPage() {
                         </div>
                       ))}
                     </div>
+
+                    <div className="border-t pt-3" style={{ borderColor: "var(--pb-border)" }}>
+                      <CouponField
+                        shopId={group.shop_id}
+                        applied={coupons[group.shop_id]}
+                        applyCoupon={applyCoupon}
+                        removeCoupon={removeCoupon}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -588,6 +624,16 @@ export default function CartPage() {
                         {grandDelivery === 0 ? "FREE" : formatINR(grandDelivery)}
                       </span>
                     </div>
+                    {grandDiscount > 0 && (
+                      <div className="flex justify-between">
+                        <span className="inline-flex items-center gap-1" style={{ color: "var(--pb-success)" }}>
+                          <BadgePercent className="h-3.5 w-3.5" /> Coupon savings
+                        </span>
+                        <span className="font-semibold" style={{ color: "var(--pb-success)" }}>
+                          −{formatINR(grandDiscount)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between border-t pt-2.5 text-lg font-extrabold" style={{ borderColor: "var(--pb-border)" }}>
                       <span>Total Payable (COD)</span>
                       <span>{formatINR(grandTotal, 2)}</span>

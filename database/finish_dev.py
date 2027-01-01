@@ -31,7 +31,15 @@ for line in open(os.path.join(BASE, "..", "backend", ".env"), encoding="utf-8"):
         k, v = line.split("=", 1)
         env[k.strip()] = v.strip().strip('"').strip("'")
 
-db = os.getenv("DATABASE_URL") or env["DATABASE_URL"]
+# TARGET=prod pushes to the prod DB (same fixups, optional shop seed via
+# SEED_SHOP_ID=0 to skip — prod shops list real stock themselves).
+TARGET = os.getenv("TARGET", "dev")
+if TARGET == "prod":
+    db = os.getenv("PROD_DATABASE_URL") or env["PROD_DATABASE_URL"]
+    if ".pooler." in db and "postgres." not in db.split("@")[0]:
+        db = db.replace("postgresql://postgres:", "postgresql://postgres.sogwrxsiggvnhusrkjab:")
+else:
+    db = os.getenv("DATABASE_URL") or env["DATABASE_URL"]
 SHOP_ID = int(os.getenv("SEED_SHOP_ID") or "1")
 
 # ---------- dump index ----------
@@ -129,15 +137,19 @@ cur.execute("""UPDATE master_products
 print(f"cleared _low_confidence: {cur.rowcount}", flush=True)
 
 # ---------- seed shop listings ----------
-cur.execute("""INSERT INTO shop_listings (shop_id, variant_id, price_inr, stock_qty, is_active)
-               SELECT %s, id, COALESCE(mrp_inr, 0), 1, TRUE FROM product_variants
-               ON CONFLICT (shop_id, variant_id) DO NOTHING""", (SHOP_ID,))
-print(f"shop_listings seeded for shop {SHOP_ID}: {cur.rowcount} new rows", flush=True)
+if SHOP_ID:
+    cur.execute("""INSERT INTO shop_listings (shop_id, variant_id, price_inr, stock_qty, is_active)
+                   SELECT %s, id, COALESCE(mrp_inr, 0), 1, TRUE FROM product_variants
+                   ON CONFLICT (shop_id, variant_id) DO NOTHING""", (SHOP_ID,))
+    print(f"shop_listings seeded for shop {SHOP_ID}: {cur.rowcount} new rows", flush=True)
+else:
+    print("shop seeding skipped (SEED_SHOP_ID=0)", flush=True)
 
 conn.commit()
 cur.execute("SELECT count(*) FROM master_products"); n_p = cur.fetchone()[0]
 cur.execute("SELECT count(*) FROM product_variants"); n_v = cur.fetchone()[0]
-cur.execute("SELECT count(*) FROM shop_listings WHERE shop_id=%s", (SHOP_ID,)); n_l = cur.fetchone()[0]
-print(f"final: products={n_p} variants={n_v} listings={n_l}", flush=True)
+cur.execute("SELECT count(*) FROM shop_listings" + (" WHERE shop_id=%s" if SHOP_ID else ""), (SHOP_ID,) if SHOP_ID else ())
+n_l = cur.fetchone()[0]
+print(f"[{TARGET}] final: products={n_p} variants={n_v} listings={n_l}", flush=True)
 conn.close()
 print("finish_dev done", flush=True)
