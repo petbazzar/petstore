@@ -58,6 +58,9 @@ STOREFRONT_BASE_DOMAIN = os.getenv("STOREFRONT_BASE_DOMAIN", "uyimo.in")
 SEMANTIC_SEARCH_ENABLED = os.getenv("SEMANTIC_SEARCH", "true").lower() not in ("0", "false", "off")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
 SEMANTIC_MIN_SIMILARITY = float(os.getenv("SEMANTIC_MIN_SIMILARITY", "0.45"))
+# Products embedded per backfill batch — small batches cap the ONNX inference
+# memory spike (256-text batches can transiently push a 512MB instance OOM).
+EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(

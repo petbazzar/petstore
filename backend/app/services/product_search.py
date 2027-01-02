@@ -27,7 +27,7 @@ import threading
 from typing import Optional
 
 from app.cache import cache
-from app.config import EMBEDDING_MODEL, SEMANTIC_MIN_SIMILARITY, SEMANTIC_SEARCH_ENABLED
+from app.config import EMBEDDING_BATCH_SIZE, EMBEDDING_MODEL, SEMANTIC_MIN_SIMILARITY, SEMANTIC_SEARCH_ENABLED
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ def ensure_product_embedding_schema() -> bool:
     return ok
 
 
-def _missing_embedding_ids(cur, limit: int = 256) -> list:
+def _missing_embedding_ids(cur, limit: int = EMBEDDING_BATCH_SIZE) -> list:
     cur.execute(
         """
         SELECT mp.id FROM master_products mp
