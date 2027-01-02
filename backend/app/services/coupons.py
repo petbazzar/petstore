@@ -49,6 +49,7 @@ def ensure_coupon_schema(conn) -> None:
         if _ensured:
             return
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '2500'")
             for stmt in _DDL:
                 cur.execute(stmt)
         conn.commit()

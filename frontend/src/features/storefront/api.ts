@@ -21,6 +21,7 @@ export interface ProductSummary {
   // variant_view listings emit one row per sellable variant.
   variant_id?: number;
   variant_label?: string;
+  weight_grams?: number;
   // Present only when the catalog is pinned to one shop (?shop_id= or a shop
   // subdomain): that shop's cheapest in-stock listing + delivery quote, for
   // one-tap Add to Cart on the listing card. Null when the shop has no live

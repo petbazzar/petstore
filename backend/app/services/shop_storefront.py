@@ -68,6 +68,7 @@ def ensure_shop_storefront_schema() -> None:
         return
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '2500'")
             cur.execute(
                 """
                 ALTER TABLE shops

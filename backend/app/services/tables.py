@@ -149,6 +149,10 @@ def ensure_location_tables(conn) -> None:
             return
         has_postgis = _detect_postgis(conn)
         with conn.cursor() as cur:
+            # Bound lock waits: a stuck ALTER must abort fast and leave the
+            # lock queue — an AccessExclusive waiter otherwise blocks every
+            # reader behind it and wedges the API.
+            cur.execute("SET LOCAL lock_timeout = '2500'")
             for stmt in _CORE_DDL:
                 cur.execute(stmt)
             if has_postgis:

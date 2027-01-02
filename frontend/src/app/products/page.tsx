@@ -24,7 +24,7 @@ import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { LocationGate } from "@/components/LocationModal";
 import { Pager } from "@/components/Pager";
-import { formatINR } from "@/lib/api";
+import { formatINR, variantDisplayLabel } from "@/lib/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 import { ShopComingSoon } from "@/components/ShopComingSoon";
@@ -897,7 +897,7 @@ function ProductsContent() {
                       </h2>
                       {p.variant_label && (
                         <div className="mt-0.5 truncate text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
-                          {p.variant_label}
+                          {variantDisplayLabel(p.variant_label, p.weight_grams)}
                         </div>
                       )}
                       <div className="mt-auto pt-3">

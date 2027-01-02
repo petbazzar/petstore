@@ -151,6 +151,7 @@ def ensure_product_facet_schema() -> None:
 
         with get_db() as conn:
             with conn.cursor() as cur:
+                cur.execute("SET LOCAL lock_timeout = '2500'")
                 for stmt in _SCHEMA_SQL:
                     cur.execute(stmt)
                 cur.execute("SELECT COUNT(*) AS c FROM product_facets")

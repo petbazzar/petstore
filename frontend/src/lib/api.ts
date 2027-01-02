@@ -59,3 +59,18 @@ export function formatINR(amount: number | string | null | undefined, maximumFra
     maximumFractionDigits,
   }).format(num);
 }
+
+// Imported catalogs often store the full product title as the variant label.
+// For card display prefer a short label — the raw label when brief, the
+// pack weight when it isn't, truncated as a last resort.
+export function variantDisplayLabel(label: string | null | undefined, weightGrams?: number | null): string {
+  const l = (label || "").trim();
+  if (l && l.length <= 30) return l;
+  const w = Number(weightGrams || 0);
+  if (w >= 1000) {
+    const kg = w / 1000;
+    return `${Number.isInteger(kg) ? kg : kg.toFixed(1)} kg`;
+  }
+  if (w > 0) return `${w} g`;
+  return l ? `${l.slice(0, 30).trimEnd()}…` : "";
+}

@@ -62,6 +62,7 @@ def ensure_analytics_schema(cur) -> None:
     global _schema_ready
     if _schema_ready:
         return
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS site_events (

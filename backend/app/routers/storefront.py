@@ -490,8 +490,8 @@ def list_products(
             # product-level via facet_query's own GROUP BY mp.id.
             if variant_view:
                 img_col = "COALESCE(NULLIF(pv.image_url, ''), NULLIF(mp.image_url, ''))"
-                variant_cols = ", pv.id AS variant_id, pv.label AS variant_label"
-                group_cols = "mp.id, pv.id, pv.label, pv.image_url, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
+                variant_cols = ", pv.id AS variant_id, pv.label AS variant_label, pv.weight_grams"
+                group_cols = "mp.id, pv.id, pv.label, pv.image_url, pv.weight_grams, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
             else:
                 img_col = "COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, '')))"
                 variant_cols = ""

@@ -50,6 +50,7 @@ def ensure_catalog_audit_schema() -> None:
         return
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '2500'")
             for stmt in _AUDIT_SCHEMA_SQL:
                 cur.execute(stmt)
         conn.commit()

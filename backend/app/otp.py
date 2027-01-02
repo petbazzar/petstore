@@ -60,6 +60,7 @@ def ensure_otp_schema():
         return
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '2500'")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS auth_otp_challenges (
                     id TEXT PRIMARY KEY, phone TEXT NOT NULL, role TEXT NOT NULL,

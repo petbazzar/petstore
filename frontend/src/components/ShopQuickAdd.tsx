@@ -84,7 +84,7 @@ export function ShopQuickAdd({ product, compact = false }: { product: ProductSum
           className={`pb-btn-primary flex w-full items-center justify-center gap-1.5 rounded-xl text-xs font-bold shadow-sm transition ${compact ? "px-3 py-2" : "px-4 py-2.5"}`}
         >
           <ShoppingBag className="h-4 w-4" />
-          Add{offer.variant_label && (product.variant_id || (product.variant_count ?? 0) > 1) ? ` · ${offer.variant_label}` : ""}
+          Add
         </ActionButton>
       )}
     </div>

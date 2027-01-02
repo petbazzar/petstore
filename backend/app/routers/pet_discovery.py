@@ -426,6 +426,7 @@ def create_pet_enquiry(listing_id: int, body: PetEnquiryCreate, user: Optional[d
 # CUSTOMER FAVORITES / SHORTLIST
 # =============================================================================
 def _ensure_favorites_table(cur):
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS pet_favorites (
@@ -451,6 +452,7 @@ def _viewer_key(user: Optional[dict], viewer: Optional[str]) -> Optional[str]:
 
 
 def _ensure_views_table(cur):
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS pet_views (
@@ -467,11 +469,13 @@ def _ensure_views_table(cur):
 
 
 def _ensure_sold_at_column(cur):
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ")
 
 
 def _ensure_pair_price_columns(cur):
     """Per-sex prices for Pair listings (migration 012)."""
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS male_price_inr NUMERIC(10, 2)")
     cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS female_price_inr NUMERIC(10, 2)")
 
@@ -483,6 +487,9 @@ def _resolve_pair_prices(gender: str, price_type: str, male: Optional[float], fe
     return male, female
 
 
+_pet_notif_schema_ready = False
+
+
 def ensure_pet_notification_schema(cur):
     """Seen-tracking columns powering the shop portal's attention badges.
 
@@ -491,9 +498,14 @@ def ensure_pet_notification_schema(cur):
     - shops.pet_listing_seen_at / breed_request_seen_at: last time the shop
       opened the corresponding section, used to count "decisions since then".
     """
+    global _pet_notif_schema_ready
+    if _pet_notif_schema_ready:
+        return
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute("ALTER TABLE pet_listings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ")
     cur.execute("ALTER TABLE shops ADD COLUMN IF NOT EXISTS pet_listing_seen_at TIMESTAMPTZ")
     cur.execute("ALTER TABLE shops ADD COLUMN IF NOT EXISTS breed_request_seen_at TIMESTAMPTZ")
+    _pet_notif_schema_ready = True
 
 
 def _purge_sold_listings(cur) -> list[str]:

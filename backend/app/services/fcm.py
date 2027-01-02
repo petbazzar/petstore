@@ -61,6 +61,7 @@ def ensure_device_token_schema(cur) -> None:
     global _schema_done
     if _schema_done:
         return
+    cur.execute("SET LOCAL lock_timeout = '2500'")
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS device_tokens (

@@ -111,6 +111,7 @@ def ensure_product_embedding_schema() -> bool:
         from app.db import get_db
         with get_db() as conn:
             with conn.cursor() as cur:
+                cur.execute("SET LOCAL lock_timeout = '2500'")
                 for stmt in _SCHEMA_SQL:
                     cur.execute(stmt)
             conn.commit()

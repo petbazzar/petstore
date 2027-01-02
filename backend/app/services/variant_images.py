@@ -23,8 +23,12 @@ def ensure_variant_image_schema(conn) -> None:
         if _ensured:
             return
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '2500'")
             cur.execute(
                 "ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS image_url TEXT"
+            )
+            cur.execute(
+                "ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS display_name TEXT"
             )
         conn.commit()
         _ensured = True

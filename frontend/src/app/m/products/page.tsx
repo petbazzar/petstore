@@ -11,7 +11,7 @@ import { ShopComingSoon } from "@/components/ShopComingSoon";
 import { ShopQuickAdd } from "@/components/ShopQuickAdd";
 import { useProducts } from "@/features/storefront/useProducts";
 import type { FacetOption } from "@/features/storefront/api";
-import { formatINR } from "@/lib/api";
+import { formatINR, variantDisplayLabel } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
 const SORTS = [
@@ -337,7 +337,7 @@ function ProductsInner() {
                 <div className="p-3">
                   <div className="line-clamp-2 min-h-9 text-xs font-bold leading-snug">{p.name}</div>
                   {p.variant_label && (
-                    <div className="mt-0.5 truncate text-[10px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>{p.variant_label}</div>
+                    <div className="mt-0.5 truncate text-[10px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>{variantDisplayLabel(p.variant_label, p.weight_grams)}</div>
                   )}
                   <div className="mt-1.5 flex items-baseline gap-1.5">
                     <span className="text-sm font-extrabold">{formatINR(p.min_price_inr)}</span>
