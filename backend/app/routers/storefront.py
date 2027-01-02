@@ -25,6 +25,7 @@ from app.services.product_search import (
     semantic_enabled,
 )
 from app.services.tables import ensure_location_tables, preferred_shop_id as _preferred_shop_id
+from app.services.service_pricing import ensure_service_pricing_schema, resolve_band
 from app.services.coupons import coupon_discount, coupon_error, lookup_coupon, normalize_code
 from app.services.variant_images import ensure_variant_image_schema
 from app.services.pet_focus import focus_pet_type, focus_pet_types, focus_slugs, service_pet_slugs, service_pet_types
@@ -1104,8 +1105,10 @@ def list_services(
 class ServiceBookingCreate(BaseModel):
     shop_id: int
     package_id: int
+    addon_package_ids: list[int] = []  # extra services in the same appointment
     pet_type: str = "Dogs"
     pet_name: str = ""
+    pet_weight_kg: Optional[float] = None
     booking_date: date
     time_slot: str
     include_pickup_drop: bool = False
@@ -1116,9 +1119,29 @@ class ServiceBookingCreate(BaseModel):
     notes: str = ""
 
 
+def resolve_booking_price(pkg: dict, pet_weight_kg) -> tuple[float, str]:
+    """Effective (package_price_inr, band_label) for a booking.
+
+    weight_band packages resolve the declared pet weight against the shop's
+    price matrix; hourly stores the per-hour rate (final bill set at service
+    completion); flat uses the package price.
+    """
+    if pkg.get("pricing_mode") == "weight_band":
+        if pet_weight_kg is None or float(pet_weight_kg) <= 0:
+            raise HTTPException(status_code=400, detail="Pet weight is required for this service's pricing")
+        band = resolve_band(pkg.get("price_bands") or [], float(pet_weight_kg))
+        if not band:
+            raise HTTPException(status_code=400, detail="Pet weight is outside this service's price bands")
+        return float(band["price_inr"]), band["label"]
+    if pkg.get("pricing_mode") == "hourly":
+        return float(pkg["price_inr"]), "per hour"
+    return float(pkg["price_inr"]), ""
+
+
 @router.post("/services/bookings")
 def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_current_user)):
     with get_db() as conn:
+        ensure_service_pricing_schema(conn)
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM shops WHERE id = %s AND status = 'approved'", (body.shop_id,))
             shop = cur.fetchone()
@@ -1141,8 +1164,26 @@ def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_
             )
             include_pickup = bool(body.include_pickup_drop and pickup_allowed)
             pickup_fee = round(dist * 2 * per_km) if include_pickup else 0
-            pkg_price = float(pkg["price_inr"])
-            total_inr = pkg_price + pickup_fee
+            pkg_price, band_label = resolve_booking_price(pkg, body.pet_weight_kg)
+
+            # Add-on services: same shop, active, deduped, excluding the
+            # primary package. The one declared pet weight drives band
+            # resolution for every weight-banded service in the selection.
+            addon_ids = [i for i in dict.fromkeys(body.addon_package_ids) if i != body.package_id]
+            addons = []
+            if addon_ids:
+                cur.execute(
+                    "SELECT * FROM shop_service_packages WHERE id = ANY(%s) AND shop_id = %s AND is_active = TRUE",
+                    (addon_ids, body.shop_id),
+                )
+                addons = cur.fetchall()
+                if len(addons) != len(addon_ids):
+                    raise HTTPException(status_code=400, detail="One or more add-on services are unavailable")
+            addon_rows = [
+                (a, *resolve_booking_price(a, body.pet_weight_kg))
+                for a in addons
+            ]
+            total_inr = pkg_price + sum(p for _, p, _ in addon_rows) + pickup_fee
             booking_number = f"PBS-2026-{random.randint(1000, 9999)}"
 
             cur.execute(
@@ -1151,10 +1192,10 @@ def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_
                     booking_number, customer_user_id, shop_id, package_id,
                     service_type, variant_name, pet_type, pet_name,
                     booking_date, time_slot, include_pickup_drop, distance_km,
-                    package_price_inr, pickup_drop_fee_inr, total_inr,
+                    package_price_inr, pickup_drop_fee_inr, pet_weight_kg, price_band_label, total_inr,
                     customer_phone, customer_address, notes, status
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'requested')
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'requested')
                 RETURNING *
                 """,
                 (
@@ -1172,6 +1213,8 @@ def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_
                     dist,
                     pkg_price,
                     pickup_fee,
+                    body.pet_weight_kg,
+                    band_label,
                     total_inr,
                     body.customer_phone.strip(),
                     body.customer_address.strip(),
@@ -1179,6 +1222,20 @@ def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_
                 ),
             )
             booking = cur.fetchone()
+            for i, (a, a_price, a_band) in enumerate(addon_rows):
+                cur.execute(
+                    """
+                    INSERT INTO service_booking_items
+                        (booking_id, package_id, service_type, variant_name, pet_weight_kg, price_band_label, price_inr, sort_order)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (booking["id"], a["id"], a["service_type"], a["variant_name"], body.pet_weight_kg, a_band, a_price, i),
+                )
+            booking["addons"] = [
+                {"package_id": a["id"], "service_type": a["service_type"], "variant_name": a["variant_name"],
+                 "price_band_label": a_band, "price_inr": a_price}
+                for a, a_price, a_band in addon_rows
+            ]
             events.notify(cur, events.shop_topic(shop["id"]))
             conn.commit()
             booking["shop_name"] = shop["name"]
@@ -1190,10 +1247,19 @@ def create_service_booking(body: ServiceBookingCreate, user: dict = Depends(get_
 @router.get("/services/bookings/my")
 def my_service_bookings(user: dict = Depends(get_current_user)):
     with get_db() as conn:
+        ensure_service_pricing_schema(conn)
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT sb.*, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone
+                SELECT sb.*, s.name AS shop_name, s.locality AS shop_locality, s.phone AS shop_phone,
+                    COALESCE((
+                        SELECT json_agg(json_build_object(
+                            'package_id', i.package_id, 'service_type', i.service_type,
+                            'variant_name', i.variant_name, 'price_band_label', i.price_band_label,
+                            'price_inr', i.price_inr
+                        ) ORDER BY i.sort_order, i.id)
+                        FROM service_booking_items i WHERE i.booking_id = sb.id
+                    ), '[]'::json) AS addons
                 FROM service_bookings sb
                 JOIN shops s ON s.id = sb.shop_id
                 WHERE sb.customer_user_id = %s

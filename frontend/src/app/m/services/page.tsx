@@ -15,7 +15,7 @@ import { ActionButton, ActionForm } from "@/components/ActionControls";
 import { Chip, EmptyState, RetryCard, RowSkeleton, Sheet } from "@/components/mobile/ui";
 import { ShopComingSoon } from "@/components/ShopComingSoon";
 import { useServices } from "@/features/storefront/hooks";
-import { bookService, getMyBookings, type ServicePackage, type ServiceShop } from "@/features/services/api";
+import { bookService, getMyBookings, packagePriceLabel, resolvePriceBand, type ServicePackage, type ServiceShop } from "@/features/services/api";
 import { formatINR } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
@@ -36,6 +36,8 @@ export default function MobileServices() {
   const [wantPickup, setWantPickup] = useState(false);
   const [petName, setPetName] = useState("");
   const [petType, setPetType] = useState("");
+  const [petWeight, setPetWeight] = useState("");
+  const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
   const [bookingDate, setBookingDate] = useState("");
   const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0]);
   const [customerPhone, setCustomerPhone] = useState("");
@@ -93,19 +95,33 @@ export default function MobileServices() {
     setBookingShop(s);
     setBookingPkg(pkg);
     setWantPickup(false);
+    setPetWeight("");
+    setSelectedAddons([]);
     setConfirmedBooking(null);
   };
+
+  const addonPkgs = (bookingShop?.packages || []).filter((p) => selectedAddons.includes(p.id));
+  const isBanded = bookingPkg?.pricing_mode === "weight_band";
+  const needsWeight = Boolean(isBanded || addonPkgs.some((p) => p.pricing_mode === "weight_band"));
+  const weightNum = Number(petWeight);
+  const resolvedBand = isBanded && weightNum > 0 ? resolvePriceBand(bookingPkg?.price_bands, weightNum) : null;
 
   const submitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingShop || !bookingPkg || !locality) return;
+    if (needsWeight && (!petWeight || weightNum <= 0)) {
+      showToast("Please enter your pet's weight — a selected service is priced by weight");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await bookService({
         shop_id: bookingShop.shop_id,
         package_id: bookingPkg.id,
+        addon_package_ids: selectedAddons,
         pet_type: petType || undefined,
         pet_name: petName,
+        pet_weight_kg: needsWeight && weightNum > 0 ? weightNum : undefined,
         booking_date: bookingDate,
         time_slot: timeSlot,
         include_pickup_drop: wantPickup && pkgAllowsPickup,
@@ -184,11 +200,11 @@ export default function MobileServices() {
                   >
                     <div className="line-clamp-2">{pkg.variant_name || pkg.name || pkg.label || pkg.service_type}</div>
                     <div className="mt-0.5 flex items-center gap-1.5">
-                      {pkg.price_on_request ? (
-                        <span className="text-[10px] font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>On request</span>
-                      ) : pkg.price_inr != null ? (
-                        <span className="font-extrabold" style={{ color: "var(--pb-primary)" }}>{formatINR(pkg.price_inr)}</span>
-                      ) : null}
+                      {pkg.price_on_request || pkg.price_inr == null ? (
+                        <span className="text-[10px] font-extrabold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>{packagePriceLabel(pkg)}</span>
+                      ) : (
+                        <span className="font-extrabold" style={{ color: "var(--pb-primary)" }}>{packagePriceLabel(pkg)}</span>
+                      )}
                       {pkg.duration_label && (
                         <span className="text-[10px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>· {pkg.duration_label}</span>
                       )}
@@ -246,7 +262,7 @@ export default function MobileServices() {
             <div className="rounded-xl border px-3.5 py-2.5 text-xs font-bold" style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}>
               {bookingPkg?.variant_name || bookingPkg?.name || bookingPkg?.label || bookingPkg?.service_type}
               <span className="ml-1" style={{ color: "var(--pb-primary)" }}>
-                {bookingPkg?.price_on_request ? "· On request" : bookingPkg?.price_inr != null ? `· ${formatINR(bookingPkg.price_inr)}` : ""}
+                {bookingPkg ? `· ${packagePriceLabel(bookingPkg)}` : ""}
               </span>
               {bookingPkg?.duration_label && (
                 <span className="ml-1 font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>· {bookingPkg.duration_label}</span>
@@ -278,6 +294,15 @@ export default function MobileServices() {
               Contact phone *
               <input required type="tel" inputMode="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm font-normal" style={{ borderColor: "var(--pb-border)" }} placeholder="10-digit mobile number" />
             </label>
+            {needsWeight && (
+              <label className="block text-xs font-bold">
+                Pet weight (kg) *
+                <input required type="number" inputMode="decimal" min="0.5" step="0.1" value={petWeight} onChange={(e) => setPetWeight(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm font-normal" style={{ borderColor: "var(--pb-border)" }} placeholder="e.g. 12" />
+                <span className="mt-1 block text-[11px] font-semibold" style={{ color: resolvedBand ? "var(--pb-primary)" : "var(--pb-on-surface-muted)" }}>
+                  {resolvedBand ? `${resolvedBand.label} — ${formatINR(resolvedBand.price_inr)}` : "This service is priced by your pet's weight category"}
+                </span>
+              </label>
+            )}
             {pkgAllowsPickup && (
               <label className="flex items-center justify-between rounded-xl border px-3.5 py-3" style={{ borderColor: "var(--pb-border)" }}>
                 <span className="flex items-center gap-2 text-xs font-bold">
@@ -292,6 +317,35 @@ export default function MobileServices() {
                 Pickup address *
                 <textarea required value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} rows={2} className="mt-1 w-full rounded-xl border px-3 py-2.5 text-sm font-normal" style={{ borderColor: "var(--pb-border)" }} placeholder="Where should we pick up your pet?" />
               </label>
+            )}
+            {(bookingShop?.packages || []).filter((p) => p.id !== bookingPkg?.id).length > 0 && (
+              <div>
+                <div className="mb-1.5 text-xs font-bold">Add extras to this visit (optional)</div>
+                <div className="flex flex-wrap gap-2">
+                  {(bookingShop?.packages || [])
+                    .filter((p) => p.id !== bookingPkg?.id)
+                    .map((p) => {
+                      const checked = selectedAddons.includes(p.id);
+                      const ab = checked && p.pricing_mode === "weight_band" && weightNum > 0
+                        ? resolvePriceBand(p.price_bands, weightNum)
+                        : null;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setSelectedAddons((prev) => (checked ? prev.filter((id) => id !== p.id) : [...prev, p.id]))}
+                          className="rounded-xl border px-3 py-2 text-left text-xs font-bold transition"
+                          style={{ borderColor: checked ? "var(--pb-primary)" : "var(--pb-border)", backgroundColor: checked ? "var(--pb-primary-soft)" : "white" }}
+                        >
+                          <div className="line-clamp-1">{p.variant_name || p.name || p.service_type}</div>
+                          <div className="mt-0.5 text-[10px] font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                            {ab ? formatINR(ab.price_inr) : packagePriceLabel(p)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
             )}
             <label className="block text-xs font-bold">
               Notes (optional)

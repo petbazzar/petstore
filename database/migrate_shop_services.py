@@ -36,6 +36,8 @@ def run_migration():
                     description TEXT NOT NULL DEFAULT '',
                     price_inr NUMERIC(10,2) NOT NULL CHECK (price_inr >= 0),
                     price_on_request BOOLEAN NOT NULL DEFAULT FALSE,
+                    pricing_mode VARCHAR(20) NOT NULL DEFAULT 'flat',
+                    price_bands JSONB NOT NULL DEFAULT '[]'::jsonb,
                     duration_label VARCHAR(80) NOT NULL DEFAULT '',
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -49,6 +51,14 @@ def run_migration():
             cur.execute("""
                 ALTER TABLE shop_service_packages
                     ADD COLUMN IF NOT EXISTS price_on_request BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE shop_service_packages
+                    ADD COLUMN IF NOT EXISTS pricing_mode VARCHAR(20) NOT NULL DEFAULT 'flat';
+                ALTER TABLE shop_service_packages
+                    ADD COLUMN IF NOT EXISTS price_bands JSONB NOT NULL DEFAULT '[]'::jsonb;
+                ALTER TABLE service_bookings
+                    ADD COLUMN IF NOT EXISTS pet_weight_kg NUMERIC(5,2);
+                ALTER TABLE service_bookings
+                    ADD COLUMN IF NOT EXISTS price_band_label VARCHAR(80) NOT NULL DEFAULT '';
                 ALTER TABLE shop_service_packages
                     DROP CONSTRAINT IF EXISTS shop_service_packages_service_type_check;
                 ALTER TABLE shop_service_packages

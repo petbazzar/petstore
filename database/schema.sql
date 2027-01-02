@@ -149,6 +149,8 @@ CREATE TABLE IF NOT EXISTS shop_service_packages (
     description TEXT NOT NULL DEFAULT '',
     price_inr NUMERIC(10, 2) NOT NULL CHECK (price_inr >= 0),
     price_on_request BOOLEAN NOT NULL DEFAULT FALSE,
+    pricing_mode VARCHAR(20) NOT NULL DEFAULT 'flat' CHECK (pricing_mode IN ('flat', 'weight_band', 'hourly')),
+    price_bands JSONB NOT NULL DEFAULT '[]'::jsonb,
     duration_label VARCHAR(80) NOT NULL DEFAULT '',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -171,11 +173,26 @@ CREATE TABLE IF NOT EXISTS service_bookings (
     distance_km NUMERIC(6, 2) NOT NULL DEFAULT 0,
     package_price_inr NUMERIC(10, 2) NOT NULL,
     pickup_drop_fee_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    pet_weight_kg NUMERIC(5, 2),
+    price_band_label VARCHAR(80) NOT NULL DEFAULT '',
     total_inr NUMERIC(10, 2) NOT NULL,
     customer_phone VARCHAR(30) NOT NULL,
     customer_address TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     status VARCHAR(30) NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed', 'completed', 'cancelled')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS service_booking_items (
+    id SERIAL PRIMARY KEY,
+    booking_id INT NOT NULL REFERENCES service_bookings(id) ON DELETE CASCADE,
+    package_id INT NOT NULL REFERENCES shop_service_packages(id) ON DELETE CASCADE,
+    service_type VARCHAR(30) NOT NULL DEFAULT 'grooming',
+    variant_name VARCHAR(140) NOT NULL,
+    pet_weight_kg NUMERIC(5, 2),
+    price_band_label VARCHAR(80) NOT NULL DEFAULT '',
+    price_inr NUMERIC(10, 2) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

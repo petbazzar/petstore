@@ -19,6 +19,10 @@ from app.services.shop_storefront import (
     BRAND_COLORS, ensure_shop_storefront_schema, normalize_hex_color,
     normalize_subdomain, storefront_payload, validate_subdomain,
 )
+from app.services.service_pricing import (
+    PRICING_MODES, as_jsonb, effective_from_price, ensure_service_pricing_schema,
+    normalize_price_bands,
+)
 from app.services.tables import ensure_location_tables
 from app.storage import SHOPS_BUCKET, upload_to_supabase_storage
 from app.routers.pet_discovery import ensure_pet_notification_schema
@@ -979,6 +983,8 @@ class ServicePackageIn(BaseModel):
     description: str = ""
     price_inr: float = 0
     price_on_request: bool = False
+    pricing_mode: str = "flat"  # flat | weight_band | hourly
+    price_bands: list[dict] = []
     duration_label: str = ""
     is_active: bool = True
 
@@ -990,8 +996,35 @@ class ServicePackageUpdate(BaseModel):
     description: Optional[str] = None
     price_inr: Optional[float] = None
     price_on_request: Optional[bool] = None
+    pricing_mode: Optional[str] = None
+    price_bands: Optional[list[dict]] = None
     duration_label: Optional[str] = None
     is_active: Optional[bool] = None
+
+
+def normalize_bands_or_400(raw) -> list[dict]:
+    try:
+        return normalize_price_bands(raw)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def package_insert_values(body: ServicePackageIn) -> tuple[str, list[dict], float]:
+    """Effective (pricing_mode, bands, stored price_inr) for a create payload.
+
+    price_inr always stores the "from" display price: for weight_band packages
+    it is the cheapest band, so storefront sorting/display works unchanged.
+    """
+    if body.pricing_mode not in PRICING_MODES:
+        raise HTTPException(status_code=400, detail="Invalid pricing_mode")
+    if body.price_inr < 0:
+        raise HTTPException(status_code=400, detail="Price cannot be negative")
+    if body.pricing_mode == "weight_band":
+        bands = normalize_bands_or_400(body.price_bands)
+        if not bands:
+            raise HTTPException(status_code=400, detail="Add at least one weight band with a price")
+        return "weight_band", bands, effective_from_price("weight_band", 0, bands) or 0
+    return body.pricing_mode, normalize_bands_or_400(body.price_bands), max(0, body.price_inr)
 
 
 def validate_service_package_update(body: ServicePackageUpdate, existing: dict) -> None:
@@ -1001,13 +1034,21 @@ def validate_service_package_update(body: ServicePackageUpdate, existing: dict) 
     """
     if body.service_type is not None and body.service_type not in SERVICE_TYPES:
         raise HTTPException(status_code=400, detail="Invalid service_type")
+    if body.pricing_mode is not None and body.pricing_mode not in PRICING_MODES:
+        raise HTTPException(status_code=400, detail="Invalid pricing_mode")
     if body.price_inr is not None and body.price_inr < 0:
         raise HTTPException(status_code=400, detail="Price cannot be negative")
     if body.variant_name is not None and not body.variant_name.strip():
         raise HTTPException(status_code=400, detail="Variant name cannot be empty")
     if body.pet_types is not None and not body.pet_types:
         raise HTTPException(status_code=400, detail="Select at least one pet type")
+    effective_mode = body.pricing_mode if body.pricing_mode is not None else existing.get("pricing_mode", "flat")
+    effective_bands = normalize_bands_or_400(body.price_bands) if body.price_bands is not None else normalize_bands_or_400(existing.get("price_bands") or [])
+    if effective_mode == "weight_band" and not effective_bands:
+        raise HTTPException(status_code=400, detail="Add at least one weight band with a price")
     effective_on_request = body.price_on_request if body.price_on_request is not None else bool(existing["price_on_request"])
+    if effective_mode == "weight_band":
+        return  # price validity comes from the bands
     effective_price = float(body.price_inr) if body.price_inr is not None else float(existing["price_inr"])
     if not effective_on_request and effective_price <= 0:
         raise HTTPException(status_code=400, detail="Set a price or enable Price on request")
@@ -1058,6 +1099,7 @@ def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("sh
     base_slug = re.sub(r"[^a-z0-9]+", "-", body.shop_name.lower()).strip("-") or "madurai-pet-shop"
 
     with get_db() as conn:
+        ensure_service_pricing_schema(conn)
         with conn.cursor() as cur:
             cur.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user["id"],))
             cur.execute("SELECT id FROM shops WHERE owner_user_id = %s", (user["id"],))
@@ -1111,15 +1153,17 @@ def onboard_shop(body: ShopOnboardRequest, user: dict = Depends(require_role("sh
 
             for pkg in body.initial_packages:
                 if pkg.service_type in SERVICE_TYPES and pkg.variant_name.strip():
+                    pricing_mode, bands, stored_price = package_insert_values(pkg)
                     cur.execute(
                         """
-                        INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, duration_label, is_active)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+                        INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, pricing_mode, price_bands, duration_label, is_active)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
                         """,
                         (
                             shop_row["id"], pkg.service_type, pkg.variant_name.strip(),
                             pkg.pet_types or ["Dogs", "Cats"], pkg.description.strip(),
-                            max(0, pkg.price_inr), pkg.price_on_request, pkg.duration_label.strip(),
+                            stored_price, pkg.price_on_request, pricing_mode, as_jsonb(bands),
+                            pkg.duration_label.strip(),
                         ),
                     )
 
@@ -1205,7 +1249,9 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
         raise HTTPException(status_code=400, detail="Invalid service_type")
     if body.price_inr < 0:
         raise HTTPException(status_code=400, detail="Price cannot be negative")
+    pricing_mode, bands, stored_price = package_insert_values(body)
     with get_db() as conn:
+        ensure_service_pricing_schema(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             pkg_pet_types = body.pet_types or ["Dogs", "Cats"]
@@ -1216,14 +1262,15 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
                     pkg_pet_types = [p for p in pkg_pet_types if p in labels] or [allowed[0]["name"]]
             cur.execute(
                 """
-                INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, duration_label, is_active)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO shop_service_packages (shop_id, service_type, variant_name, pet_types, description, price_inr, price_on_request, pricing_mode, price_bands, duration_label, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
                 (
                     shop["id"], body.service_type, body.variant_name.strip(),
                     pkg_pet_types, body.description.strip(),
-                    body.price_inr, body.price_on_request, body.duration_label.strip(), body.is_active,
+                    stored_price, body.price_on_request, pricing_mode, as_jsonb(bands),
+                    body.duration_label.strip(), body.is_active,
                 ),
             )
             pkg = cur.fetchone()
@@ -1235,6 +1282,7 @@ def create_service_package(body: ServicePackageIn, user: dict = Depends(require_
 @router.patch("/service-packages/{pkg_id}")
 def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
+        ensure_service_pricing_schema(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             cur.execute("SELECT * FROM shop_service_packages WHERE id = %s AND shop_id = %s", (pkg_id, shop["id"]))
@@ -1250,6 +1298,13 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                     labels = {t["name"] for t in allowed}
                     pkg_pet_types = [p for p in pkg_pet_types if p in labels] or [allowed[0]["name"]]
 
+            new_mode = body.pricing_mode if body.pricing_mode is not None else existing.get("pricing_mode", "flat")
+            new_bands = normalize_bands_or_400(body.price_bands) if body.price_bands is not None else normalize_bands_or_400(existing.get("price_bands") or [])
+            if new_mode == "weight_band":
+                new_price = effective_from_price("weight_band", 0, new_bands) or 0
+            else:
+                new_price = body.price_inr if body.price_inr is not None else existing["price_inr"]
+
             cur.execute(
                 """
                 UPDATE shop_service_packages
@@ -1259,6 +1314,8 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                     description = %s,
                     price_inr = %s,
                     price_on_request = %s,
+                    pricing_mode = %s,
+                    price_bands = %s,
                     duration_label = %s,
                     is_active = %s,
                     updated_at = NOW()
@@ -1270,8 +1327,10 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
                     body.variant_name.strip() if body.variant_name is not None else existing["variant_name"],
                     pkg_pet_types,
                     body.description.strip() if body.description is not None else existing["description"],
-                    body.price_inr if body.price_inr is not None else existing["price_inr"],
+                    new_price,
                     body.price_on_request if body.price_on_request is not None else existing["price_on_request"],
+                    new_mode,
+                    as_jsonb(new_bands),
                     body.duration_label.strip() if body.duration_label is not None else existing["duration_label"],
                     body.is_active if body.is_active is not None else existing["is_active"],
                     pkg_id,
@@ -1286,12 +1345,19 @@ def update_service_package(pkg_id: int, body: ServicePackageUpdate, user: dict =
 @router.delete("/service-packages/{pkg_id}")
 def delete_service_package(pkg_id: int, user: dict = Depends(require_role("shop_owner", "admin"))):
     with get_db() as conn:
+        ensure_service_pricing_schema(conn)
         with conn.cursor() as cur:
             shop = _get_owner_shop(cur, user)
             cur.execute("SELECT id FROM shop_service_packages WHERE id = %s AND shop_id = %s", (pkg_id, shop["id"]))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Service variant not found")
-            cur.execute("SELECT COUNT(*) AS n FROM service_bookings WHERE package_id = %s", (pkg_id,))
+            cur.execute(
+                """
+                SELECT (SELECT COUNT(*) FROM service_bookings WHERE package_id = %s)
+                     + (SELECT COUNT(*) FROM service_booking_items WHERE package_id = %s) AS n
+                """,
+                (pkg_id, pkg_id),
+            )
             bookings = int(cur.fetchone()["n"])
             if bookings:
                 raise HTTPException(

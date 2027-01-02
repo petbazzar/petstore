@@ -28,6 +28,7 @@ import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { LocationGate } from "@/components/LocationModal";
 import { StorefrontLoadError } from "@/components/StorefrontLoadError";
 import { apiFetch, formatINR } from "@/lib/api";
+import { packagePriceLabel, resolvePriceBand } from "@/features/services/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 import { ShopComingSoon } from "@/components/ShopComingSoon";
@@ -58,6 +59,8 @@ export default function ServicesPage() {
   } | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
   const [petName, setPetName] = useState("");
+  const [petWeight, setPetWeight] = useState("");
+  const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
   const [bookingDate, setBookingDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
@@ -90,6 +93,8 @@ export default function ServicesPage() {
     setConfirmedBooking(null);
     setCustomerPhone(user.phone || "");
     setCustomerAddress(locality.name);
+    setPetWeight("");
+    setSelectedAddons([]);
     setBookingDraft({ shop: s, pkg: activePkg, wantPickup, pickupFee, estimatedTotal });
   };
 
@@ -104,6 +109,13 @@ export default function ServicesPage() {
       showToast("Please enter your pickup address");
       return;
     }
+    const addonPkgs = (bookingDraft.shop.packages || []).filter((p: any) => selectedAddons.includes(p.id));
+    const needsWeight = bookingDraft.pkg.pricing_mode === "weight_band" || addonPkgs.some((p: any) => p.pricing_mode === "weight_band");
+    const weightNum = Number(petWeight);
+    if (needsWeight && (!petWeight || weightNum <= 0)) {
+      showToast("Please enter your pet's weight — a selected service is priced by weight");
+      return;
+    }
     setSubmittingBooking(true);
     try {
       const res = await apiFetch("/api/services/bookings", {
@@ -111,8 +123,10 @@ export default function ServicesPage() {
         body: JSON.stringify({
           shop_id: bookingDraft.shop.shop_id,
           package_id: bookingDraft.pkg.id,
+          addon_package_ids: selectedAddons,
           pet_type: activePetObj?.name || selectedPet,
           pet_name: petName,
+          pet_weight_kg: needsWeight && weightNum > 0 ? weightNum : undefined,
           booking_date: bookingDate,
           time_slot: timeSlot,
           include_pickup_drop: bookingDraft.wantPickup,
@@ -403,7 +417,7 @@ export default function ServicesPage() {
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {s.packages.map((p: any) => (
                       <span key={p.id} className="rounded-lg bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold">
-                        {p.variant_name} · {p.price_on_request ? "On request" : formatINR(p.price_inr)}
+                        {p.variant_name} · {packagePriceLabel(p)}
                       </span>
                     ))}
                   </div>
@@ -515,7 +529,7 @@ export default function ServicesPage() {
                               </div>
                               <div className="shrink-0 text-right">
                                 <div className="text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                                  {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
+                                  {packagePriceLabel(pkg)}
                                 </div>
                                 {pkg.price_on_request && (
                                   <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
@@ -570,7 +584,13 @@ export default function ServicesPage() {
                         Estimated Total {wantPickup ? "(incl. Pickup & Drop)" : "(Walk-In)"}
                       </div>
                       <div className="text-lg font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                        {activePkg?.price_on_request ? "On Request" : formatINR(estimatedTotal)}
+                        {activePkg?.price_on_request
+                          ? "On Request"
+                          : activePkg?.pricing_mode === "weight_band"
+                            ? `From ${formatINR(estimatedTotal)}`
+                            : activePkg?.pricing_mode === "hourly"
+                              ? `${formatINR(estimatedTotal)} / hr`
+                              : formatINR(estimatedTotal)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -759,6 +779,28 @@ export default function ServicesPage() {
                       style={{ borderColor: "var(--pb-border)" }}
                     />
                   </div>
+                  {(bookingDraft.pkg.pricing_mode === "weight_band" ||
+                    (bookingDraft.shop.packages || []).some((p: any) => selectedAddons.includes(p.id) && p.pricing_mode === "weight_band")) && (
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Pet Weight (kg) *</label>
+                      <input
+                        required
+                        type="number"
+                        min="0.5"
+                        step="0.1"
+                        value={petWeight}
+                        onChange={(e) => setPetWeight(e.target.value)}
+                        placeholder="e.g. 12"
+                        className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--pb-primary)]"
+                        style={{ borderColor: "var(--pb-border)" }}
+                      />
+                      <div className="mt-1 text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                        {Number(petWeight) > 0 && resolvePriceBand(bookingDraft.pkg.price_bands, Number(petWeight))
+                          ? `${resolvePriceBand(bookingDraft.pkg.price_bands, Number(petWeight))!.label} — ${formatINR(resolvePriceBand(bookingDraft.pkg.price_bands, Number(petWeight))!.price_inr)}`
+                          : "Priced by your pet's weight category"}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <label className="mb-1 block text-xs font-bold">Contact Phone *</label>
                     <input
@@ -811,6 +853,45 @@ export default function ServicesPage() {
                   </div>
                 )}
 
+                {(bookingDraft.shop.packages || []).filter((p: any) => p.id !== bookingDraft.pkg.id).length > 0 && (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold">Add extra services to this visit (optional)</label>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {(bookingDraft.shop.packages || [])
+                        .filter((p: any) => p.id !== bookingDraft.pkg.id)
+                        .map((p: any) => {
+                          const checked = selectedAddons.includes(p.id);
+                          const band = checked && p.pricing_mode === "weight_band" && Number(petWeight) > 0
+                            ? resolvePriceBand(p.price_bands, Number(petWeight))
+                            : null;
+                          return (
+                            <label
+                              key={p.id}
+                              className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${checked ? "border-2" : ""}`}
+                              style={{ borderColor: checked ? "var(--pb-primary)" : "var(--pb-border)", backgroundColor: checked ? "var(--pb-primary-soft)" : "white" }}
+                            >
+                              <span className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setSelectedAddons((prev) =>
+                                      e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
+                                    )
+                                  }
+                                />
+                                {p.variant_name}
+                              </span>
+                              <span className="shrink-0 font-extrabold" style={{ color: "var(--pb-primary)" }}>
+                                {band ? formatINR(band.price_inr) : packagePriceLabel(p)}
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label className="mb-1 block text-xs font-bold">Special Instructions (optional)</label>
                   <input
@@ -826,24 +907,65 @@ export default function ServicesPage() {
                   className="rounded-xl border p-3 text-xs space-y-1"
                   style={{ borderColor: "var(--pb-border)", backgroundColor: "var(--pb-surface)" }}
                 >
-                  <div className="flex justify-between">
-                    <span>Package ({bookingDraft.pkg.variant_name})</span>
-                    <strong>{bookingDraft.pkg.price_on_request ? "On Request" : formatINR(bookingDraft.pkg.price_inr)}</strong>
-                  </div>
-                  {bookingDraft.wantPickup && (
-                    <div className="flex justify-between">
-                      <span>Round-Trip Pickup &amp; Drop ({bookingDraft.shop.distance_km} km × 2)</span>
-                      <strong>{formatINR(bookingDraft.pickupFee)}</strong>
-                    </div>
-                  )}
-                  <div className="flex justify-between border-t pt-1.5 text-sm font-extrabold" style={{ borderColor: "var(--pb-border)" }}>
-                    <span>Estimated Total (Pay at Shop / COD)</span>
-                    <span style={{ color: "var(--pb-primary)" }}>
-                      {bookingDraft.pkg.price_on_request && !bookingDraft.wantPickup
-                        ? "On Request — shop will confirm price"
-                        : formatINR(bookingDraft.estimatedTotal)}
-                    </span>
-                  </div>
+                  {(() => {
+                    const band =
+                      bookingDraft.pkg.pricing_mode === "weight_band" && Number(petWeight) > 0
+                        ? resolvePriceBand(bookingDraft.pkg.price_bands, Number(petWeight))
+                        : null;
+                    const pkgPrice = band ? band.price_inr : Number(bookingDraft.pkg.price_inr || 0);
+                    const addonRows = (bookingDraft.shop.packages || [])
+                      .filter((p: any) => selectedAddons.includes(p.id))
+                      .map((p: any) => {
+                        const ab = p.pricing_mode === "weight_band" && Number(petWeight) > 0
+                          ? resolvePriceBand(p.price_bands, Number(petWeight))
+                          : null;
+                        return { pkg: p, band: ab, price: ab ? ab.price_inr : Number(p.price_inr || 0) };
+                      });
+                    const addonsTotal = addonRows.reduce((s: number, r: any) => s + r.price, 0);
+                    const displayTotal = pkgPrice + addonsTotal + (bookingDraft.wantPickup ? bookingDraft.pickupFee : 0);
+                    return (
+                      <>
+                        <div className="flex justify-between">
+                          <span>Package ({bookingDraft.pkg.variant_name})</span>
+                          <strong>
+                            {bookingDraft.pkg.price_on_request
+                              ? "On Request"
+                              : band
+                                ? `${formatINR(band.price_inr)} · ${band.label}`
+                                : bookingDraft.pkg.pricing_mode === "weight_band"
+                                  ? `From ${formatINR(pkgPrice)}`
+                                  : bookingDraft.pkg.pricing_mode === "hourly"
+                                    ? `${formatINR(pkgPrice)} / hr`
+                                    : formatINR(pkgPrice)}
+                          </strong>
+                        </div>
+                        {addonRows.map((r: any) => (
+                          <div key={r.pkg.id} className="flex justify-between">
+                            <span>+ {r.pkg.variant_name}</span>
+                            <strong>{r.band ? `${formatINR(r.band.price_inr)} · ${r.band.label}` : packagePriceLabel(r.pkg)}</strong>
+                          </div>
+                        ))}
+                        {bookingDraft.wantPickup && (
+                          <div className="flex justify-between">
+                            <span>Round-Trip Pickup &amp; Drop ({bookingDraft.shop.distance_km} km × 2)</span>
+                            <strong>{formatINR(bookingDraft.pickupFee)}</strong>
+                          </div>
+                        )}
+                        <div className="flex justify-between border-t pt-1.5 text-sm font-extrabold" style={{ borderColor: "var(--pb-border)" }}>
+                          <span>Estimated Total (Pay at Shop / COD)</span>
+                          <span style={{ color: "var(--pb-primary)" }}>
+                            {bookingDraft.pkg.price_on_request && !bookingDraft.wantPickup
+                              ? "On Request — shop will confirm price"
+                              : bookingDraft.pkg.pricing_mode === "weight_band" && !band
+                                ? `From ${formatINR(displayTotal)} — enter pet weight`
+                                : bookingDraft.pkg.pricing_mode === "hourly"
+                                  ? `${formatINR(displayTotal)} / hr`
+                                  : formatINR(displayTotal)}
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex justify-end gap-2 pt-1">

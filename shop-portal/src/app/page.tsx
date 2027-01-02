@@ -350,6 +350,8 @@ export default function ShopPortalPage() {
     description: "",
     price_inr: "",
     price_on_request: false,
+    pricing_mode: "flat",
+    price_bands: [] as { label: string; min_kg: string; max_kg: string; price_inr: string }[],
     duration_label: "60 mins",
   });
   const [editingPkg, setEditingPkg] = useState<any | null>(null);
@@ -643,6 +645,14 @@ export default function ShopPortalPage() {
     }
   };
 
+  const DEFAULT_BANDS = [
+    { label: "Small (below 5 kg)", min_kg: "0", max_kg: "5", price_inr: "" },
+    { label: "Medium (5 – 15 kg)", min_kg: "5", max_kg: "15", price_inr: "" },
+    { label: "Large (15 – 25 kg)", min_kg: "15", max_kg: "25", price_inr: "" },
+    { label: "XL (25 – 40 kg)", min_kg: "25", max_kg: "40", price_inr: "" },
+    { label: "Giant (above 40 kg)", min_kg: "40", max_kg: "", price_inr: "" },
+  ];
+
   const resetPackageForm = () => {
     setEditingPkg(null);
     setNewPkg({
@@ -652,6 +662,8 @@ export default function ShopPortalPage() {
       description: "",
       price_inr: "",
       price_on_request: false,
+      pricing_mode: "flat",
+      price_bands: [],
       duration_label: "60 mins",
     });
   };
@@ -663,18 +675,38 @@ export default function ShopPortalPage() {
       variant_name: pkg.variant_name,
       pet_types: pkg.pet_types?.length ? pkg.pet_types : ["Dogs"],
       description: pkg.description || "",
-      price_inr: pkg.price_on_request ? "" : String(pkg.price_inr ?? ""),
+      price_inr: pkg.price_on_request || pkg.pricing_mode === "weight_band" ? "" : String(pkg.price_inr ?? ""),
       price_on_request: Boolean(pkg.price_on_request),
+      pricing_mode: pkg.pricing_mode || "flat",
+      price_bands: (pkg.price_bands || []).map((b: any) => ({
+        label: b.label ?? "",
+        min_kg: b.min_kg != null ? String(b.min_kg) : "",
+        max_kg: b.max_kg != null ? String(b.max_kg) : "",
+        price_inr: b.price_inr != null ? String(b.price_inr) : "",
+      })),
       duration_label: pkg.duration_label || "",
     });
   };
 
   const saveServicePackage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPkg.variant_name.trim() || (!newPkg.price_on_request && !Number(newPkg.price_inr))) return;
+    const isBanded = newPkg.pricing_mode === "weight_band";
+    if (!newPkg.variant_name.trim() || (!isBanded && !newPkg.price_on_request && !Number(newPkg.price_inr))) return;
+    if (isBanded && !newPkg.price_bands.some((b) => Number(b.price_inr) > 0)) {
+      showToast("Fill a price for at least one weight band");
+      return;
+    }
     const payload = {
       ...newPkg,
-      price_inr: newPkg.price_on_request ? 0 : Number(newPkg.price_inr),
+      price_inr: newPkg.price_on_request || isBanded ? 0 : Number(newPkg.price_inr),
+      price_bands: newPkg.price_bands
+        .map((b) => ({
+          label: b.label,
+          min_kg: b.min_kg === "" ? 0 : Number(b.min_kg),
+          max_kg: b.max_kg === "" ? null : Number(b.max_kg),
+          price_inr: Number(b.price_inr) || 0,
+        }))
+        .filter((b) => b.label.trim() && b.price_inr > 0),
     };
     if (editingPkg) {
       await apiFetch(`/api/shop/service-packages/${editingPkg.id}`, {
@@ -2609,29 +2641,141 @@ export default function ShopPortalPage() {
                         style={{ borderColor: "var(--pb-border)" }}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="mb-1 block text-xs font-bold">Price (INR) {newPkg.price_on_request ? "" : "*"}</label>
-                        <input
-                          type="number"
-                          required={!newPkg.price_on_request}
-                          disabled={newPkg.price_on_request}
-                          min="1"
-                          value={newPkg.price_on_request ? "" : newPkg.price_inr}
-                          onChange={(e) => setNewPkg({ ...newPkg, price_inr: e.target.value })}
-                          placeholder="999"
-                          className="w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold outline-none disabled:bg-neutral-100"
-                          style={{ borderColor: "var(--pb-border)" }}
-                        />
-                        <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold">
-                          <input
-                            type="checkbox"
-                            checked={newPkg.price_on_request}
-                            onChange={(e) => setNewPkg({ ...newPkg, price_on_request: e.target.checked })}
-                          />
-                          Price on request — customers call you / send a booking request for pricing
-                        </label>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold">Pricing Type</label>
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { value: "flat", label: "One price" },
+                          { value: "weight_band", label: "By pet weight" },
+                          { value: "hourly", label: "Per hour" },
+                        ].map((m) => (
+                          <button
+                            key={m.value}
+                            type="button"
+                            onClick={() =>
+                              setNewPkg({
+                                ...newPkg,
+                                pricing_mode: m.value,
+                                price_bands:
+                                  m.value === "weight_band" && !newPkg.price_bands.length ? DEFAULT_BANDS.map((b) => ({ ...b })) : newPkg.price_bands,
+                              })
+                            }
+                            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                              newPkg.pricing_mode === m.value ? "pb-btn-primary" : "bg-white"
+                            }`}
+                            style={{ borderColor: "var(--pb-border)" }}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
                       </div>
+                    </div>
+                    {newPkg.pricing_mode === "weight_band" ? (
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-bold">Price by pet weight (₹) *</label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewPkg({ ...newPkg, price_bands: [...newPkg.price_bands, { label: "", min_kg: "", max_kg: "", price_inr: "" }] })
+                            }
+                            className="text-[11px] font-bold"
+                            style={{ color: "var(--pb-primary)" }}
+                          >
+                            + Add band
+                          </button>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-[1.6fr_0.8fr_0.8fr_0.9fr_24px] gap-1.5 text-[10px] font-bold uppercase" style={{ color: "var(--pb-on-surface-muted)" }}>
+                            <span>Band label</span>
+                            <span>Min kg</span>
+                            <span>Max kg</span>
+                            <span>Price ₹</span>
+                            <span></span>
+                          </div>
+                          {newPkg.price_bands.map((b, i) => (
+                            <div key={i} className="grid grid-cols-[1.6fr_0.8fr_0.8fr_0.9fr_24px] items-center gap-1.5">
+                              <input
+                                value={b.label}
+                                onChange={(e) => setNewPkg({ ...newPkg, price_bands: newPkg.price_bands.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })}
+                                placeholder="Small (below 5 kg)"
+                                className="w-full rounded-lg border bg-white px-2 py-1.5 text-xs outline-none"
+                                style={{ borderColor: "var(--pb-border)" }}
+                              />
+                              <input
+                                type="number" min="0" step="0.5" value={b.min_kg}
+                                onChange={(e) => setNewPkg({ ...newPkg, price_bands: newPkg.price_bands.map((x, j) => (j === i ? { ...x, min_kg: e.target.value } : x)) })}
+                                className="w-full rounded-lg border bg-white px-2 py-1.5 text-xs outline-none"
+                                style={{ borderColor: "var(--pb-border)" }}
+                              />
+                              <input
+                                type="number" min="0" step="0.5" value={b.max_kg}
+                                onChange={(e) => setNewPkg({ ...newPkg, price_bands: newPkg.price_bands.map((x, j) => (j === i ? { ...x, max_kg: e.target.value } : x)) })}
+                                placeholder="No cap"
+                                className="w-full rounded-lg border bg-white px-2 py-1.5 text-xs outline-none"
+                                style={{ borderColor: "var(--pb-border)" }}
+                              />
+                              <input
+                                type="number" min="1" step="1" value={b.price_inr}
+                                onChange={(e) => setNewPkg({ ...newPkg, price_bands: newPkg.price_bands.map((x, j) => (j === i ? { ...x, price_inr: e.target.value } : x)) })}
+                                placeholder="499"
+                                className="w-full rounded-lg border bg-white px-2 py-1.5 text-xs font-bold outline-none"
+                                style={{ borderColor: "var(--pb-border)" }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setNewPkg({ ...newPkg, price_bands: newPkg.price_bands.filter((_, j) => j !== i) })}
+                                className="text-neutral-400 hover:text-red-600"
+                                title="Remove band"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="mt-1.5 text-[11px]" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          One row per weight category — customers see a single &quot;from ₹…&quot; price and enter their pet&apos;s weight while booking. Empty &quot;Max kg&quot; = no upper limit. Rows without a price are skipped.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-bold">
+                            {newPkg.pricing_mode === "hourly" ? "Rate per hour (INR)" : "Price (INR)"} {newPkg.price_on_request ? "" : "*"}
+                          </label>
+                          <input
+                            type="number"
+                            required={!newPkg.price_on_request}
+                            disabled={newPkg.price_on_request}
+                            min="1"
+                            value={newPkg.price_on_request ? "" : newPkg.price_inr}
+                            onChange={(e) => setNewPkg({ ...newPkg, price_inr: e.target.value })}
+                            placeholder="999"
+                            className="w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold outline-none disabled:bg-neutral-100"
+                            style={{ borderColor: "var(--pb-border)" }}
+                          />
+                          <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold">
+                            <input
+                              type="checkbox"
+                              checked={newPkg.price_on_request}
+                              onChange={(e) => setNewPkg({ ...newPkg, price_on_request: e.target.checked })}
+                            />
+                            Price on request — customers call you / send a booking request for pricing
+                          </label>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-bold">Duration / Unit</label>
+                          <input
+                            value={newPkg.duration_label}
+                            onChange={(e) => setNewPkg({ ...newPkg, duration_label: e.target.value })}
+                            placeholder="90 mins / Per Night"
+                            className="w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none"
+                            style={{ borderColor: "var(--pb-border)" }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {newPkg.pricing_mode === "weight_band" && (
                       <div>
                         <label className="mb-1 block text-xs font-bold">Duration / Unit</label>
                         <input
@@ -2642,7 +2786,7 @@ export default function ShopPortalPage() {
                           style={{ borderColor: "var(--pb-border)" }}
                         />
                       </div>
-                    </div>
+                    )}
                     <div>
                       <label className="mb-1 block text-xs font-bold">Supported Pets</label>
                       <div className="flex flex-wrap gap-2 text-xs">
@@ -2722,8 +2866,19 @@ export default function ShopPortalPage() {
                             <div className="flex items-center gap-2">
                               <span className="text-right">
                                 <span className="block text-base font-extrabold" style={{ color: "var(--pb-primary)" }}>
-                                  {pkg.price_on_request ? "On Request" : formatINR(pkg.price_inr)}
+                                  {pkg.price_on_request
+                                    ? "On Request"
+                                    : pkg.pricing_mode === "weight_band"
+                                      ? `From ${formatINR(pkg.price_inr)}`
+                                      : pkg.pricing_mode === "hourly"
+                                        ? `${formatINR(pkg.price_inr)} / hr`
+                                        : formatINR(pkg.price_inr)}
                                 </span>
+                                {pkg.pricing_mode === "weight_band" && !pkg.price_on_request && (
+                                  <span className="mt-0.5 inline-block rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-bold text-neutral-600">
+                                    {(pkg.price_bands || []).length} weight bands
+                                  </span>
+                                )}
                                 {pkg.price_on_request && (
                                   <span className="mt-0.5 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                     Customers call you / send a booking request for price

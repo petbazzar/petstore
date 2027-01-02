@@ -128,6 +128,7 @@ class ServicePackageHandlerTests(unittest.TestCase):
     def setUp(self):
         self.cache = MagicMock()
         patch.object(shop, "cache", self.cache).start()
+        patch.object(shop, "ensure_service_pricing_schema", MagicMock()).start()
         self.addCleanup(patch.stopall)
 
     def test_create_invalid_type_400(self):
