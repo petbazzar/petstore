@@ -12,11 +12,13 @@ apply database/migrations/005_product_facets.sql ahead of time and run
 """
 
 import re
+import threading
 from typing import Optional
 
 FACET_TYPES = ("life_stage", "breed_size", "special_diet", "concern")
 
 _schema_ready = False
+_ensure_lock = threading.Lock()
 
 _SCHEMA_SQL = (
     """
@@ -140,45 +142,63 @@ def ensure_product_facet_schema() -> None:
     global _schema_ready
     if _schema_ready:
         return
-    from app.db import get_db
+    # Serialized: concurrent first-requests must not each run a full-catalog
+    # rebuild — several parallel fetchall()s can OOM a small instance.
+    with _ensure_lock:
+        if _schema_ready:
+            return
+        from app.db import get_db
 
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            for stmt in _SCHEMA_SQL:
-                cur.execute(stmt)
-            cur.execute("SELECT COUNT(*) AS c FROM product_facets")
-            if cur.fetchone()["c"] == 0:
-                rebuild_product_facets(cur)
-        conn.commit()
-    _schema_ready = True
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                for stmt in _SCHEMA_SQL:
+                    cur.execute(stmt)
+                cur.execute("SELECT COUNT(*) AS c FROM product_facets")
+                if cur.fetchone()["c"] == 0:
+                    rebuild_product_facets(conn)
+            conn.commit()
+        _schema_ready = True
 
 
-def rebuild_product_facets(cur) -> int:
-    """Regenerate all facet rows from master_products. Idempotent; returns row count."""
-    cur.execute(
-        """
-        SELECT mp.id, mp.name, mp.tags, mp.specifications_json, c.slug AS category_slug
-        FROM master_products mp
-        LEFT JOIN categories c ON c.id = mp.category_id
-        WHERE mp.is_active = TRUE
-          AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
-        """
-    )
-    rows = cur.fetchall()
+def rebuild_product_facets(conn) -> int:
+    """Regenerate all facet rows from master_products. Idempotent; returns row count.
+    Streams the catalog in chunks — fetchall() on a large catalog can OOM."""
+    cur = conn.cursor()
     cur.execute("DELETE FROM product_facets")
     inserted = 0
-    for row in rows:
-        specs = row["specifications_json"] or {}
-        if not isinstance(specs, dict):
-            specs = {}
-        derived = derive_facets(row["name"], row["tags"], specs, row["category_slug"] or "")
-        for ftype, values in derived.items():
-            for value in sorted(values):
-                cur.execute(
-                    "INSERT INTO product_facets (master_product_id, facet_type, facet_value) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-                    (row["id"], ftype, value),
-                )
-                inserted += 1
+    last_id = 0
+    while True:
+        cur.execute(
+            """
+            SELECT mp.id, mp.name, mp.tags, mp.specifications_json, c.slug AS category_slug
+            FROM master_products mp
+            LEFT JOIN categories c ON c.id = mp.category_id
+            WHERE mp.is_active = TRUE
+              AND mp.id > %s
+              AND (mp.specifications_json -> '_low_confidence' ? 'product') IS NOT TRUE
+            ORDER BY mp.id
+            LIMIT 500
+            """,
+            (last_id,),
+        )
+        rows = cur.fetchall()
+        if not rows:
+            break
+        last_id = rows[-1]["id"]
+        batch: list[tuple] = []
+        for row in rows:
+            specs = row["specifications_json"] or {}
+            if not isinstance(specs, dict):
+                specs = {}
+            derived = derive_facets(row["name"], row["tags"], specs, row["category_slug"] or "")
+            for ftype, values in derived.items():
+                for value in sorted(values):
+                    batch.append((row["id"], ftype, value))
+        cur.executemany(
+            "INSERT INTO product_facets (master_product_id, facet_type, facet_value) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+            batch,
+        )
+        inserted += len(batch)
     return inserted
 
 
@@ -191,7 +211,7 @@ def rebuild_all() -> None:
         with conn.cursor() as cur:
             for stmt in _SCHEMA_SQL:
                 cur.execute(stmt)
-            n = rebuild_product_facets(cur)
+            n = rebuild_product_facets(conn)
         conn.commit()
         print(f"product_facets rebuilt: {n} facet rows")
     _schema_ready = True
