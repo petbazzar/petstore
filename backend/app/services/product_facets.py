@@ -194,11 +194,12 @@ def rebuild_product_facets(conn) -> int:
             for ftype, values in derived.items():
                 for value in sorted(values):
                     batch.append((row["id"], ftype, value))
-        cur.executemany(
-            "INSERT INTO product_facets (master_product_id, facet_type, facet_value) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-            batch,
-        )
-        inserted += len(batch)
+        if batch:
+            cur.executemany(
+                "INSERT INTO product_facets (master_product_id, facet_type, facet_value) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                batch,
+            )
+            inserted += len(batch)
     return inserted
 
 

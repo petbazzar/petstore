@@ -63,7 +63,7 @@ class BurstLimitMiddleware:
     excess with a cheap 429 keeps connection slots and memory available for
     real traffic. SSE streams and mutating methods are exempt."""
 
-    LIMIT = int(os.getenv("BURST_LIMIT", "25"))
+    LIMIT = int(os.getenv("BURST_LIMIT", "40"))
     WINDOW = 5.0
 
     def __init__(self, app) -> None:

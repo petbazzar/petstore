@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Pre-download the ONNX embedding weights (~90MB) so the running instance
 # never fetches them mid-request — download + extract spikes memory/IO on
 # cold start and can trip small instances into OOM.
-RUN python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5')"
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5')" || echo "embedding model pre-download skipped (will fetch at runtime if enabled)"
 
 COPY app ./app
 
