@@ -503,6 +503,10 @@ _AMZ_TAXONOMY = {
 }
 
 
+_TITLE_CAT = re.compile(r"\bcats?\b|\bkittens?\b|\bfeline\b", re.I)
+_TITLE_DOG = re.compile(r"\bdogs?\b|\bpupp(?:y|ies)\b|\bcanine\b", re.I)
+
+
 def _amz_target(categories, text=""):
     """Map an Amazon browse-node path to (pet, category, subcategory) or None.
     categories = rainforest product['categories'] list."""
@@ -525,6 +529,26 @@ def _amz_target(categories, text=""):
             break
     if not hit:
         return None
+    low = (text or "").lower()
+    # Amazon sellers mis-file listings under the wrong species node (a "cat
+    # food" breadcrumbed Dogs > Food > Dry). When the title asserts exactly
+    # one species and it contradicts the browse node, trust the title and
+    # remap the same path through the other species' taxonomy table; if that
+    # table can't map it, return None so the regex classifier handles it.
+    says_cat, says_dog = bool(_TITLE_CAT.search(low)), bool(_TITLE_DOG.search(low))
+    if says_cat != says_dog:
+        want = "cats" if says_cat else "dogs"
+        if want != pet:
+            other = _AMZ_TAXONOMY.get(want, {})
+            remapped = False
+            for k in range(len(rest), -1, -1):
+                got = other.get(tuple(rest[:k]))
+                if got:
+                    pet, cat, sub = want, got[0], got[1]
+                    remapped = True
+                    break
+            if not remapped:
+                return None
     low = (text or "").lower()
     if cat == "cat-litter" and sub == "litter" and ("clumping" in low or "bentonite" in low):
         sub = "clumping-litter"

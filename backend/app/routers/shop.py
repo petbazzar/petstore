@@ -1367,6 +1367,9 @@ class StorefrontUpdate(BaseModel):
     brand_primary: Optional[str] = None
     brand_secondary: Optional[str] = None
     brand_tagline: Optional[str] = None
+    brand_hero_headline: Optional[str] = None
+    brand_hero_text: Optional[str] = None
+    brand_hero_cta: Optional[str] = None
     action: Optional[str] = None  # "cancel" withdraws a pending request
 
 
@@ -1406,6 +1409,15 @@ def update_my_storefront(body: StorefrontUpdate, user: dict = Depends(require_ro
                 cur.execute(
                     "UPDATE shops SET brand_tagline = %s WHERE id = %s",
                     (body.brand_tagline.strip()[:120], shop["id"]),
+                )
+            # Home hero card overrides — blank clears back to the defaults.
+            for field, limit in (("brand_hero_headline", 140), ("brand_hero_text", 240), ("brand_hero_cta", 40)):
+                raw = getattr(body, field)
+                if raw is None:
+                    continue
+                cur.execute(
+                    f"UPDATE shops SET {field} = %s WHERE id = %s",
+                    (raw.strip()[:limit] or None, shop["id"]),
                 )
 
             # Subdomain claims route through the admin queue.
@@ -1449,30 +1461,32 @@ def update_my_storefront(body: StorefrontUpdate, user: dict = Depends(require_ro
 @router.post("/storefront/logo")
 async def upload_storefront_logo(
     file: UploadFile = File(...),
+    kind: str = Query("logo", pattern="^(logo|hero)$"),
     user: dict = Depends(require_role("shop_owner", "admin")),
 ):
     ensure_shop_storefront_schema()
     ct = file.content_type or ""
     if not ct.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Logo must be an image")
+        raise HTTPException(status_code=400, detail="Image must be an image file")
     file_bytes = await file.read()
     if not file_bytes or len(file_bytes) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Logo must be an image under 5 MB")
+        raise HTTPException(status_code=400, detail="Image must be under 5 MB")
+    column = "brand_logo_url" if kind == "logo" else "brand_hero_image_url"
 
     with get_db() as conn:
         with conn.cursor() as cur:
             shop = _require_storefront_shop(cur, user)
             uploaded = upload_to_supabase_storage(
                 file_bytes=file_bytes,
-                filename=file.filename or f"logo-{shop['id']}",
+                filename=file.filename or f"{kind}-{shop['id']}",
                 content_type=ct,
                 folder=f"branding/shop-{shop['id']}",
                 bucket=SHOPS_BUCKET,
             )
-            cur.execute("UPDATE shops SET brand_logo_url = %s WHERE id = %s", (uploaded["url"], shop["id"]))
+            cur.execute(f"UPDATE shops SET {column} = %s WHERE id = %s", (uploaded["url"], shop["id"]))
             conn.commit()
     cache.invalidate_prefix("storefront:")
-    return {"brand_logo_url": uploaded["url"], "message": "Logo uploaded"}
+    return {column: uploaded["url"], "message": f"{'Logo' if kind == 'logo' else 'Banner'} uploaded"}
 
 
 # =============================================================================

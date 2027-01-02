@@ -80,7 +80,11 @@ def ensure_shop_storefront_schema() -> None:
                     ADD COLUMN IF NOT EXISTS brand_color VARCHAR(20),
                     ADD COLUMN IF NOT EXISTS brand_primary VARCHAR(7),
                     ADD COLUMN IF NOT EXISTS brand_secondary VARCHAR(7),
-                    ADD COLUMN IF NOT EXISTS brand_tagline VARCHAR(120)
+                    ADD COLUMN IF NOT EXISTS brand_tagline VARCHAR(120),
+                    ADD COLUMN IF NOT EXISTS brand_hero_headline VARCHAR(140),
+                    ADD COLUMN IF NOT EXISTS brand_hero_text VARCHAR(240),
+                    ADD COLUMN IF NOT EXISTS brand_hero_cta VARCHAR(40),
+                    ADD COLUMN IF NOT EXISTS brand_hero_image_url TEXT
                 """
             )
             cur.execute(
@@ -145,4 +149,8 @@ def storefront_payload(shop: dict, base_domain: Optional[str] = None) -> dict:
         "brand_primary": shop.get("brand_primary"),
         "brand_secondary": shop.get("brand_secondary"),
         "brand_tagline": shop.get("brand_tagline"),
+        "brand_hero_headline": shop.get("brand_hero_headline"),
+        "brand_hero_text": shop.get("brand_hero_text"),
+        "brand_hero_cta": shop.get("brand_hero_cta"),
+        "brand_hero_image_url": shop.get("brand_hero_image_url"),
     }

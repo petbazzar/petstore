@@ -36,6 +36,10 @@ interface Storefront {
   brand_primary: string | null;
   brand_secondary: string | null;
   brand_tagline: string | null;
+  brand_hero_headline: string | null;
+  brand_hero_text: string | null;
+  brand_hero_cta: string | null;
+  brand_hero_image_url: string | null;
 }
 
 type BrandColors = Record<string, { primary: string; accent: string }>;
@@ -64,6 +68,11 @@ export function BrandSiteTab() {
   const [customPrimary, setCustomPrimary] = useState("");
   const [customSecondary, setCustomSecondary] = useState("");
   const [tagline, setTagline] = useState("");
+  const [heroHeadline, setHeroHeadline] = useState("");
+  const [heroText, setHeroText] = useState("");
+  const [heroCta, setHeroCta] = useState("");
+  const [heroFile, setHeroFile] = useState<File | null>(null);
+  const [heroPreview, setHeroPreview] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [editingBrand, setEditingBrand] = useState(false);
   const seq = useRef(0);
@@ -80,6 +89,10 @@ export function BrandSiteTab() {
       setCustomPrimary(res.storefront.brand_primary || "");
       setCustomSecondary(res.storefront.brand_secondary || "");
       setTagline(res.storefront.brand_tagline || "");
+      setHeroHeadline(res.storefront.brand_hero_headline || "");
+      setHeroText(res.storefront.brand_hero_text || "");
+      setHeroCta(res.storefront.brand_hero_cta || "");
+      setHeroPreview(res.storefront.brand_hero_image_url);
       setSub(res.storefront.subdomain || "");
       setLogoPreview(res.storefront.brand_logo_url);
       setWizard(!res.storefront.subdomain);
@@ -148,9 +161,38 @@ export function BrandSiteTab() {
     setLogoFile(null);
   };
 
+  const pickHero = (f: File | null) => {
+    setHeroFile(f);
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => setHeroPreview(String(r.result));
+    r.readAsDataURL(f);
+  };
+
+  const uploadHero = async () => {
+    if (!heroFile) return;
+    const fd = new FormData();
+    fd.append("file", heroFile);
+    const res = await fetch(`${API_BASE}/api/shop/storefront/logo?kind=hero`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${localStorage.getItem("pb_token") || ""}` },
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Banner upload failed");
+    setHeroFile(null);
+  };
+
+  const heroBody = {
+    brand_hero_headline: heroHeadline,
+    brand_hero_text: heroText,
+    brand_hero_cta: heroCta,
+  };
+
   const submitWizard = async () => {
     await uploadLogo();
-    const body: Record<string, string> = { brand_color: color, brand_tagline: tagline, brand_primary: customPrimary, brand_secondary: customSecondary };
+    await uploadHero();
+    const body: Record<string, string> = { brand_color: color, brand_tagline: tagline, brand_primary: customPrimary, brand_secondary: customSecondary, ...heroBody };
     if (sub.trim() && sub.trim().toLowerCase() !== storefront?.subdomain) body.subdomain = sub.trim();
     await apiFetch("/api/shop/storefront", { method: "PATCH", body: JSON.stringify(body) });
     showToast("Shop site sent for admin approval — we'll review it shortly.");
@@ -161,13 +203,15 @@ export function BrandSiteTab() {
 
   const saveBranding = async () => {
     await uploadLogo();
+    await uploadHero();
     await apiFetch("/api/shop/storefront", {
       method: "PATCH",
-      body: JSON.stringify({ brand_color: color, brand_tagline: tagline, brand_primary: customPrimary, brand_secondary: customSecondary }),
+      body: JSON.stringify({ brand_color: color, brand_tagline: tagline, brand_primary: customPrimary, brand_secondary: customSecondary, ...heroBody }),
     });
     showToast("Branding updated");
     setEditingBrand(false);
     setLogoFile(null);
+    setHeroFile(null);
     await load();
   };
 
@@ -365,6 +409,51 @@ export function BrandSiteTab() {
     </div>
   );
 
+  // Home hero card overrides — the big banner at the top of the shop site.
+  const heroFields = (
+    <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: "var(--pb-border)" }}>
+      <div className="text-[11px] font-bold" style={{ color: "var(--pb-on-surface-muted)" }}>
+        Home page banner card (optional — leave blank for the defaults)
+      </div>
+      <input
+        value={heroHeadline}
+        onChange={(e) => setHeroHeadline(e.target.value.slice(0, 140))}
+        placeholder={`Headline — e.g. Welcome to ${shopName || "your shop"}`}
+        className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+        style={{ borderColor: "var(--pb-border)" }}
+      />
+      <textarea
+        value={heroText}
+        onChange={(e) => setHeroText(e.target.value.slice(0, 240))}
+        placeholder="Intro line under the headline (your tagline shows if blank)"
+        rows={2}
+        className="w-full resize-none rounded-xl border px-3 py-2 text-xs outline-none"
+        style={{ borderColor: "var(--pb-border)" }}
+      />
+      <input
+        value={heroCta}
+        onChange={(e) => setHeroCta(e.target.value.slice(0, 40))}
+        placeholder={`Button label — e.g. Shop ${shopName || "your shop"}`}
+        className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+        style={{ borderColor: "var(--pb-border)" }}
+      />
+      <div className="flex items-center gap-3">
+        {heroPreview ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={heroPreview} alt="banner preview" className="h-14 w-24 rounded-lg border object-cover" />
+        ) : (
+          <div className="flex h-14 w-24 items-center justify-center rounded-lg border-2 border-dashed text-neutral-400">
+            <Upload size={16} />
+          </div>
+        )}
+        <label className="cursor-pointer rounded-full border px-4 py-2 text-xs font-bold" style={{ borderColor: "var(--pb-border)" }}>
+          {heroPreview ? "Change banner image" : "Banner image"}
+          <input type="file" accept="image/*" className="hidden" onChange={(e) => pickHero(e.target.files?.[0] || null)} />
+        </label>
+      </div>
+    </div>
+  );
+
   // ---------- Wizard ----------
   if (wizard) {
     return (
@@ -488,6 +577,7 @@ export function BrandSiteTab() {
                 className="mt-2 w-full rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }}
               />
             </div>
+            {heroFields}
           </div>
         )}
 
@@ -696,6 +786,7 @@ export function BrandSiteTab() {
                 </div>
                 {customColorRow}
                 <input value={tagline} onChange={(e) => setTagline(e.target.value.slice(0, 120))} placeholder="Tagline" className="w-full rounded-xl border px-3 py-2 text-xs outline-none" style={{ borderColor: "var(--pb-border)" }} />
+                {heroFields}
                 <div className="flex gap-2">
                   <ActionButton type="button" onClick={saveBranding} className="rounded-full px-4 py-2 text-xs font-bold text-white" style={{ background: "var(--pb-primary)" }}>
                     Save branding

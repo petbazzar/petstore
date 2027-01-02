@@ -63,7 +63,10 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, name, slug, subdomain, brand_logo_url, brand_color, brand_tagline,
+                SELECT id, name, slug, subdomain, brand_logo_url, brand_color,
+                       brand_primary, brand_secondary, brand_tagline,
+                       brand_hero_headline, brand_hero_text, brand_hero_cta,
+                       brand_hero_image_url,
                        image_url, description, locality, address, phone, rating,
                        offers_products, offers_grooming, offers_hostel, offers_vet,
                        offers_training, offers_mating
@@ -87,6 +90,10 @@ def resolve_site(host: str = Query(..., min_length=1, max_length=253)):
         "brand_secondary": palette["secondary"],
         "brand_accent": palette["secondary"],
         "brand_tagline": shop["brand_tagline"],
+        "brand_hero_headline": shop["brand_hero_headline"],
+        "brand_hero_text": shop["brand_hero_text"],
+        "brand_hero_cta": shop["brand_hero_cta"],
+        "brand_hero_image_url": shop["brand_hero_image_url"],
         "image_url": shop["image_url"],
         "description": shop["description"],
         "locality": shop["locality"],

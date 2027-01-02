@@ -29,7 +29,8 @@ def shop_row(**overrides):
         "subdomain_requested_at": None, "subdomain_reviewed_at": None,
         "subdomain_admin_notes": None, "brand_logo_url": None,
         "brand_color": None, "brand_primary": None, "brand_secondary": None,
-        "brand_tagline": None,
+        "brand_tagline": None, "brand_hero_headline": None, "brand_hero_text": None,
+        "brand_hero_cta": None, "brand_hero_image_url": None,
         "offers_products": True, "offers_grooming": True, "offers_hostel": False,
         "offers_vet": False, "offers_training": False, "offers_mating": False,
     }
@@ -188,6 +189,29 @@ class ShopStorefrontEndpointTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 shop.update_my_storefront(StorefrontUpdate(brand_primary="teal"), OWNER)
         self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_patch_hero_card_fields(self):
+        db, conn, cur = mock_db(fetchone=[shop_row(), shop_row(brand_hero_headline="Hi there")])
+        with patch.object(shop, "get_db", db):
+            shop.update_my_storefront(
+                StorefrontUpdate(
+                    brand_hero_headline=" Hi there ",
+                    brand_hero_text="Madurai's friendliest pet store",
+                    brand_hero_cta="Browse treats",
+                ),
+                OWNER,
+            )
+        calls = [(c.args[0], c.args[1]) for c in cur.execute.call_args_list]
+        self.assertIn(("UPDATE shops SET brand_hero_headline = %s WHERE id = %s", ("Hi there", 42)), calls)
+        self.assertIn(("UPDATE shops SET brand_hero_text = %s WHERE id = %s", ("Madurai's friendliest pet store", 42)), calls)
+        self.assertIn(("UPDATE shops SET brand_hero_cta = %s WHERE id = %s", ("Browse treats", 42)), calls)
+
+    def test_patch_hero_blank_clears_to_null(self):
+        db, conn, cur = mock_db(fetchone=[shop_row(brand_hero_headline="Hi"), shop_row()])
+        with patch.object(shop, "get_db", db):
+            shop.update_my_storefront(StorefrontUpdate(brand_hero_headline="   "), OWNER)
+        calls = [(c.args[0], c.args[1]) for c in cur.execute.call_args_list]
+        self.assertIn(("UPDATE shops SET brand_hero_headline = %s WHERE id = %s", (None, 42)), calls)
 
 
 class BrandColorHelpersTests(unittest.TestCase):
@@ -384,6 +408,22 @@ class ResolveSiteTests(unittest.TestCase):
         self.assertEqual(res["brand_secondary"], "#14b8a6")
         self.assertTrue(res["offers"]["products"])
         self.cache.set.assert_called_once()
+
+    def test_resolves_custom_colors_and_hero(self):
+        row = shop_row(
+            subdomain="furtails", subdomain_status="approved",
+            brand_color="teal", brand_primary="#123456", brand_secondary="#654321",
+            brand_hero_headline="Pets first", brand_hero_cta="Order now",
+            brand_hero_image_url="https://x/hero.png",
+        )
+        db, conn, cur = mock_db(fetchone=[row])
+        with patch.object(storefront, "get_db", db):
+            res = storefront.resolve_site(host="furtails.uyimo.in")
+        self.assertEqual(res["brand_primary"], "#123456")
+        self.assertEqual(res["brand_secondary"], "#654321")
+        self.assertEqual(res["brand_hero_headline"], "Pets first")
+        self.assertEqual(res["brand_hero_cta"], "Order now")
+        self.assertEqual(res["brand_hero_image_url"], "https://x/hero.png")
 
     def test_cache_hit_skips_db(self):
         self.cache.get.return_value = {"shop_id": 42, "subdomain": "happypaws"}

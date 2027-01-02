@@ -21,6 +21,10 @@ export interface ShopSite {
   brand_secondary?: string | null;
   brand_accent: string | null;
   brand_tagline: string | null;
+  brand_hero_headline?: string | null;
+  brand_hero_text?: string | null;
+  brand_hero_cta?: string | null;
+  brand_hero_image_url?: string | null;
   image_url?: string | null;
   description?: string | null;
   locality?: string | null;

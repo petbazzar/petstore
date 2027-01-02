@@ -174,3 +174,16 @@ NS is **not** delegated).
    `Host: <sub>.uyimo.in` shows `uyimo-shop*` meta tags.
 6. Prod: `*` DNS record → wildcard cert → proxy `server_name` — only then
    enable for pilot shops.
+
+## 11. As-built additions (post-implementation)
+
+- **Custom hex colors** (`017_shop_brand_custom_colors.sql`): `brand_primary`
+  / `brand_secondary` override the preset palette via `resolve_brand()` —
+  `resolve-site` SELECTs them so they reach the portal's `--pb-*` CSS vars.
+- **Home hero card** (`020_shop_hero_card.sql`): `brand_hero_headline`,
+  `brand_hero_text`, `brand_hero_cta`, `brand_hero_image_url` customize the
+  shop site's home banner (defaults: "Welcome to {name}", tagline →
+  description, "Shop {name}", shop photo → default hero image). PATCH accepts
+  the three text fields (blank clears to NULL); `POST
+  /api/shop/storefront/logo?kind=hero` uploads the banner image to the same
+  `branding/shop-{id}/` folder.

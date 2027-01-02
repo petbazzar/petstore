@@ -206,12 +206,12 @@ export default function HomePage() {
                 </div>
 
                 <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
-                  {shopSite ? `Welcome to ${shopSite.name}` : "Everything your pet loves, from trusted Madurai shops."}
+                  {shopSite ? shopSite.brand_hero_headline || `Welcome to ${shopSite.name}` : "Everything your pet loves, from trusted Madurai shops."}
                 </h1>
 
                 <p className="mt-4 max-w-xl text-sm leading-relaxed text-white/85 sm:text-base">
                   {shopSite
-                    ? shopSite.brand_tagline || shopSite.description || "Your neighborhood pet shop — now online. Easy Cash on Delivery, powered by UYIMO."
+                    ? shopSite.brand_hero_text || shopSite.brand_tagline || shopSite.description || "Your neighborhood pet shop — now online. Easy Cash on Delivery, powered by UYIMO."
                     : "Compare live prices, stock, and distance-based delivery across verified local pet stores—with easy Cash on Delivery, pet-first grooming & vet care."}
                 </p>
 
@@ -220,7 +220,7 @@ export default function HomePage() {
                     href="/products"
                     className="pb-btn-secondary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold shadow-lg"
                   >
-                    {shopSite ? `Shop ${shopSite.name}` : "Shop Marketplace"} <ArrowRight className="h-4 w-4" />
+                    {shopSite ? shopSite.brand_hero_cta || `Shop ${shopSite.name}` : "Shop Marketplace"} <ArrowRight className="h-4 w-4" />
                   </Link>
                   {(!shopSite || (shopSite.offers && (shopSite.offers.grooming || shopSite.offers.hostel || shopSite.offers.vet || shopSite.offers.training || shopSite.offers.mating))) && (
                     <Link
@@ -250,7 +250,7 @@ export default function HomePage() {
 
               <div className="relative min-h-[280px] sm:min-h-[360px] lg:col-span-6">
                 <img
-                  src={shopSite?.image_url || "/images/hero-pets.jpg"}
+                  src={shopSite?.brand_hero_image_url || shopSite?.image_url || "/images/hero-pets.jpg"}
                   alt={shopSite ? shopSite.name : "Happy golden retriever and ginger cat at home"}
                   className="h-full w-full object-cover"
                 />
