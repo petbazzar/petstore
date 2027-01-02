@@ -8,7 +8,7 @@ display price (min band price) so existing list/sort logic is unchanged.
 Band shape (ordered, ascending):
     [{"label": "Small (below 5 kg)", "min_kg": 0, "max_kg": 5, "price_inr": 199}]
 `max_kg: null` = open-ended top band. Pure functions are unit-testable without
-a DB; `ensure_service_pricing_schema` lazily applies migration 021.
+a DB; `ensure_service_pricing_schema` lazily applies migration 022.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ _lock = threading.Lock()
 
 
 def ensure_service_pricing_schema(conn) -> None:
-    """Apply migration 021 lazily, once per process (DB role permitting)."""
+    """Apply migration 022 lazily, once per process (DB role permitting)."""
     global _ensured
     if _ensured:
         return

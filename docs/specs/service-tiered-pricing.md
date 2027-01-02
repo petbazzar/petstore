@@ -16,7 +16,7 @@ enters their pet's weight at booking; the backend resolves the band and
 snapshots the exact price. Fully generic — bands, labels, limits and prices are
 all shop-editable, so it works for any shop, not just Fur'Tails.
 
-## 2. Data model (`database/migrations/021_service_pricing_modes.sql`)
+## 2. Data model (`database/migrations/022_service_pricing_modes.sql`)
 
 ```sql
 shop_service_packages.pricing_mode VARCHAR(20) NOT NULL DEFAULT 'flat'
@@ -26,7 +26,7 @@ service_bookings.pet_weight_kg NUMERIC(5,2)
 service_bookings.price_band_label VARCHAR(80) NOT NULL DEFAULT ''
 ```
 
-`database/migrations/022_service_booking_items.sql` adds
+`database/migrations/023_service_booking_items.sql` adds
 `service_booking_items` — one row per **add-on** service in a booking
 (package/variant/band/price snapshots). `service_bookings.package_id` keeps the
 PRIMARY selection for backward compat; `total_inr` = primary + add-ons +
@@ -86,8 +86,8 @@ bands" / "₹X / hr".
 ## 6. Tests & rollout
 
 - `python -m unittest test_service_pricing -v` (pure + mocked-DB, no DB needed).
-- Apply `database/migrations/021_service_pricing_modes.sql` and
-  `022_service_booking_items.sql` before deploying the API to an existing
+- Apply `database/migrations/022_service_pricing_modes.sql` and
+  `023_service_booking_items.sql` before deploying the API to an existing
   database (both lazily ensured by `ensure_service_pricing_schema` on
   write/booking paths).
 
