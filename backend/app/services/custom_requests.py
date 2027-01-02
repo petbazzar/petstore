@@ -8,6 +8,8 @@ import json
 import re
 from typing import Optional
 
+from app.services.variant_names import variant_display_name
+
 
 def _slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
@@ -68,10 +70,10 @@ def create_master_product_for_request(
     sku = (sku or f"NEW-{brand_slug[:4].upper()}-{req['id']}").upper()
     cur.execute(
         """
-        INSERT INTO product_variants (master_product_id, sku, label, weight_grams, mrp_inr)
-        VALUES (%s, %s, %s, 1000, %s) RETURNING id
+        INSERT INTO product_variants (master_product_id, sku, label, weight_grams, mrp_inr, display_name)
+        VALUES (%s, %s, %s, 1000, %s, %s) RETURNING id
         """,
-        (product_id, sku, req["variant_label"], req["mrp_inr"]),
+        (product_id, sku, req["variant_label"], req["mrp_inr"], variant_display_name(req["product_name"], req["variant_label"])),
     )
     variant_id = cur.fetchone()["id"]
 

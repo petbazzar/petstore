@@ -80,7 +80,7 @@ function ProductInner() {
       shop_name: activeOffer.shop_name,
       shop_locality: activeOffer.locality,
       product_slug: product.slug,
-      product_name: product.name,
+      product_name: activeVariant?.display_name || product.name,
       variant_label: activeVariant.label || activeVariant.name || "Standard",
       price_inr: Number(activeOffer.price_inr),
       image_url: activeVariant?.image_url || product.image_url || "",
@@ -190,7 +190,7 @@ function ProductInner() {
         <div className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--pb-on-surface-muted)" }}>
           {product.brand_name || product.category_name || ""}
         </div>
-        <h1 className="mt-1 text-lg font-extrabold leading-snug">{product.name}</h1>
+        <h1 className="mt-1 text-lg font-extrabold leading-snug">{activeVariant?.display_name || product.name}</h1>
         {activeVariant && (
           <div className="mt-0.5 text-xs" style={{ color: "var(--pb-on-surface-muted)" }}>
             {activeVariant.label || activeVariant.name}

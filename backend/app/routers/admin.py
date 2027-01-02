@@ -17,6 +17,7 @@ from app.services.custom_requests import create_master_product_for_request
 from app.services.product_facets import derive_facets, ensure_product_facet_schema
 from app.services.product_search import refresh_product_embedding
 from app.services.variant_images import ensure_variant_image_schema
+from app.services.variant_names import variant_display_name
 from app.storage import PRODUCTS_BUCKET, delete_from_supabase_storage, upload_to_supabase_storage
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -1074,10 +1075,11 @@ def create_master_product(body: CreateMasterProductRequest, user: dict = Depends
             product = cur.fetchone()
             cur.execute(
                 """
-                INSERT INTO product_variants (master_product_id, sku, label, weight_grams, mrp_inr)
-                VALUES (%s, %s, %s, %s, %s) RETURNING *
+                INSERT INTO product_variants (master_product_id, sku, label, weight_grams, mrp_inr, display_name)
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING *
                 """,
-                (product["id"], body.variant_sku.upper(), body.variant_label, body.variant_weight_grams, body.variant_mrp_inr),
+                (product["id"], body.variant_sku.upper(), body.variant_label, body.variant_weight_grams, body.variant_mrp_inr,
+                 variant_display_name(body.name, body.variant_label)),
             )
             variant = cur.fetchone()
             ensure_product_facet_schema()
@@ -1101,9 +1103,12 @@ class CreateVariantRequest(BaseModel):
 def add_product_variant(product_id: int, body: CreateVariantRequest, user: dict = Depends(require_role("admin"))):
     with get_db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT name FROM master_products WHERE id = %s", (product_id,))
+            master = cur.fetchone()
             cur.execute(
-                "INSERT INTO product_variants (master_product_id, sku, label, weight_grams, mrp_inr) VALUES (%s, %s, %s, %s, %s) RETURNING *",
-                (product_id, body.sku.upper(), body.label, body.weight_grams, body.mrp_inr),
+                "INSERT INTO product_variants (master_product_id, sku, label, weight_grams, mrp_inr, display_name) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
+                (product_id, body.sku.upper(), body.label, body.weight_grams, body.mrp_inr,
+                 variant_display_name(master["name"] if master else "", body.label)),
             )
             variant = cur.fetchone()
             conn.commit()

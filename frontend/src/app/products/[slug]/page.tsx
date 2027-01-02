@@ -223,7 +223,7 @@ export default function ProductDetailPage() {
                   </div>
 
                   <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                    {product.name}
+                    {activeVariant?.display_name || product.name}
                   </h1>
 
                   {/* Variant Selector */}
@@ -458,7 +458,7 @@ export default function ProductDetailPage() {
                                       addToCart({
                                         listing_id: offer.listing_id,
                                         variant_id: activeVariant.id,
-                                        product_name: product.name,
+                                        product_name: activeVariant?.display_name || product.name,
                                         product_slug: product.slug,
                                         variant_label: activeVariant.label,
                                         image_url: activeVariant.image_url || product.image_url,

@@ -490,10 +490,12 @@ def list_products(
             # product-level via facet_query's own GROUP BY mp.id.
             if variant_view:
                 img_col = "COALESCE(NULLIF(pv.image_url, ''), NULLIF(mp.image_url, ''))"
+                name_col = "COALESCE(pv.display_name, mp.name)"
                 variant_cols = ", pv.id AS variant_id, pv.label AS variant_label, pv.weight_grams"
-                group_cols = "mp.id, pv.id, pv.label, pv.image_url, pv.weight_grams, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
+                group_cols = "mp.id, pv.id, pv.label, pv.image_url, pv.weight_grams, pv.display_name, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
             else:
                 img_col = "COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, '')))"
+                name_col = "mp.name"
                 variant_cols = ""
                 group_cols = "mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
 
@@ -561,7 +563,7 @@ def list_products(
             cur.execute(
                 f"""
                 SELECT
-                    mp.id, mp.name, mp.slug, mp.description,
+                    mp.id, {name_col} AS name, mp.slug, mp.description,
                     {img_col} AS image_url{variant_cols},
                     mp.tags, mp.is_featured,
                     b.name AS brand_name, b.slug AS brand_slug,
@@ -642,7 +644,7 @@ def list_products(
                             cur.execute(
                                 f"""
                                 SELECT
-                                    mp.id, mp.name, mp.slug, mp.description,
+                                    mp.id, {name_col} AS name, mp.slug, mp.description,
                                     {img_col} AS image_url{variant_cols},
                                     mp.tags, mp.is_featured,
                                     b.name AS brand_name, b.slug AS brand_slug,

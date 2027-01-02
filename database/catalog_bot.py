@@ -45,6 +45,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 BASE = os.path.dirname(__file__)
+sys.path.insert(0, os.path.join(BASE, "..", "backend"))
+from app.services.variant_names import variant_display_name
 env = {}
 for line in open(os.path.join(BASE, "..", "backend", ".env"), encoding="utf-8"):
     if "=" in line and not line.startswith("#"):
@@ -794,16 +796,17 @@ for (pet, cat, sub), items in sorted(
                         vurl = upload_image(f"products/{slug}-v{n}.jpg", vsrc.split("?")[0])
                     except Exception:
                         vurl = None
+                dname = variant_display_name(title, lbl)
                 if HAS_VIMG:
                     cur.execute("""INSERT INTO product_variants
-                                   (master_product_id,sku,label,weight_grams,mrp_inr,image_url)
-                                   VALUES (%s,%s,%s,%s,%s,%s)""",
-                                (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp, vurl))
+                                   (master_product_id,sku,label,weight_grams,mrp_inr,image_url,display_name)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                                (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp, vurl, dname))
                 else:
                     cur.execute("""INSERT INTO product_variants
-                                   (master_product_id,sku,label,weight_grams,mrp_inr)
-                                   VALUES (%s,%s,%s,%s,%s)""",
-                                (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp))
+                                   (master_product_id,sku,label,weight_grams,mrp_inr,display_name)
+                                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                                (mpid, sku, lbl, grams_from_title(lbl) or 0, mrp, dname))
             cur.execute("""INSERT INTO product_images (master_product_id,image_url,alt_text,is_primary,sort_order)
                            VALUES (%s,%s,%s,TRUE,0)""", (mpid, url, title[:200]))
             # gallery: keep the rest of the source images (front/back/nutrition)
