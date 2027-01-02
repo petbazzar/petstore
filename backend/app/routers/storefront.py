@@ -840,7 +840,7 @@ def product_detail(
             enriched_variants = []
             for v in variants:
                 cur.execute(
-                    """
+                    f"""
                     SELECT sl.id AS listing_id, sl.price_inr, sl.stock_qty, sl.low_stock_threshold,
                            s.id AS shop_id, s.name AS shop_name, s.slug AS shop_slug, s.locality, s.address,
                            s.pincode, s.latitude, s.longitude, s.rating, s.review_count,
@@ -1198,7 +1198,7 @@ class CheckoutRequest(BaseModel):
     coupons: dict[str, str] = {}
 
 
-@router.get("/coupons/validate")
+@router.get("/storefront/coupons/validate")
 def validate_coupon(
     shop_id: int = Query(...),
     code: str = Query("", max_length=40),

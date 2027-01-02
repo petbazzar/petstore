@@ -607,7 +607,17 @@ def _same_food(a, b):
     if {w for w in FLAVOR_WORDS if w in ta} != {w for w in FLAVOR_WORDS if w in tb}:
         return False
     return difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.9
+def _could_match(a, b):
+    """ratio() can't reach 0.85 when lengths differ by >~40% — skip the
+    expensive SequenceMatcher call for obviously-different titles."""
+    la, lb = len(a), len(b)
+    return abs(la - lb) * 3 <= max(la, lb)
+
+_scanned = 0
 for p in remote:
+    _scanned += 1
+    if _scanned % 1000 == 0:
+        say(f"  scanned {_scanned}/{len(remote)} candidates...")
     pt = p.get("product_type") or ""
     target = TYPE_MAP.get(pt) or p.get("_target")
     if not target and pt == "Fish":
@@ -635,7 +645,8 @@ for p in remote:
     t = norm(p["title"])
     dup = False
     for _, name, _, _, _, _, _, _ps in products:
-        if difflib.SequenceMatcher(None, t, norm(name)).ratio() >= 0.85:
+        nn = norm(name)
+        if _could_match(t, nn) and difflib.SequenceMatcher(None, t, nn).ratio() >= 0.85:
             dup = True; break
     if dup:
         continue
@@ -651,7 +662,7 @@ for p in remote:
             break
     if merged:
         continue
-    if any(difflib.SequenceMatcher(None, t, norm(q["title"])).ratio() >= 0.85 for q in bucket):
+    if any(_could_match(t, norm(q["title"])) and difflib.SequenceMatcher(None, t, norm(q["title"])).ratio() >= 0.85 for q in bucket):
         continue
     bucket.append(p)
 

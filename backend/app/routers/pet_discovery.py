@@ -97,7 +97,7 @@ def get_pet_discovery_filters(shop_id: Optional[int] = None):
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT {'DISTINCT' if shop_id else ''} pt.id, pt.name, pt.slug, pt.image_url
+                SELECT {'DISTINCT' if shop_id else ''} pt.id, pt.name, pt.slug, pt.image_url{', pt.display_order' if shop_id else ''}
                 FROM pet_types pt
                 {f"JOIN pet_listings pl ON pl.pet_type_id = pt.id AND pl.shop_id = %s AND {live}" if shop_id else ""}
                 {'WHERE pt.slug = ANY(%s)' if PET_TYPE_FOCUS else ''}
@@ -109,7 +109,7 @@ def get_pet_discovery_filters(shop_id: Optional[int] = None):
             cur.execute(
                 f"""
                 SELECT {'DISTINCT' if shop_id else ''} b.id, b.pet_type_id, b.name, b.slug, b.origin, b.size_category,
-                       pt.slug AS species_slug, pt.name AS species_name
+                       pt.slug AS species_slug, pt.name AS species_name{', pt.display_order' if shop_id else ''}
                 FROM breeds b
                 JOIN pet_types pt ON pt.id = b.pet_type_id
                 {f"JOIN pet_listings pl ON pl.breed_id = b.id AND pl.pet_type_id = b.pet_type_id AND pl.shop_id = %s AND {live}" if shop_id else ""}

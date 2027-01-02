@@ -11,6 +11,7 @@
 import glob
 import json
 import os
+import re
 import sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -35,9 +36,10 @@ for line in open(os.path.join(BASE, "..", "backend", ".env"), encoding="utf-8"):
 # SEED_SHOP_ID=0 to skip — prod shops list real stock themselves).
 TARGET = os.getenv("TARGET", "dev")
 if TARGET == "prod":
-    db = os.getenv("PROD_DATABASE_URL") or env["PROD_DATABASE_URL"]
+    db = os.getenv("PROD_DATABASE_URL") or env.get("PROD_DATABASE_URL") or env["DATABASE_URL"]
     if ".pooler." in db and "postgres." not in db.split("@")[0]:
-        db = db.replace("postgresql://postgres:", "postgresql://postgres.sogwrxsiggvnhusrkjab:")
+        ref = re.search(r"//([^.:/]+)\.supabase\.co", env.get("PROD_SUPABASE_URL") or env.get("SUPABASE_URL", ""))
+        db = db.replace("postgresql://postgres:", f"postgresql://postgres.{ref.group(1) if ref else 'postgres'}:")
 else:
     db = os.getenv("DATABASE_URL") or env["DATABASE_URL"]
 SHOP_ID = int(os.getenv("SEED_SHOP_ID") or "1")
