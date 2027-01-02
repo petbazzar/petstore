@@ -31,7 +31,8 @@ function ProductInner() {
   const slug = params.get("slug") || "";
 
   const { data, loading, failed } = useProductDetail(slug, locality);
-  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  // ?v=<variant_id> from a variant-level listing card preselects that variant.
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(() => Number(params.get("v")) || null);
   const [selectedListingId, setSelectedListingId] = useState<number | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [pinnedImage, setPinnedImage] = useState<string | null>(null);

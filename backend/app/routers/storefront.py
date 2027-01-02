@@ -323,6 +323,7 @@ def list_products(
     deliverable_only: bool = False,
     q: Optional[str] = None,
     shop_id: Optional[int] = None,
+    variant_view: bool = False,
     lat: float = Query(9.9252),
     lng: float = Query(78.1490),
     pincode: str = Query(""),
@@ -334,7 +335,7 @@ def list_products(
         f"storefront:products:{pet}:{category}:{subcategory}:{brand}:{tag}:{tags}"
         f":{life_stage}:{breed_size}:{diet}:{concern}:{pack_size}"
         f":{min_price}:{max_price}:{min_discount}:{in_stock}:{deliverable_only}"
-        f":{q}:{shop_id}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{sort}:{page}:{page_size}"
+        f":{q}:{shop_id}:{variant_view}:{round(lat, 2)}:{round(lng, 2)}:{pincode}:{sort}:{page}:{page_size}"
         f":{PET_TYPE_FOCUS}"
     )
     cached = cache.get(cache_key)
@@ -484,6 +485,18 @@ def list_products(
             having, having_params = build_having()
             having_sql = f"HAVING {' AND '.join(having)}" if having else ""
 
+            # variant_view: one card per sellable variant (Amazon-style)
+            # instead of one per master product. Facet counts stay
+            # product-level via facet_query's own GROUP BY mp.id.
+            if variant_view:
+                img_col = "COALESCE(NULLIF(pv.image_url, ''), NULLIF(mp.image_url, ''))"
+                variant_cols = ", pv.id AS variant_id, pv.label AS variant_label"
+                group_cols = "mp.id, pv.id, pv.label, pv.image_url, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
+            else:
+                img_col = "COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, '')))"
+                variant_cols = ""
+                group_cols = "mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug"
+
             def facet_query(dim_col, dim_from, dim_label_cols, dim_alias, exclude, scope_where="", scope_params=None):
                 """Disjunctive facet counts: all filters applied except `exclude`'s own dimension.
 
@@ -518,7 +531,7 @@ def list_products(
                     SELECT mp.id
                     {base_from}
                     WHERE {' AND '.join(where)}
-                    GROUP BY mp.id
+                    GROUP BY {group_cols}
                     {having_sql}
                 ) t
                 """,
@@ -549,7 +562,7 @@ def list_products(
                 f"""
                 SELECT
                     mp.id, mp.name, mp.slug, mp.description,
-                    COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, ''))) AS image_url,
+                    {img_col} AS image_url{variant_cols},
                     mp.tags, mp.is_featured,
                     b.name AS brand_name, b.slug AS brand_slug,
                     pt.name AS pet_type_name, pt.slug AS pet_type_slug,
@@ -566,7 +579,7 @@ def list_products(
                 {base_from}
                 {oi_join}
                 WHERE {' AND '.join(where)}
-                GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug
+                GROUP BY {group_cols}
                 {having_sql}
                 ORDER BY {order_sql}
                 LIMIT %s OFFSET %s
@@ -630,7 +643,7 @@ def list_products(
                                 f"""
                                 SELECT
                                     mp.id, mp.name, mp.slug, mp.description,
-                                    COALESCE(NULLIF(mp.image_url, ''), MIN(NULLIF(pv.image_url, ''))) AS image_url,
+                                    {img_col} AS image_url{variant_cols},
                                     mp.tags, mp.is_featured,
                                     b.name AS brand_name, b.slug AS brand_slug,
                                     pt.name AS pet_type_name, pt.slug AS pet_type_slug,
@@ -646,7 +659,7 @@ def list_products(
                                     COUNT(DISTINCT pv.id) AS variant_count
                                 {base_from}
                                 WHERE mp.id = ANY(%s)
-                                GROUP BY mp.id, b.name, b.slug, pt.name, pt.slug, c.name, c.slug, sc.name, sc.slug
+                                GROUP BY {group_cols}
                                 {having_sql}
                                 ORDER BY array_position(%s::int[], mp.id)
                                 """,
@@ -765,7 +778,7 @@ def list_products(
             # Single-seller view (shop subdomain or ?shop_id=): attach the
             # shop's cheapest in-stock listing per product so cards can offer
             # one-tap Add to Cart without opening the detail page.
-            attach_shop_offers(cur, products, shop_id, lat, lng, pincode)
+            attach_shop_offers(cur, products, shop_id, lat, lng, pincode, variant_level=variant_view)
 
             payload = {
                 "products": products,

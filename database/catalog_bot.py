@@ -56,6 +56,9 @@ SKEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_SERVICE_ROLE_
 BUCKET = os.getenv("SUPABASE_PRODUCTS_BUCKET") or env.get("SUPABASE_PRODUCTS_BUCKET", "product-media")
 UA = {"User-Agent": "UyimoCatalogBot/1.0"}
 
+# Scraped attribute blobs that are really inline JS/markup — never specs.
+_JUNK_ATTR_VALUE = re.compile(r"P\.when\(|function\s*\(|var\s+\w+\s*=|<script", re.I)
+
 SOURCES = ["supertails.com", "zigly.com", "goofytails.com",
            "captainzack.in", "petsworld.in", "petslike.in", "pawsindia.com",
            "himalayawellness.in", "acana.in", "orijen.in", "headsupfortails.com"]
@@ -756,6 +759,11 @@ for (pet, cat, sub), items in sorted(
             if p.get("asin"):
                 specs["_reference"]["asin"] = p["asin"]
             for k, v in (p.get("_attrs") or {}).items():
+                # Marketplace attribute tables can embed review-widget junk
+                # ("Customer Reviews" = raw acr JS like P.when(...)) — keep
+                # rating/ratings_total instead of the scraped blob.
+                if k.strip().lower() == "customer reviews" or _JUNK_ATTR_VALUE.search(str(v)):
+                    continue
                 specs[k] = v
             if p.get("_rating"):
                 specs["rating"], specs["ratings_total"] = p["_rating"], p.get("_ratings_total")

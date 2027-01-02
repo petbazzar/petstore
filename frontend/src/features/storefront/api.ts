@@ -18,6 +18,9 @@ export interface ProductSummary {
   shop_count?: number;
   variant_count?: number;
   semantic?: boolean;
+  // variant_view listings emit one row per sellable variant.
+  variant_id?: number;
+  variant_label?: string;
   // Present only when the catalog is pinned to one shop (?shop_id= or a shop
   // subdomain): that shop's cheapest in-stock listing + delivery quote, for
   // one-tap Add to Cart on the listing card. Null when the shop has no live
@@ -32,6 +35,9 @@ export interface ShopQuickOffer {
   price_inr: number;
   stock_qty: number;
   image_url?: string | null;
+  shop_id?: number;
+  shop_name?: string;
+  shop_locality?: string;
   can_deliver: boolean;
   delivery_charge_inr?: number | null;
   distance_km?: number;

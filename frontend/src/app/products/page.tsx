@@ -294,6 +294,7 @@ function ProductsContent() {
   qs.set("sort", sort);
   qs.set("page", String(page));
   qs.set("page_size", String(PAGE_SIZE));
+  qs.set("variant_view", "1");
 
   const { data, latestData, loading, failed, retry } = useStorefrontRequest(`/api/storefront/products?${qs}`);
   const myPetsReq = useStorefrontRequest(user ? "/api/my-pets" : null);
@@ -857,7 +858,7 @@ function ProductsContent() {
                     key={p.id}
                     className="pb-card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
                   >
-                    <Link href={`/products/${p.slug}`} className="flex flex-1 flex-col">
+                    <Link href={`/products/${p.slug}${p.variant_id ? `?v=${p.variant_id}` : ""}`} className="flex flex-1 flex-col">
                     <div className="relative aspect-[4/3] overflow-hidden bg-neutral-100">
                       {p.image_url ? (
                         <img
@@ -894,6 +895,11 @@ function ProductsContent() {
                       <h2 className="mt-1 line-clamp-2 text-sm font-bold leading-snug group-hover:underline">
                         {p.name}
                       </h2>
+                      {p.variant_label && (
+                        <div className="mt-0.5 truncate text-[11px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>
+                          {p.variant_label}
+                        </div>
+                      )}
                       <div className="mt-auto pt-3">
                         <div className="flex items-baseline justify-between">
                           {p.min_price_inr ? (

@@ -48,9 +48,11 @@ def attach_shop_offers(
     lat: float,
     lng: float,
     pincode: str = "",
+    variant_level: bool = False,
 ) -> None:
-    """Attach `shop_offer` (cheapest in-stock listing + delivery) to each
-    product row in-place when the request is scoped to one shop."""
+    """Attach `shop_offer` to each product row in-place when the request is
+    scoped to one shop. Product-level rows get the shop's cheapest in-stock
+    listing; variant_view rows get the listing for that exact variant."""
     if shop_id is None:
         return
     for p in products:
@@ -58,7 +60,7 @@ def attach_shop_offers(
     if not products:
         return
     cur.execute(
-        "SELECT id, name, status, latitude, longitude, max_delivery_km, "
+        "SELECT id, name, locality, status, latitude, longitude, max_delivery_km, "
         "free_delivery_above_inr FROM shops WHERE id = %s",
         (shop_id,),
     )
@@ -66,27 +68,53 @@ def attach_shop_offers(
     if not shop:
         return
     svc = check_serviceability(cur, shop, lat, lng, pincode)
-    cur.execute(
-        """
-        SELECT DISTINCT ON (pv.master_product_id)
-            pv.master_product_id,
-            sl.id AS listing_id,
-            pv.id AS variant_id,
-            pv.label AS variant_label,
-            sl.price_inr,
-            sl.stock_qty,
-            NULLIF(pv.image_url, '') AS image_url
-        FROM shop_listings sl
-        JOIN product_variants pv ON pv.id = sl.variant_id AND pv.is_active = TRUE
-        WHERE sl.shop_id = %s AND sl.is_active = TRUE AND sl.stock_qty > 0
-          AND pv.master_product_id = ANY(%s)
-        ORDER BY pv.master_product_id, sl.price_inr ASC, pv.weight_grams ASC
-        """,
-        (shop_id, [p["id"] for p in products]),
-    )
-    by_product = {r["master_product_id"]: r for r in cur.fetchall()}
+    if variant_level:
+        # One listing exists per (shop, variant) — match rows 1:1 by variant.
+        cur.execute(
+            """
+            SELECT pv.master_product_id,
+                sl.id AS listing_id,
+                pv.id AS variant_id,
+                pv.label AS variant_label,
+                sl.price_inr,
+                sl.stock_qty,
+                NULLIF(pv.image_url, '') AS image_url
+            FROM shop_listings sl
+            JOIN product_variants pv ON pv.id = sl.variant_id AND pv.is_active = TRUE
+            WHERE sl.shop_id = %s AND sl.is_active = TRUE AND sl.stock_qty > 0
+              AND sl.variant_id = ANY(%s)
+            """,
+            (shop_id, [p["variant_id"] for p in products]),
+        )
+        by_row = {r["variant_id"]: r for r in cur.fetchall()}
+    else:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (pv.master_product_id)
+                pv.master_product_id,
+                sl.id AS listing_id,
+                pv.id AS variant_id,
+                pv.label AS variant_label,
+                sl.price_inr,
+                sl.stock_qty,
+                NULLIF(pv.image_url, '') AS image_url
+            FROM shop_listings sl
+            JOIN product_variants pv ON pv.id = sl.variant_id AND pv.is_active = TRUE
+            WHERE sl.shop_id = %s AND sl.is_active = TRUE AND sl.stock_qty > 0
+              AND pv.master_product_id = ANY(%s)
+            ORDER BY pv.master_product_id, sl.price_inr ASC, pv.weight_grams ASC
+            """,
+            (shop_id, [p["id"] for p in products]),
+        )
+        by_row = {r["master_product_id"]: r for r in cur.fetchall()}
     free_above = float(shop["free_delivery_above_inr"] or 0)
     for p in products:
-        row = by_product.get(p["id"])
+        row = by_row.get(p["variant_id"] if variant_level else p["id"])
         if row:
-            p["shop_offer"] = build_quick_add_offer(row, svc, free_above)
+            offer = build_quick_add_offer(row, svc, free_above)
+            # Shop identity rides along so any single-shop context (subdomain
+            # or ?shop_id=) can build a complete cart item client-side.
+            offer["shop_id"] = shop["id"]
+            offer["shop_name"] = shop["name"]
+            offer["shop_locality"] = shop.get("locality")
+            p["shop_offer"] = offer

@@ -43,7 +43,15 @@ export default function ProductDetailPage() {
   const { data, loading, failed, error, retry } = useStorefrontRequest(locality
     ? `/api/storefront/products/${slug}?lat=${locality.lat}&lng=${locality.lng}&pincode=${encodeURIComponent(locality.pincode || "")}${shopSite ? `&shop_id=${shopSite.shop_id}` : ""}`
     : null);
-  useEffect(() => { setSelectedVariantIdx(0); setSelectedListingId(null); setSwitcherOpen(false); setPinnedImage(null); }, [data]);
+  // ?v=<variant_id> from a variant-level listing card preselects that variant.
+  useEffect(() => {
+    const v = Number(new URLSearchParams(window.location.search).get("v"));
+    const idx = (data?.variants || []).findIndex((x: any) => x.id === v);
+    setSelectedVariantIdx(idx >= 0 ? idx : 0);
+    setSelectedListingId(null);
+    setSwitcherOpen(false);
+    setPinnedImage(null);
+  }, [data]);
   useEffect(() => {
     if (!zoomed) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoomed(false); };
@@ -191,20 +199,6 @@ export default function ProductDetailPage() {
                   </div>
                 )}
 
-                <div className="pb-card p-5">
-                  <h2 className="text-base font-bold">Product Specifications</h2>
-                  <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
-                    {product.description}
-                  </p>
-                  <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-4 text-xs" style={{ borderColor: "var(--pb-border)" }}>
-                    {Object.entries(product.specifications_json || {}).filter(([k]: any) => !k.startsWith("_")).map(([k, v]: any) => (
-                      <div key={k} className="rounded-xl p-2.5" style={{ backgroundColor: "var(--pb-surface)" }}>
-                        <div className="font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>{k}</div>
-                        <div className="mt-0.5 font-bold">{String(v)}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
               </div>
 
               {/* Right: Variant Switcher & Multi-Shop Offers */}
@@ -550,6 +544,25 @@ export default function ProductDetailPage() {
                     </div>
                   )}
                 </div>}
+              </div>
+
+              {/* Specs last: on mobile the buy box (above) must come before a
+                  long spec table; on desktop this lands under the image. */}
+              <div className="pb-card p-5 lg:col-span-5">
+                <h2 className="text-base font-bold">Product Specifications</h2>
+                <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--pb-on-surface-muted)" }}>
+                  {product.description}
+                </p>
+                <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-4 text-xs" style={{ borderColor: "var(--pb-border)" }}>
+                  {Object.entries(product.specifications_json || {})
+                    .filter(([k, v]: any) => !k.startsWith("_") && !/(P\.when\(|function\s*\(|var\s+\w+\s*=|<script)/.test(String(v)))
+                    .map(([k, v]: any) => (
+                      <div key={k} className="rounded-xl p-2.5" style={{ backgroundColor: "var(--pb-surface)" }}>
+                        <div className="font-medium" style={{ color: "var(--pb-on-surface-muted)" }}>{k}</div>
+                        <div className="mt-0.5 font-bold">{String(v)}</div>
+                      </div>
+                    ))}
+                </div>
               </div>
             </div>
           </>

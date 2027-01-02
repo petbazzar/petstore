@@ -314,7 +314,7 @@ function ProductsInner() {
           <div className="mt-3 grid grid-cols-2 gap-3 px-4">
             {items.map((p: any) => (
               <div key={p.slug || p.id} className="pb-card flex flex-col overflow-hidden">
-              <Link href={`/m/product?slug=${encodeURIComponent(p.slug)}`} className="flex flex-1 flex-col">
+              <Link href={`/m/product?slug=${encodeURIComponent(p.slug)}${p.variant_id ? `&v=${p.variant_id}` : ""}`} className="flex flex-1 flex-col">
                 <div className="relative aspect-square w-full overflow-hidden bg-neutral-100">
                   {p.image_url ? (
                     <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
@@ -336,6 +336,9 @@ function ProductsInner() {
                 </div>
                 <div className="p-3">
                   <div className="line-clamp-2 min-h-9 text-xs font-bold leading-snug">{p.name}</div>
+                  {p.variant_label && (
+                    <div className="mt-0.5 truncate text-[10px] font-semibold" style={{ color: "var(--pb-on-surface-muted)" }}>{p.variant_label}</div>
+                  )}
                   <div className="mt-1.5 flex items-baseline gap-1.5">
                     <span className="text-sm font-extrabold">{formatINR(p.min_price_inr)}</span>
                     {(p.min_mrp_inr ?? 0) > p.min_price_inr && (

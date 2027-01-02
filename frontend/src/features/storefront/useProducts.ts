@@ -66,6 +66,8 @@ export function buildProductsQs(query: ProductQuery, page: number, locality: Loc
   qs.set("sort", query.sort || "featured");
   qs.set("page", String(page));
   qs.set("page_size", String(pageSize));
+  // One listing card per sellable variant (Amazon-style).
+  qs.set("variant_view", "1");
   return qs.toString();
 }
 

@@ -5,14 +5,14 @@ import { ActionButton } from "@/components/ActionControls";
 import { useApp } from "@/context/AppContext";
 import type { ProductSummary } from "@/features/storefront/api";
 
-// One-tap Add to Cart on shop-branded (subdomain) listing cards. Renders only
-// when the product carries a `shop_offer` — the API was pinned to one shop
-// and that shop has live stock for it. Adds the shop's cheapest in-stock
-// variant; shows a qty stepper once the listing is in the cart.
+// One-tap Add to Cart on single-shop listing cards — shop-branded subdomains
+// and ?shop_id= views alike. Renders only when the product carries a
+// `shop_offer` (API was pinned to one shop with live stock). Adds the card's
+// variant listing; shows a qty stepper once the listing is in the cart.
 export function ShopQuickAdd({ product, compact = false }: { product: ProductSummary; compact?: boolean }) {
   const { cart, addToCart, updateCartQty, shopSite } = useApp();
   const offer = product.shop_offer;
-  if (!shopSite || !offer) return null;
+  if (!offer) return null;
 
   const wrapClass = compact ? "px-3 pb-3" : "px-3.5 pb-3.5 sm:px-4 sm:pb-4";
 
@@ -36,9 +36,9 @@ export function ShopQuickAdd({ product, compact = false }: { product: ProductSum
       product_slug: product.slug,
       variant_label: offer.variant_label || "Standard",
       image_url: offer.image_url || product.image_url || "",
-      shop_id: shopSite.shop_id,
-      shop_name: shopSite.name,
-      shop_locality: shopSite.locality || "",
+      shop_id: offer.shop_id ?? shopSite?.shop_id ?? 0,
+      shop_name: offer.shop_name ?? shopSite?.name ?? "",
+      shop_locality: offer.shop_locality ?? shopSite?.locality ?? "",
       price_inr: Number(offer.price_inr),
       delivery_charge_inr: Number(offer.delivery_charge_inr ?? 0),
       free_delivery_above_inr: Number(offer.free_delivery_above_inr ?? 0),
@@ -84,7 +84,7 @@ export function ShopQuickAdd({ product, compact = false }: { product: ProductSum
           className={`pb-btn-primary flex w-full items-center justify-center gap-1.5 rounded-xl text-xs font-bold shadow-sm transition ${compact ? "px-3 py-2" : "px-4 py-2.5"}`}
         >
           <ShoppingBag className="h-4 w-4" />
-          Add{product.variant_count && product.variant_count > 1 && offer.variant_label ? ` · ${offer.variant_label}` : ""}
+          Add{offer.variant_label && (product.variant_id || (product.variant_count ?? 0) > 1) ? ` · ${offer.variant_label}` : ""}
         </ActionButton>
       )}
     </div>
