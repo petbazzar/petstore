@@ -105,7 +105,7 @@ class BurstLimitMiddleware:
             await send({
                 "type": "http.response.start",
                 "status": 429,
-                "headers": [(b"content-type", b"application/json"), (b"retry-after", b"5")],
+                "headers": [(b"content-type", b"application/json"), (b"retry-after", b"5"), (b"connection", b"close")],
             })
             await send({"type": "http.response.body", "body": body})
             return
