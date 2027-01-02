@@ -62,7 +62,12 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const sub = (await headers()).get("x-shop-subdomain");
+  // headers() doesn't exist in the Capacitor static-export build — skip the
+  // whole shop-site resolution there (the app has no shop subdomains anyway).
+  const sub =
+    process.env.CAPACITOR_BUILD === "1"
+      ? null
+      : (await headers()).get("x-shop-subdomain");
   const shopSite = sub ? await resolveShopSite(sub) : null;
   return (
     <html lang="en">
