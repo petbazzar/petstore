@@ -58,18 +58,24 @@ class GZipExceptEvents:
 
 
 class BurstLimitMiddleware:
-    """Per-client-IP GET burst limiter. A misbehaving client (e.g. a frontend
-    refetch loop) can fire dozens of identical requests/sec; rejecting the
-    excess with a cheap 429 keeps connection slots and memory available for
-    real traffic. SSE streams and mutating methods are exempt."""
+    """Per-client-IP GET burst limiter + global in-flight work bound.
+
+    A misbehaving client (e.g. a frontend refetch loop) can fire dozens of
+    identical requests/sec; rejecting the excess with a cheap 429 keeps
+    handler slots and memory available for real traffic. MAX_INFLIGHT caps
+    concurrent handler executions — the real memory driver — while
+    uvicorn's socket-level --limit-concurrency stays a high flood guardrail.
+    SSE streams and mutating methods are exempt from both."""
 
     LIMIT = int(os.getenv("BURST_LIMIT", "40"))
     WINDOW = 5.0
+    MAX_INFLIGHT = int(os.getenv("MAX_INFLIGHT", "40"))
 
     def __init__(self, app) -> None:
         self.app = app
         self._hits: dict[str, list[float]] = {}
         self._lock = threading.Lock()
+        self._inflight = 0
 
     def _client_ip(self, scope) -> str:
         headers = dict(scope.get("headers") or [])
@@ -99,17 +105,33 @@ class BurstLimitMiddleware:
             if len(self._hits) > 1000:
                 self._hits = {k: v for k, v in self._hits.items() if v}
         if over:
-            import json as _json
-
-            body = _json.dumps({"detail": "Too many requests — slow down and retry"}).encode()
-            await send({
-                "type": "http.response.start",
-                "status": 429,
-                "headers": [(b"content-type", b"application/json"), (b"retry-after", b"5"), (b"connection", b"close")],
-            })
-            await send({"type": "http.response.body", "body": body})
+            await self._reject(send, 429, {"detail": "Too many requests — slow down and retry"}, retry_after=True)
             return
-        await self.app(scope, receive, send)
+        with self._lock:
+            if self._inflight >= self.MAX_INFLIGHT:
+                saturated = True
+            else:
+                self._inflight += 1
+                saturated = False
+        if saturated:
+            await self._reject(send, 503, {"detail": "Server busy — retry shortly"})
+            return
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            with self._lock:
+                self._inflight -= 1
+
+    @staticmethod
+    async def _reject(send, status: int, payload: dict, retry_after: bool = False) -> None:
+        import json as _json
+
+        body = _json.dumps(payload).encode()
+        headers = [(b"content-type", b"application/json"), (b"connection", b"close")]
+        if retry_after:
+            headers.append((b"retry-after", b"5"))
+        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await send({"type": "http.response.body", "body": body})
 
 
 app = FastAPI(
