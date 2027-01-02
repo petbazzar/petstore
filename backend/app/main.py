@@ -1,3 +1,6 @@
+import os
+import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -54,6 +57,61 @@ class GZipExceptEvents:
             await self.gzip(scope, receive, send)
 
 
+class BurstLimitMiddleware:
+    """Per-client-IP GET burst limiter. A misbehaving client (e.g. a frontend
+    refetch loop) can fire dozens of identical requests/sec; rejecting the
+    excess with a cheap 429 keeps connection slots and memory available for
+    real traffic. SSE streams and mutating methods are exempt."""
+
+    LIMIT = int(os.getenv("BURST_LIMIT", "25"))
+    WINDOW = 5.0
+
+    def __init__(self, app) -> None:
+        self.app = app
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _client_ip(self, scope) -> str:
+        headers = dict(scope.get("headers") or [])
+        cf = headers.get(b"cf-connecting-ip")
+        if cf:
+            return cf.decode().strip()
+        xff = headers.get(b"x-forwarded-for")
+        if xff:
+            for part in reversed(xff.decode().split(",")):
+                if part.strip():
+                    return part.strip()
+        client = scope.get("client")
+        return client[0] if client else "unknown"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in ("GET", "HEAD") or scope.get("path", "").endswith("/events"):
+            await self.app(scope, receive, send)
+            return
+        ip = self._client_ip(scope)
+        now = time.monotonic()
+        with self._lock:
+            stamps = [t for t in self._hits.get(ip, ()) if now - t < self.WINDOW]
+            over = len(stamps) >= self.LIMIT
+            if not over:
+                stamps.append(now)
+            self._hits[ip] = stamps
+            if len(self._hits) > 1000:
+                self._hits = {k: v for k, v in self._hits.items() if v}
+        if over:
+            import json as _json
+
+            body = _json.dumps({"detail": "Too many requests — slow down and retry"}).encode()
+            await send({
+                "type": "http.response.start",
+                "status": 429,
+                "headers": [(b"content-type", b"application/json"), (b"retry-after", b"5")],
+            })
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(
     title="Uyimo Pet Care Marketplace API",
     version="1.0.0",
@@ -61,6 +119,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(BurstLimitMiddleware)
 app.add_middleware(GZipExceptEvents, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
