@@ -138,7 +138,10 @@ export function useProducts(query: ProductQuery, locality: Locality | null) {
         if (seq.current === mySeq) setLoading(false);
       });
     return () => controller.abort();
-  }, [cacheKey, scopedQuery, locality, attempt]);
+    // cacheKey serializes scopedQuery + locality, so equal params never refire —
+    // object refs in deps would refetch on every render (retry storm on failure).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, attempt]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore) return;

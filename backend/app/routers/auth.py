@@ -106,9 +106,26 @@ def with_shop_status(user: dict) -> dict:
     return user
 
 
+def _client_ip(request: Request) -> str:
+    # Render fronts onrender.com with Cloudflare, so prefer CF-Connecting-IP —
+    # it always carries the real client IP. Falling back to the rightmost
+    # X-Forwarded-For entry would return the Cloudflare edge IP that Render's
+    # proxy observed, collapsing every user's per-IP OTP cap into one bucket.
+    # With no proxies at all, the socket peer is the client.
+    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+    if cf_ip:
+        return cf_ip
+    forwarded = request.headers.get("x-forwarded-for", "")
+    for part in reversed(forwarded.split(",")):
+        ip = part.strip()
+        if ip:
+            return ip
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/otp/request")
 def send_otp(body: OtpRequest, request: Request):
-    return request_otp(body.phone, body.role, request.client.host if request.client else "unknown", body.email)
+    return request_otp(body.phone, body.role, _client_ip(request), body.email)
 
 
 def _name_from_email(email: str) -> str:

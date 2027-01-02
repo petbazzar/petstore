@@ -472,6 +472,33 @@ class OtpTests(unittest.TestCase):
             self.assertEqual(auth.otp_config(), {"channel": "email"})
 
 
+class ClientIpTests(unittest.TestCase):
+    def request(self, xff=None, cf=None, client=("203.0.113.7", 443)):
+        from starlette.requests import Request
+        headers = []
+        if xff:
+            headers.append((b"x-forwarded-for", xff.encode()))
+        if cf:
+            headers.append((b"cf-connecting-ip", cf.encode()))
+        return Request({"type": "http", "method": "POST", "headers": headers, "client": client})
+
+    def test_forwarded_client_ip(self):
+        self.assertEqual(auth._client_ip(self.request("203.0.113.9")), "203.0.113.9")
+
+    def test_spoofed_leftmost_entry_ignored(self):
+        # Render's edge appends the observed client IP last — a caller can
+        # inject fake entries but they land to the left.
+        self.assertEqual(auth._client_ip(self.request("6.6.6.6, 203.0.113.9")), "203.0.113.9")
+
+    def test_cf_connecting_ip_wins_over_xff(self):
+        # Cloudflare fronts Render — its header holds the real client IP; the
+        # rightmost XFF entry is the shared CF edge IP Render's proxy saw.
+        self.assertEqual(auth._client_ip(self.request("203.0.113.9, 172.68.1.1", cf="203.0.113.9")), "203.0.113.9")
+
+    def test_no_header_falls_back_to_peer(self):
+        self.assertEqual(auth._client_ip(self.request()), "203.0.113.7")
+
+
 @unittest.skipUnless(os.getenv("OTP_DB_TESTS") == "1", "Set OTP_DB_TESTS=1 for rollback-only PostgreSQL integration test")
 class OtpDatabaseTests(unittest.TestCase):
     def setUp(self):
