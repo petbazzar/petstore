@@ -28,6 +28,7 @@ import { formatINR } from "@/lib/api";
 import { useStorefrontRequest } from "@/lib/useStorefrontRequest";
 import { useApp } from "@/context/AppContext";
 import { ShopComingSoon } from "@/components/ShopComingSoon";
+import { ShopQuickAdd } from "@/components/ShopQuickAdd";
 
 const PAGE_SIZE = 24;
 
@@ -852,11 +853,11 @@ function ProductsContent() {
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 {products.map((p: any) => (
-                  <Link
+                  <div
                     key={p.id}
-                    href={`/products/${p.slug}`}
                     className="pb-card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
                   >
+                    <Link href={`/products/${p.slug}`} className="flex flex-1 flex-col">
                     <div className="relative aspect-[4/3] overflow-hidden bg-neutral-100">
                       {p.image_url ? (
                         <img
@@ -915,7 +916,9 @@ function ProductsContent() {
                         </div>
                       </div>
                     </div>
-                  </Link>
+                    </Link>
+                    <ShopQuickAdd product={p} />
+                  </div>
                 ))}
               </div>
             )}

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.services.offer_ranking import offer_rank_key, rank_offers
 from app.services.coupons import coupon_discount, coupon_error, normalize_code
+from app.services.quick_add import build_quick_add_offer
 
 
 def _offer(shop_id, distance=2.0, price=100.0, fee=40.0, stock=5, can_deliver=True, rating=4.5):
@@ -110,6 +111,61 @@ class CouponMathTests(unittest.TestCase):
 
     def test_valid_coupon_no_error(self):
         self.assertIsNone(coupon_error(self._coupon(), 500))
+
+
+class QuickAddOfferTests(unittest.TestCase):
+    """shop_offer payload shaping for one-tap add-to-cart on single-seller
+    storefront cards — mirrors the product-detail delivery math."""
+
+    def _listing(self, price=100.0, stock=5):
+        return {
+            "master_product_id": 10,
+            "listing_id": 55,
+            "variant_id": 7,
+            "variant_label": "1 kg",
+            "price_inr": price,
+            "stock_qty": stock,
+            "image_url": "https://img/x.jpg",
+        }
+
+    def _svc(self, fee=40.0, deliverable=True, min_order=0.0):
+        return {
+            "deliverable": deliverable,
+            "delivery_fee_inr": fee,
+            "distance_km": 2.5,
+            "estimated_time": "Same Day",
+            "min_order_inr": min_order,
+        }
+
+    def test_basic_offer(self):
+        o = build_quick_add_offer(self._listing(), self._svc(), free_above=1500.0)
+        self.assertEqual(o["listing_id"], 55)
+        self.assertEqual(o["variant_id"], 7)
+        self.assertEqual(o["price_inr"], 100.0)
+        self.assertEqual(o["delivery_charge_inr"], 40.0)
+        self.assertTrue(o["can_deliver"])
+        self.assertFalse(o["below_min_order"])
+
+    def test_fee_zeroed_at_free_delivery_threshold(self):
+        o = build_quick_add_offer(self._listing(price=1600.0), self._svc(), free_above=1500.0)
+        self.assertEqual(o["delivery_charge_inr"], 0.0)
+
+    def test_fee_kept_below_threshold(self):
+        o = build_quick_add_offer(self._listing(price=1499.0), self._svc(), free_above=1500.0)
+        self.assertEqual(o["delivery_charge_inr"], 40.0)
+
+    def test_undeliverable_carries_no_fee(self):
+        o = build_quick_add_offer(self._listing(), self._svc(fee=None, deliverable=False), free_above=0.0)
+        self.assertFalse(o["can_deliver"])
+        self.assertIsNone(o["delivery_charge_inr"])
+
+    def test_below_min_order_flagged(self):
+        o = build_quick_add_offer(self._listing(price=200.0), self._svc(min_order=499.0), free_above=0.0)
+        self.assertTrue(o["below_min_order"])
+
+    def test_min_order_satisfied(self):
+        o = build_quick_add_offer(self._listing(price=600.0), self._svc(min_order=499.0), free_above=0.0)
+        self.assertFalse(o["below_min_order"])
 
 
 if __name__ == "__main__":

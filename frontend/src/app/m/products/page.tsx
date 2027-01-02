@@ -8,6 +8,7 @@ import { LocationGate } from "@/components/LocationModal";
 import { ActionButton } from "@/components/ActionControls";
 import { Chip, EmptyState, ProductCardSkeleton, RetryCard, Sheet } from "@/components/mobile/ui";
 import { ShopComingSoon } from "@/components/ShopComingSoon";
+import { ShopQuickAdd } from "@/components/ShopQuickAdd";
 import { useProducts } from "@/features/storefront/useProducts";
 import type { FacetOption } from "@/features/storefront/api";
 import { formatINR } from "@/lib/api";
@@ -312,7 +313,8 @@ function ProductsInner() {
         <>
           <div className="mt-3 grid grid-cols-2 gap-3 px-4">
             {items.map((p: any) => (
-              <Link key={p.slug || p.id} href={`/m/product?slug=${encodeURIComponent(p.slug)}`} className="pb-card overflow-hidden">
+              <div key={p.slug || p.id} className="pb-card flex flex-col overflow-hidden">
+              <Link href={`/m/product?slug=${encodeURIComponent(p.slug)}`} className="flex flex-1 flex-col">
                 <div className="relative aspect-square w-full overflow-hidden bg-neutral-100">
                   {p.image_url ? (
                     <img src={p.image_url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
@@ -347,6 +349,8 @@ function ProductsInner() {
                   )}
                 </div>
               </Link>
+              <ShopQuickAdd product={p} compact />
+              </div>
             ))}
           </div>
           <div ref={sentinelRef} className="mt-4 flex justify-center pb-2">

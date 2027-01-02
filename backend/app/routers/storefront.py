@@ -29,6 +29,7 @@ from app.services.coupons import coupon_discount, coupon_error, lookup_coupon, n
 from app.services.variant_images import ensure_variant_image_schema
 from app.services.pet_focus import focus_pet_type, focus_pet_types, focus_slugs, service_pet_slugs, service_pet_types
 from app.services.offer_ranking import prefer_shop, rank_offers
+from app.services.quick_add import attach_shop_offers
 from app.config import PET_TYPE_FOCUS
 from app.cache import cache
 from app.auth import get_current_user, get_optional_user
@@ -760,6 +761,11 @@ def list_products(
                 join_params + params + having_params,
             )
             price_range = cur.fetchone()
+
+            # Single-seller view (shop subdomain or ?shop_id=): attach the
+            # shop's cheapest in-stock listing per product so cards can offer
+            # one-tap Add to Cart without opening the detail page.
+            attach_shop_offers(cur, products, shop_id, lat, lng, pincode)
 
             payload = {
                 "products": products,

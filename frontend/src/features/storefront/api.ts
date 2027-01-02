@@ -18,6 +18,26 @@ export interface ProductSummary {
   shop_count?: number;
   variant_count?: number;
   semantic?: boolean;
+  // Present only when the catalog is pinned to one shop (?shop_id= or a shop
+  // subdomain): that shop's cheapest in-stock listing + delivery quote, for
+  // one-tap Add to Cart on the listing card. Null when the shop has no live
+  // stock for the product.
+  shop_offer?: ShopQuickOffer | null;
+}
+
+export interface ShopQuickOffer {
+  listing_id: number;
+  variant_id: number;
+  variant_label?: string;
+  price_inr: number;
+  stock_qty: number;
+  image_url?: string | null;
+  can_deliver: boolean;
+  delivery_charge_inr?: number | null;
+  distance_km?: number;
+  estimated_time?: string;
+  free_delivery_above_inr?: number;
+  below_min_order?: boolean;
 }
 
 export interface ProductOffer {
